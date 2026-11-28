@@ -1,0 +1,13 @@
+# build output
+build/
+*.obj
+*.pdb
+*.ilk
+# the prebuilt app goes up as a GitHub Release, not in the code
+bin/Stager.exe
+bin/*.dll
+bin/renders/
+bin/paint/
+bin/stager_settings.ini
+bin/imgui.ini
+assets/__pycache__/

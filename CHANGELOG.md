@@ -1,0 +1,519 @@
+# Changelog (Stager)
+
+Full notes, settings glossary and design rationale: https://claude.ai/artifact/D9wJnfjzxCi9a8eeCDcB5n
+
+## 0.29 - 2026-11-28
+- **Clay** now defaults to the warm grey-brown #6C624F, with roughness 0.45.
+- **Camera cuts in the Sequencer:** a *Cameras* lane under the clips shows each shot as a block named after its camera.
+  - Right-click the lane to cut to any camera at that frame, or make a new camera from the view and cut to it there.
+  - Drag a cut to move it, or right-click it to change its camera, go to it or delete it (Del also deletes it).
+- **The Timeline can't be squashed anymore:** its rows stay whole whatever resizes it (the window, the viewport, the Sequencer or the Graph Editor). It used to happen when something other than its splitter changed size.
+- **Renders:**
+  - *Ask where to save* always starts in bin\renders, unless you've typed a Folder.
+  - **Overwrite now replaces the file.** A still is saved as exactly the name you pick; it used to get _0000 added, so it made a new file every time.
+- **Modeling / Texturing have one bar:** the shelf takes the place of the top toolbar. It now has the snaps, pivot, wireframe, smooth preview, grid, ray traced and undo / redo too.
+- **Iridescence is much more colourful.** The film's colour is now worked out over 16 wavelengths of light (purples, greens, golds), instead of 3 that blended to white bands. The base colour also dims a little under the film so the colours read. Same in ray traced.
+- **The UV checker shows in ray traced mode too.**
+- **Workspaces are listed in pipeline order:** Showcase, Modeling, Texturing, Rigging, Animation, Physics, Lighting, Rendering.
+
+## 0.28 - 2026-11-25
+- **Modeling is more visual:**
+  - **A shelf** (Maya-style) under the toolbar in the Modeling and Texturing workspaces, with tabs: *Poly* (modes, move / rotate / scale, soft select, extrude, bridge, edge loop, merge, fill, delete, flip, relax, Quad Draw, grow / shrink, frame), *Create* (cube, sphere, cylinder, cone, torus, plane), *UV* and *Paint*. It also has the UV checker menu.
+  - **The Modeling Toolkit** is now boxes of shaded icons with their names (like Blender's), not rows of text buttons. The tool options sit in a fold-out.
+- **Moving vertices / edges / faces works:**
+  - Press on a component and drag. It moves in the view's plane, with soft select, and you can undo it.
+  - The mode switch now follows the mesh you have selected (it used to stick to an older one).
+- **UVs were upside down:** the UV editor, the projections and painting now all agree with the texture. Painting on the mesh lands under the brush, and the thin triangle lines in the paint are gone.
+- **UV Editor rebuilt like Maya's:**
+  - **Select or Paint mode:** painting no longer pulls UVs around. *P* switches between them, and painting in the viewport switches it to Paint.
+  - **Selection:** UV, Edge, Face and UV shell. Shift adds, Ctrl removes, and you can box select.
+  - **Moving UVs:** move / rotate / scale (W / E / R). X snaps to the 0.1 grid.
+  - **UV Toolkit** on the right, as icon boxes:
+    - *Create:* planar X / Y / Z, cylinder, sphere, automatic
+    - *Cut and Sew:* cut along edges, move and sew, select shells
+    - *Unfold / Optimize*
+    - *Align and Rotate:* ±90, flip, align min / max / average U or V
+    - *Arrange and Layout* with settings: shell and tile padding, rotate shells, equal texel density, which tile
+    - *Texel Density:* get / set px per metre for a map size
+  - **Right-click menu** with the same tools.
+  - **Display:** shell borders drawn thicker, flipped faces tinted red, a 0.1 grid, a UDIM tile grid (1001-1030), dim texture, U / V readout.
+- **UDIM textures:** name.1001.png, name_1001.png or <UDIM> sets load as one texture. Tiles show and paint in the UV Editor.
+- **UV checker on the meshes:** your colour UV grid (A1-H8, in bin\samples\uv_grid.png) or a black-and-white checker with U / V arrows. Find it in the shelf, the UV Editor or Display.
+- **Paint brushes:**
+  - Paint, Erase (back to the texture as it was), Blur.
+  - **Projection:** load an image. It sits over the view and the brush paints its colours onto the surface facing you. Set its opacity, size and position in the brush panel.
+- **Texturing workspace:** just the outliner, the viewport and the UV Editor (it has its own toolkit). The outliner's scrollbar is thinner.
+- **Keys: copy and paste.**
+  - In the Graph Editor, Ctrl+C / Ctrl+X / Ctrl+V the selected keys. They paste at the current frame, onto the selected object's same attributes.
+  - Anywhere else, Ctrl+C / Ctrl+V copies the selection's keys on this frame, to paste a pose on another frame or another object.
+- **Rig Builder:**
+  - **Guides** can be selected and moved with the move gizmo (W), as well as dragged. Mirroring and Shift (with children) still work.
+  - **IK fingers** (Hand module): an IK handle at each finger's last knuckle, with a pole. It rides on the hand and blends IK / FK like the arms.
+  - **Sockets** (like Unreal), in Rigging > Sockets:
+    - Named attach points on joints, as diamonds with axes. Click one to move (W) or turn (E) it; props in it follow.
+    - *Add game sockets* makes weapon_r / weapon_l / back_weapon / hip_r / head_attach.
+    - A prop goes in from Details > Follow a joint > Socket, or *Put the selected prop in it*. Keyed like any attach, so a sword can go from back to hand mid-shot.
+
+## 0.27 - 2026-11-25
+- **Rig Builder** (Rigging window, top), a first full pass like AccuRIG / Auto-Rig Pro:
+  - **Modules:** Spine, Neck / head, Arm L/R, Hand L/R, Leg L/R, Face, plus any number of **Chains** (tail, hair, cape, ears) hanging from any guide. Each can be turned on or off with its own options:
+    - spine joints, IK spine
+    - neck joints
+    - twist joints, bendy, IK/FK
+    - which fingers
+  - **Guides:** *Start guides* fits circles to the character from its height, arm line (T- or A-pose) and shape. Body guides are centred in the limbs; face guides sit just inside the skin.
+    - Drag them in the front / side views. They're mirrored left and right; Shift-drag moves a guide and everything under it. Blue = left, red = right, yellow = centre.
+  - **Build:**
+    - **Joints:** Unreal-style names (root, pelvis, spine_0x, neck_0x, head, clavicle / upperarm / lowerarm / hand, fingers, thigh / calf / foot / ball, twist joints, jaw, eyes, lids, brows, lips, cheeks, nose).
+    - **Skin:** bound by distance.
+    - **Body controls:** global (carries the root), COG, IK spine (hips / mid / chest) or FK spine, neck, head (space switch), arms and legs with **FK and IK together** (IK/FK blend, snap IK<->FK, pole, space switch), **twist joints** that take the hand's / foot's twist, **bendy** mid controls, **foot roll**, fingers.
+    - **Face controls:** jaw, **eye aim** (a master target and one per eye), **eyelids** (move down to close), **brow and lip ribbons** (joints along a curve follow the controls around them, like point-on-curve), cheeks, nose.
+  - **Rebuild:** a skinned character is set aside (its old skeleton is ignored by bind / export / physics) and its meshes are re-bound, so you can rebuild from the guides any time.
+  - **Saving:** the builder's joints, guides and modules are saved with the stage.
+- **Selected control panel:** IK / FK slider (keyable), Snap IK to FK / FK to IK, Space (keeps the pose), Foot roll (keyable).
+- **Controls are thicker, with a dark edge,** in stronger red / blue / yellow. There's a *Control thickness* slider.
+- **Export animation** leaves out a skeleton the builder set aside.
+
+## 0.26 - 2026-11-25
+- **Shot cameras:** each saved camera is a real camera with its own keys.
+  - Look through one (Outliner or the Persp menu); moving the view then moves that camera, and S keys it.
+  - The perspective camera keeps its own keys, so switching cameras while a keyed camera plays works now (it used to snap back).
+- **Camera cuts** (like Unreal's Camera Cuts track), a *Camera cuts* button on the timeline bar:
+  - "Cut to <camera> at frame N", or "New camera from this view + cut here".
+  - A list with frame / camera / Go / delete, and cyan markers with the camera's name on the timeline.
+  - Playing and scrubbing switch cameras at each cut. Picking a camera by hand turns cuts off; the checkbox turns them back on.
+  - The file's own cameras can be cut to as well.
+- **Scene setup** (File > Scene setup, opens by itself for a Maya / Blender scene FBX):
+  - **Type for each object:** Character, Prop, Set / environment, Cloth or VFX, guessed from names and sizes (fx_trail, floor, cape...).
+    - Sets and VFX are left out of framing.
+    - VFX glow in their colour with no shadow or ink line.
+    - Cloth starts a simulation.
+  - **Per object:** a material picker and a show toggle.
+  - **Lights from the file:** *Use them* brings in the file's lights, placed and aimed, with brightness relative to the file. Up to 8.
+  - **Cameras from the file:** look through them.
+  - **Right-click > Type** on any mesh.
+- **Material presets drag onto objects:** drag a preset (Scene setup) onto an object in the viewport and it gets its own new material with that preset, keeping its textures. Shift: the whole object. Material balls already drag the same way.
+
+## 0.25 - 2026-11-24
+- **Save changes? prompt:** closing Stager, New stage, Open (and opening a recent or dropped stage) ask Save / Don't save / Cancel when there are unsaved changes, including modeling and texture paint.
+- **Graph Editor, Maya controls:**
+  - **Middle-drag** moves the selected keys, from anywhere in the graph (Shift: one axis).
+  - **Alt + middle-drag** pans, and middle-drag pans when nothing is selected.
+  - **Alt + right-drag** zooms (Shift: one axis).
+- **Edit imported animation (bake clip to rig):** Rigging > *Edit the animation*, like Unreal's Bake to Control Rig.
+  - It puts the clip onto the rig's controls as keys (building a rig first if there isn't one), so you can clean up mocap or tweak an animation in the Graph Editor.
+  - **Reduce keys** removes the keys the curves don't need, within a rotation / move tolerance, so the curves are editable instead of a key on every frame.
+- **Export animation (FBX) bakes what you see:** the clip plus your keys, rig edits, ragdoll and hair / spring joints, a key on every frame, without the character's placement on the stage. Ready to import onto the skeleton in Unreal.
+
+## 0.24 - 2026-11-24
+- **Mesh colliders for cloth and hair:** tick any mesh in Physics > Colliders > *Mesh colliders* (or right-click it > *Cloth collider*), such as the head, a visor or a hood. Cloth and hair then collide with its real surface instead of capsules.
+  - **Animated meshes** collide in their current pose.
+  - **Speed:** only the part near the cloth is used, simplified to ~2.5 cm, so it stays usable.
+  - **Each point stays on the side it starts on**, so hair under a visor stays under it.
+  - **Cost:** about 15-25 ms a frame for a dense hair mesh on the head while simulating. Bake to play it back for free.
+- **Cloth friction:** cloth now grips what it touches (capsules, meshes, the floor) instead of skating off.
+- **Camera shake:** a *Camera shake* button on the timeline bar.
+  - **Ways to key it:** *Impact here* (a jolt that dies away over the hit length), *Start handheld here*, *Ramp up to here*, *Stop here*, *Remove all shake*.
+  - **Feel:** Amount, Speed, Roughness, Roll and Position jolt.
+  - It's a keyable **Shake** channel on the camera, so you can shape it in the Graph Editor. It's the same on every playback and in renders.
+
+## 0.23 - 2026-11-24
+- **Marking menu (Maya):** hold the right mouse button over a mesh. Vertex (W), Edge (N), Face (E) and Object Mode (NE) sit around the mouse, with UV Editor, Frame, Texture Paint and Quad Draw on the diagonals and a list of tools underneath. Move onto an item (or flick toward it) and let go. A quick right-click still opens the full menu.
+  - **Dolly is now Alt + right-drag** only, like Maya (plain right-drag used to dolly).
+- **F frames the selection**, like Maya: selected vertices / edges / faces, the selected mesh (a shoe, the visor...), a rig control or a light. **A** frames everything.
+- **The studio backdrop can be selected and edited** (it was locked): move or scale it with the gizmo, or edit its vertices.
+- **Background colours:** Dark has a darker top, Off-white a mid-grey top, Navy (reel) a lighter navy bottom and floor, and the Studio room is darker.
+- **Renders:**
+  - **Ask where to save** (on by default): Render opens a Save As window, starting in the Folder. *Browse...* picks the folder.
+  - **MP4 bitrate:** Standard / High / Maximum (about 25 / 50 / 100 Mbit/s at 1080p30). Windows' encoder used to drop to ~2.5 Mbit/s, which made gradients blocky. A faint fixed dither also stops banding in smooth backgrounds.
+  - **Repeat (loops):** the video plays the range several times in a row (a walk cycle x 4). It's rendered once and repeated, so extra loops cost almost no time. It shows the length and estimated file size, with a warning when the video gets long or big.
+- **Timeline can't be squashed:** its splitter stops before the Graph Editor (or anything else) covers its buttons.
+- **Ragdoll no longer flies off:** bones that already touch in the start pose don't collide with each other (like Unreal), joints land on the floor instead of bouncing, limits turn bones without pushing the body, and speed is capped.
+- **Bounce light (real-time):** your lights hit the floor (or the backdrop) and light the model from below in the floor's colour, darker inside the model's own shadow on the floor. It follows the lights. Lighting > Sky light > *Bounce light* (0 to 200%).
+- **Softer, smoother shadow edges:** soft shadows always use 32 filter taps (they were grainy).
+
+## 0.22 - 2026-11-23
+- **Studio background is now a real photo-studio set:** a seamless paper backdrop (cyclorama) mesh that sweeps from the floor up into a wall behind the character, in a dark room, plus a chrome **mirror ball** beside them.
+  - **Shadows:** the backdrop catches the character's real shadows, on the floor and up the curve. It doesn't block lights itself, so rim lights behind the character still reach them.
+  - **What it counts for:** it's left out of framing, bounds and the shadow fit, it's locked (clicking it is like clicking the background), and it has no ink line.
+  - **Settings** (Lighting > Background & floor): *Backdrop colour*, *Backdrop roughness*, *Mirror ball* on / off, *Fit backdrop to character*, and *Room top* / *Room bottom* to tint the room. It sizes itself to the character (bigger than 1.8 m = bigger set).
+  - **Switching away hides it, and switching back shows it again.** It's an ordinary prop in the Outliner, so you can give it any material.
+- **Dark** is the old Studio gradient (renamed from "Dark studio"). **B** now cycles Studio, Dark, Off-white, Navy.
+- **Add > Shape:** *Mirror ball*, *Grey ball* (matte lookdev ball) and *Studio backdrop*.
+- **First run and New stage** start on Studio; New stage keeps the background you were using.
+
+## 0.21.1 - 2026-11-23
+- **Fewer body capsules:** fingers no longer get their own; their skin counts toward the hand. Correctives and helpers (corrective, cor, twist, roll, driver, pose...) don't get their own either; they go to their main bone.
+- **Bodies list** (Physics > Bodies): every capsule on its bones as a tree, like Unreal's Skeleton Tree, with its radius and an on / off tick. Click one to select it in edit mode.
+- **Physics presets:** Default, Light & floaty, Heavy, Windy, Ragdoll: limp, Ragdoll: stiff.
+- **Simulate (live)** (Physics > Ragdoll), like Unreal's Simulate: the character drops as a ragdoll right now, in real time. **Ctrl + drag** a body part in the viewport to pull it around. *Stop simulating* puts it back.
+- **Cameras show in the viewport:** every FBX camera and saved view you aren't looking through draws as a small camera frustum with its name and an "up" marker. The selected saved view is highlighted.
+
+## 0.21 - 2026-11-23
+- **Colliders look like Unreal's Physics Asset editor:** soft, see-through filled capsules (a body plus a brighter core) instead of a tangle of lines.
+  - **Colours:** body capsules are blue, your colliders orange, the selected one yellow, and switched-off ones grey.
+  - Nearer capsules draw over farther ones. Your own colliders always show (softly); the body ones show with *Show colliders* or in edit mode.
+- **Collider edit mode** (Physics > Collider edit mode > *Edit colliders*): click a capsule to select it, and hover to see which joints it spans.
+  - **Body capsules** get their own settings: *Collides* on / off, *Radius* (x the automatic fit), and *Start* / *End* to push each end out or pull it in along the bone, plus *Reset*. Edits survive rebuilds and are saved with the scene.
+  - **Your colliders** get the move / turn / scale gizmo.
+- **Ragdoll** (Physics > Ragdoll): from a chosen frame on, the character goes limp and falls, Unreal-style.
+  - **How it moves:** bones keep their lengths. Each joint has an **angular limit** (a cone, with sensible defaults per joint: spine 25 deg, knee / elbow 70, shoulder 85...) that you can edit one by one or scale all at once.
+  - **Self collision** keeps body parts from passing through each other. It lands on the floor and your colliders, starts with the speed the animation had, and has damping.
+  - Earlier frames play the animation. From the start frame it simulates frame by frame and caches, so scrubbing back and forth is instant. Hair, cloth and fingers follow the ragdoll.
+
+## 0.20.1 - 2026-11-23
+- **Key bar on top of the Timeline** (like Maya): **Key**, **Auto key**, then **tangent icons** (Auto, Spline, Linear, Flat, Stepped, each drawn as its curve) and the **Graph Editor** button. They used to sit at the end of the second row, where they fell off the edge.
+  - **Tangent icons:** apply to the keys selected in the Graph Editor, or else to the selection's keys on the current frame.
+
+## 0.20 - 2026-11-23
+- **Glass: refraction and dispersion.** A new *Refraction (glass)* section on every material: Transmission, **IOR** (water 1.33, glass 1.5, diamond 2.42), **Dispersion** (rainbow fringes) and a **Tint**. Roughness frosts it.
+  - **Ray traced:** real refraction in and out of the glass, with exact Fresnel reflection, rough (frosted) glass and dispersion. Each path picks a colour and bends by its own IOR. Shadows pass through the glass. Going in and out of glass doesn't use up the bounces.
+  - **Real time:** what's behind the glass is bent by the surface, split by colour for dispersion, blurred when rough and tinted, with Fresnel reflections at the edges.
+  - **New presets:** Glass, Crystal / diamond (dispersion), Water.
+- **Floor = bottom colour** (Background & floor, on by default): the floor takes the background's bottom colour, shaded the same, so they always match. Only shadows and the spotlight show on it. Turn it off to pick the floor's own colour and lighting as before.
+- **Right-hand panels in two stacks:** Visuals and Lights on top; Materials, Render and Physics below. Every tab's name now fits instead of hiding behind arrows. Rendering uses two stacks too. The layout file is new (`stager_layout_20.ini`).
+
+## 0.19 - 2026-11-23
+- **Rig controls** (Rigging Toolkit):
+  - **Curve controls:** circle, square, cube, sphere, four arrows, diamond and cross. Each has a size, a colour (with *Left blue / Right red / Centre yellow* buttons), the axis it faces and a name.
+  - Click a control in the viewport to select it (its name pops up on hover). W / E / R move, turn and scale it.
+  - **Controls are parented** like Maya: each one is relative to its parent. Turn the spine and the arms follow.
+  - **Constraints** to joints: parent (move + turn), orient (turn), point (move).
+  - **IK handles** on two-bone chains (arm, leg), with a **pole vector** control for the elbow / knee.
+  - **Keys:** controls key like any object (S, Shift+W / E / R, Auto key, Graph Editor) on their local move / turn / scale, so a rig can be animated in Stager.
+  - **Zero** puts a control back where it was built and **Reset pose** does all of them. *Rig drives the skeleton* turns the rig on / off over the clip.
+  - Controls show only in the viewport, never in renders. The rig is saved with the scene and works with undo.
+- **Auto-Rig (biped):**
+  - One click builds global, COG, spine, neck, head, clavicles, arms (FK, or IK with poles), legs (IK with poles, or FK), fingers (thumb included) and toes.
+  - Optionally it adds FK controls on other chains (hair, tails, capes).
+  - It reads Mixamo, Unreal, HumanIK and Advanced Skeleton names, sizes the controls to the character, and colours them right side red, left blue.
+- **Add a control:** pick any joint (filterable list), a shape and a constraint.
+
+## 0.18 - 2026-11-23
+- **Rigging Toolkit** (Window > Rigging Toolkit, or the new **Rigging** workspace):
+  - **Bind Skin:** binds a static mesh (prop, shape, Quad Draw mesh) to the character's skeleton by closest distance to the bones. Set max influences (1-4) and falloff (soft to stiff). It binds in the current pose. **Unbind** freezes a skinned mesh as it stands.
+  - **Paint Skin Weights:** pick a joint from the list (filterable; unused joints say so), then paint. Operations are Replace / Add / Scale / Smooth, like Maya, with value, radius and strength. In the viewport, Ctrl paints 0 and Shift smooths. White means fully on the joint.
+    - Taking weight off a vertex hands it to the other joints on it. If there are none, it goes to the joint's parent.
+    - Each vertex keeps at most 4 influences and stays normalized.
+  - **Flood** (the operation over the whole mesh), **Prune** (drops weights under 0.01) and **Mirror** (+X to -X or back; left / right joints are swapped by name, e.g. Left/Right, _L/_R).
+  - Every stroke and button is one undo step. Weights and bindings are saved in the scene file.
+- **Right-click a mesh:** *Paint skin weights* (skinned) or *Bind skin* (static).
+
+## 0.17.1 - 2026-11-23
+- **Default layout:** the Timeline sits on top with the **Graph Editor** (and the Sequencer as a tab) right under it, so you can scrub and edit keys at the same time. The Showcase and Animation workspaces both use it.
+  - The layout file is new (`stager_layout_17.ini`), so the first launch starts with this layout.
+
+## 0.17 - 2026-11-23
+- **Modeling** (Maya-style, on any mesh, skinned ones included, edited in their pose):
+  - **Component modes:** Object **F8**, Vertex **F9**, Edge **F10**, Face **F11**, from the right-click menu, or from the Modeling Toolkit.
+  - **Selecting:** click, drag a box, Shift toggles, Ctrl removes, Ctrl+Shift adds. Double-click an edge for its loop. Grow / shrink with **>** / **<**.
+  - Only what faces you can be picked; X-ray (wireframe) picks through.
+  - **Soft select** (**B**): falloff radius (B + middle-drag), with Smooth / Linear / Sharp curves and Maya's yellow-to-red colours.
+  - **Move / rotate / scale** (W / E / R) with Maya's tool settings: axis orientation (World / Object / Normal) and step snap for each tool.
+  - **Tools:**
+    - Extrude (Ctrl+E; faces, kept together or each on its own, and border edges)
+    - Bridge (two border loops or two faces, with divisions)
+    - Insert Edge Loop (click an edge, at the spot you click)
+    - Merge (by distance, or to center)
+    - Fill Hole, Delete (vertices, edges dissolve, faces), Flip, Relax
+  - Quads stay quads. The smooth preview still works after editing.
+  - **Every edit is one undo step.** Edited meshes are saved inside the scene file.
+- **Quad Draw:** retopology on a mesh's surface.
+  - Click to place dots; Shift+click between four dots or points to make a quad (three for a triangle).
+  - Drag to move dots and points; Ctrl+click deletes. It draws into a new *QuadDraw* mesh.
+- **UV Editor** (Window > UV Editor, or the Texturing workspace):
+  - Shows the mesh's UVs over its texture (or a checker).
+  - **Project:** planar X / Y / Z, cylindrical, spherical, automatic.
+  - **Arrange:** layout (packs the shells into 0-1), relax, normalize, rotate 90, flip U / V, select shell.
+  - **Editing:** click or box-select UVs; drag to move, Shift+drag to scale, Ctrl+drag to rotate.
+  - Projections apply to the selected faces, or to the whole mesh.
+- **Texture painting:**
+  - Paint the base colour straight onto the mesh (a 3D brush with colour, radius, strength and hardness; `[` and `]` change the radius), or in the UV Editor.
+  - A material without a texture gets one, at 512 to 4096 px.
+  - Painted textures are saved as PNGs in Stager's paint folder and load with the scene. Each stroke is one undo step.
+- **Undo works across tools now:**
+  - Adding shapes or props no longer wipes the history (older steps hide them again).
+  - Cloth and smear paint strokes, Fill / Clear / Invert / Smooth and Pin top can be undone.
+- **Graph Editor: weighted tangents.** Turn on *Weighted* and drag a handle longer or shorter to change the ease (Alt: angle only). Off, handles only set the angle.
+- **Materials, laid out like Marmoset:**
+  - **Surface** and **Texture Maps** always show.
+  - **Fold-outs** (lighter bars): Hair strands, Coat, Subsurface, Translucency, Fuzz, Iridescence, Fresnel, Emission, Transparency, Outline.
+  - **Shading model:** every material has the same settings. A *Shading model* menu picks Standard / Hair / Stylized hair, and what a model doesn't use is greyed out instead of missing.
+  - **Normal maps** can flip X, Y (DirectX) and Z.
+- **Hair:**
+  - Less shiny (a softer, more realistic sheen).
+  - The Hair preset sets subsurface, and the Subsurface section shows its values, so the two stay in sync.
+  - Fuzz now works on hair.
+- **Mesh settings** in the Outliner's Details: subdivision, smoothing, **Show back faces** for each mesh, and the scene's backface culling.
+- **Lighting setups change only the lights.** The background, floor and floor shadow stay as you set them.
+  - Shadow strength is 1 by default.
+  - The rim light now sits at 150 deg.
+  - Studio's key light is gentler (1.3).
+- **Backgrounds:** *Light grey* is gone from the menus, and *Seamless white* is now **Off-white**, a soft light grey.
+
+## 0.16.3 - 2026-11-23
+- **Graph Editor:**
+  - **Auto key** is on its toolbar too. It's the same switch as the Timeline's and turns red when on.
+  - Attribute names sit on the left, outside the value fields (like Maya's Channel Box), and the list is wider.
+
+## 0.16.2 - 2026-11-23
+- **Navy (Reel):** the floor is now dark navy blue instead of blue-grey, for both the Reel preset and the Navy background.
+
+## 0.16.1 - 2026-11-23
+- **Clay roughness:** the slider still goes from 0 to 1, but it now covers a rougher range (0 is satin, 1 fully matte), so clay never looks wet. The default is 0.3, a soft matte. Scenes saved earlier look a little rougher.
+
+## 0.16 - 2026-11-23
+- **Lighting setups reset:** Studio, Dramatic, Soft, Anime and Reel are back to how they were before 0.15, and so is Seamless white. *Floor > Match background* stays as an option (off).
+- **Keyframes for camera, lights and objects:**
+  - **S** keys the selection; with nothing selected it keys the camera. **Shift+W / E / R** key only move / turn / scale.
+  - **, and .** jump between keys. Keys show as red ticks on the time slider.
+  - **Key** and **Auto key** (red when on) are on the Timeline. With Auto key on, changing a value that has keys keys it at the current frame. With it off, a change holds until you go to another frame (like Maya).
+  - What can be keyed:
+    - the camera: aim, orbit, tilt, distance, lens, focus distance
+    - the character, meshes and added characters: translate, rotate, scale
+    - key / fill / rim: intensity, turn, height, softness
+    - added lights: position, turn, tilt, intensity, range, cone, colour
+  - A still scene with keys gets a 5-second timeline; keys past the end make it longer.
+  - Keys are saved with the scene, work with undo and render to video.
+- **Graph Editor** (Timeline > Graph Editor, or Window):
+  - **The list on the left:** the selection's attributes with their values, a key diamond to set or remove the key at this frame, and a tick to show the curve.
+  - **The graph:**
+    - Click or box-select keys (Shift adds, Ctrl toggles), then drag them: whole frames in time, free in value; Shift locks it to one direction.
+    - Drag the yellow handles to shape a tangent.
+    - Del deletes keys. Wheel zooms (Shift: time only, Ctrl: values only), middle-drag pans, F frames the selected keys and A frames everything. Click the top strip to scrub.
+  - **Tangents:** Auto (smooth without overshoot), Spline (keeps your handles), Linear, Flat, Stepped.
+  - The selected key's frame and value can be typed in. *All keyed* shows every curve in the scene.
+- **Default scene:** Stager opens with the sample character (Jigsaw) in clay with slightly lower roughness. *New stage* gives one clay ball. The demo spheres and the cloth demo are still in File > Demo scenes.
+- **Workspaces show only what the job needs:**
+  - **Modeling:** a bigger viewport with Visuals and Materials; no timeline.
+  - **Animation:** a tall bottom area with the Graph Editor, the Sequencer and the Timeline.
+  - **Texturing:** Materials and the viewport.
+  - **Rendering, Lighting, Physics:** only their own panels.
+  - The Window menu brings back any panel.
+- **Physics panel, simpler:**
+  - **One row:** Simulate, Live, Reset, Bake, Clear.
+  - A one-line hint when nothing moves yet.
+  - **Cloth:**
+    - **Make <mesh> cloth** for the selected mesh.
+    - **Pins:** black paint pins cloth to the skin and white hangs loose. The paint panel has *Pin* and *Loose* brushes, and *Pin top* pins a cape's collar or a skirt's waist in one click.
+    - **Fabric:** Silk, Cotton, Denim, Leather or Rubber, with the sliders under Advanced. Maya colour-set options are under *Weights from Maya*.
+  - **Hair & tails:** joint names, stiffness and bounce.
+  - **Colliders:** the body, the floor, and spheres / capsules you add.
+  - **Wind & gravity.**
+
+## 0.15 - 2026-11-22
+- **Sequencer, reworked:**
+  - Clips sit anywhere on the track. A new clip goes at the end, so clips no longer cut into each other when you add them.
+  - **Drag** a clip to move it. It snaps to whole frames, to the edges of the other clips, to 0 and to the playhead (hold Alt to snap to frames only).
+  - **Drag a clip's edges** to trim it.
+  - Where two clips overlap they **crossfade**. The track shows the overlap and its length in frames.
+  - The **clip chips** above the track: click one to add it at the end, or drag it to any spot on the track. Drop a clip onto one already on the track to **swap** it. Animations in the Outliner can be dragged in too.
+  - **Right-click a clip:** *Change clip*, *Snap to the clip before*, *Duplicate*, *Reset trim*, *Remove* (also the Del key). The details row has the clip, its start frame, in / out, speed, loops and Continue.
+  - **Length** sets the track's length, or drag the end marker. Gaps hold the last pose.
+  - Zoom with Ctrl + mouse wheel. Scroll with the mouse wheel or a middle-drag. *Fit* shows the whole track.
+  - Sequences saved by 0.14 open with their clips one after another, as before.
+- **Lighting setups:**
+  - **Studio** is a dark navy backdrop with a lit, gridded blue-grey floor fading to the horizon, plus a crisp three-point light. New scenes start with it.
+  - **Soft** is a single soft key (fill and rim off) on grey. Its grey grid floor melts into the background.
+  - **Dramatic** is gone.
+  - The key light is crisper by default (softness 1.2 deg).
+- **Floor > Match background:** the floor shows the colour you picked whatever the lights do, so it always blends with the background. Only shadows and the spotlight darken it. It's on in Soft. Off, the floor is lit by your lights as before.
+- **Backgrounds:** *Seamless white* is gone from the menus. Dark studio, Light grey, Navy and Custom remain.
+- **Drag materials onto meshes** (like Marmoset): drag a material ball from the Materials panel onto the viewport to put it on the part under the mouse (hold Shift for the whole mesh), or onto a mesh in the Outliner.
+- **Overwrite warning:** before a video, PNG frames or a still would replace existing files, you can pick *Overwrite*, *Keep both* (adds _2, _3... to the name) or *Cancel*.
+- **Smear mask:** paint where the motion smear can stretch a mesh. White smears, black never smears (a face, a weapon). Use *Paint where it smears* in Motion smear, or *Paint smear mask* in a mesh's right-click menu. It's stored as a colour set, so it's saved with the scene and follows the smooth preview.
+
+## 0.14.1 - 2026-11-22
+- **Animations from Maya:**
+  - Empty takes are skipped: Maya / Mixamo add an extra "Take 001" or "Default animation" with no keys. Before, those became clips, and when one came first Stager played it, so nothing moved.
+  - A take with no time range uses the range of its keys.
+  - A file with takes but no keys on its joints says so, and how to fix it: in Maya's FBX export, turn on **Bake Animation** (it bakes what the rig controls do onto the joints).
+- **Tidier Animations list:** an imported file with one real take is named after the file ("Walking", not "Walking / mixamo.com"). Clips can be **deleted** (Del, the right-click menu, or *Delete clip* in the details), and the deletion is remembered in the scene. Right-click also offers *Add to sequence*.
+
+## 0.14 - 2026-11-22
+- **Sequencer** (a panel next to the Timeline, or Window > Sequencer): stitch animations on a character's track, like Unreal's Sequencer.
+  - **+ Add clip** puts clips one after another (walk, then run, then jump), and **Import animation** brings in more.
+  - **Per clip:** trim in / out (frames), **blend** (frames of crossfade from the clip before), speed, loops, and move earlier / later or remove.
+  - **Continue** (on by default): the character carries on from where it is, through loops and into the next clip, instead of snapping back to where each clip was made.
+  - Each character has its own track: pick the main or an added character at the top, or select it.
+  - *Play the sequence* switches between the track and a single clip. The Timeline's Clip menu shows "Sequence" too.
+  - Saved in scenes, works with undo, renders, and the web viewer.
+
+## 0.13 - 2026-11-22
+- **Follow a joint (props in hands):** any object can follow a joint over time: a sword in a hand, an arrow that's let go. In its details, pick the joint at a frame; pick *Nothing* later to let go. Moving or rotating it by hand keys its offset at that frame (auto-key), and offsets blend between keys. Includes *Snap onto joint* and *Key here*, red key ticks on the time slider, and export to the web viewer. This is the groundwork for rigid bodies (next).
+- **Lighting fixes:**
+  - **The floor is lit by the real lights:** key with its shadow, fill, rim, added lights, sky / HDRI. *Floor reach* sets how far it goes; all the way right is endless (no visible edge). The spotlight pool is optional.
+  - **Shadows no longer cut off at the head:** the shadow area fits the skin (hair, top of the head), not just the joints.
+  - **No more jitter:** lights, shadows and their handles use a steady stage box over the whole clip.
+  - **Much softer lights:** key softness up to 60 deg, wide soft penumbras (32 taps when wide), area light sizes up to 5 m.
+  - Defaults: key about 25% dimmer, a lighter Dramatic floor, and off-white clay.
+- **Light types:** Point, Spot, Sun and the new **Area** (a soft panel lighting one way). Each has its own icon (bulb, cone, sun, panel). Change the type in the light's details or its right-click menu.
+- **Viewport:** **Shift+A** opens the Add menu at the mouse. **Right-click** (without dragging) opens a menu for what's under the mouse:
+  - a mesh: frame, hide, lock, smooth, material, cloth, delete
+  - a light: type, on / off, aim, delete
+  - an added character: animation, remove
+  - empty space: add, frame
+- **Materials:**
+  - **New maps:** Scatter, Translucency and Fuzz.
+  - **Channel picker** (R / G / B / A) on roughness, metallic, AO, opacity, translucency and fuzz maps.
+  - Any slot can reuse an image already loaded, e.g. roughness from the base colour's alpha.
+  - The opacity map works with the Opacity slider too.
+  - **Realistic hair** has subsurface and translucency now: back-lit hair glows. The hair preset turns it on.
+- **Camera lens:** **depth of field** (focus on the model or at a distance, f-stop) and **lens flare** (ghosts, halo, streak).
+- **Frame rate you can feel:** playback steps whole frames like Maya, so 12 fps looks like 12 fps. *Smooth playback* in Preferences blends between frames instead. The fps menu can **re-time**: keep frame numbers and the motion speeds up or slows down.
+- **Video:**
+  - Sharper MP4: HD colour (BT.709) with chroma averaged over 2x2 pixels, done by Stager, plus High profile, quality-based encoding and a higher bitrate. Thin lines and flat cel colours stay crisp.
+  - **Seamless loop** (on by default): leaves out the repeated last frame.
+  - A **"Render finished - saved: ..."** message, and the taskbar flashes.
+- **Web viewer, Marmoset style:**
+  - **Inspect modes:** lit, albedo, normals, roughness, metalness, AO, UV checker, clay.
+  - **Shift-drag** turns the lights.
+  - An **Info** panel: triangles, vertices, materials and texture thumbnails.
+- **Workspaces:** new *Lighting* and *Physics* workspaces, and a **Window** menu with every workspace and panel.
+- **Physics:** helper joints (correctives, twists, pec / delt / bulge, face helpers) no longer get body colliders. Their skin belongs to the main joint above.
+- **.stage files** show Stager's icon and open on double-click. Stager registers itself quietly at start, for your user only.
+
+## 0.12 - 2026-11-22
+- **More than one character:** Import into a scene that has something now offers *Add as a character*: skeleton, skin and its own animation, with its own Outliner section (*Character 2*, ...). Move / turn it with the gizmo; pick its clip or *Import animation onto this character* in its details. It plays on the same timeline, looping if shorter. Also Add > Character > *Add another character*. Saved in scenes and stages, and exported to the web viewer.
+- **Subsurface, rebuilt (Marmoset-style):** *Scatter* (colour, depth) now works on every light, and each colour wraps by its own amount, so the light-to-shadow edge goes warm like skin. Shadow edges soften and take the scatter colour. New **Translucency** (colour, depth in cm): light passing through thin parts. In real time it uses the real thickness towards the key light, read from its shadow map, so ears and fingers glow while thick parts stay dark. Ray traced sends light through the object for real. The Skin preset uses both.
+- **Opacity slider** (Material > Transparency): see-through without a map. Real time blends it (inside faces first); ray traced lets light through; the web viewer blends it too.
+- **Glowing materials light their surroundings in real time:** each emissive object becomes a light at its centre (sized to it, its colour, tinted by its emissive map). Per material: *Lights nearby objects*. Ray traced already did this.
+- **Ink lines in Ray traced** (Outlines > *In every renderer*): drawn over the ray-traced image with a quick depth pass.
+- **Wireframe:** lines behind other surfaces stay hidden (the depth offset was a fixed amount that grew to centimetres at normal distances; it's now 0.15% of the distance). *Wire opacity* is in Visuals > Display and the Shading menu.
+- **Ortho grid:** front / side orthographic views show a grid in the view plane (behind everything) with the ground line and centre line, like Maya.
+- **Timeline, Maya layout:** the frame bar is the first thing in the panel (no tab on top), with the current frame and the playback buttons beside it. Range, fps, loop and speed are below it. New playback icons in the toolbar's style (play is green).
+- **Reel:** the *Navy (reel)* background turns the floor on. The floor and its spotlight fade by distance from the model, not from the camera, so pulling the camera back no longer dissolves the stage.
+
+## 0.11 - 2026-11-22
+- **Animation import: feet and shoulders.** Mixamo clips no longer tip the feet toes-down or hunch the shoulders. Only the limbs (arms, hands, fingers, legs) are now lined up to the source's rest pose; that's where A-pose vs T-pose really differs. Feet, toes, clavicles, spine, neck and head follow the motion from your own bind pose. Before, they copied where Mixamo's auto-rig placed its joints: its ankle-to-toe bone is 18 deg steeper than a UE skeleton's, and its shoulder joint sits at a different angle.
+- **Add > Shape:** cube, sphere, cylinder, cone, torus and plane (quads, UVs, real sizes). Each is set on the floor beside the character and works with smooth preview, materials and wireframe.
+- **Add > Prop (placeholders):** sword, knife, bo staff, bow (with string) and pistol, each one object with steel / leather / wood / brass materials. Real assets will replace them.
+- **Outline (ink lines) in the Material editor:** like the rest, none, or its own colour and width, for every object wearing that material. Includes a *Turn on* button when outlines are off.
+- **Anisotropy direction** (hair and stylized hair materials): turns the stretched highlight on the surface, from along the strands to across them. Works in real time and ray traced.
+- **Smooth preview simplified:** off / smooth / smoother (Maya's 1 / 2 / 3). It's in the viewport's Shading menu with a *Smoothing method* submenu (Catmull-Clark, PN triangles, flat) and no longer in Visuals.
+- **Scene files** now record their settings layout. A scene from an older version still opens with its character, animations, objects and textures, and says so if its look settings had to be reset.
+
+## 0.10.1 - 2026-11-22
+- **Web viewer: every texture slot comes through.** It used to carry only base colour and normal maps. Now it also carries ORM (packed occlusion / roughness / metal), roughness, metallic, AO, emissive and **opacity** maps, read the same way Stager reads them. It also honours *Flip green* on normal maps (DirectX / Unreal style) and AO strength. Cut-out parts (alpha cards, stylized hair) cut out in the browser too. Images are uploaded without browser colour management, so data maps stay exact.
+
+## 0.10 - 2026-11-22
+- **Web viewer export** (File > *Export web viewer (.html)*): one web page anyone can open in a browser (desktop or phone) - orbit, pan, zoom, play / pause / scrub the current animation, turntable, wireframe, fullscreen. Like a Marmoset Viewer file: put it on your portfolio site or send it. It carries the real-time look (materials, textures, key / fill / rim lights, sky, background, toon shading and outlines). Ray tracing, look filters, smear and cloth simulation stay in Stager. Up to 900 frames; textures are capped at 2048 px.
+- **Animation import fixes (UE-style skeletons with Mixamo clips):**
+  - *root* and *pelvis* no longer both take the hips motion (that doubled the hip turn and threw the whole body around). The pelvis gets it; root stays put.
+  - Corrective, twist, jiggle and helper joints (corr, bulge, pec, delt, lid, brow, lip, cheek, ...) are no longer matched to main bones. They hold their bind pose and follow their parent.
+  - Spines and necks with a different number of joints are spread evenly: each source joint drives one target joint, and the ones in between keep their shape.
+  - Thumbs: UE's metacarpal (thumb_01) lines up with Mixamo's first thumb joint.
+  - Tested on Jigsaw (114 joints) with Mixamo Walking / Fast Run: 52 driven joints, worst bone direction 20 deg off the source (a proportion difference at the upper spine), feet land on the floor.
+
+## 0.9 - 2026-11-22
+- **Stylized hair:** meshes without UVs get cylindrical UVs on import (tips at the bottom), so cut tips and the root-to-tip gradient work instead of the mesh vanishing. New **Show strand map** view (red = tips to roots, green = across a clump). Default colours are now brown roots to pale blond tips.
+- **Painted-cel shading (Stylized):** **two shadow tones** (a deeper core / cast-shadow tone and where it starts), **light colour in shade**, and every light's own size / softness now sets how soft its edge is.
+- **Stylized renderer:** rim **softness** and **colour**; Sky can be hidden from the Outliner (its eye), so hiding every light really leaves the model dark.
+- **Outlines (ink lines)** have their own Visuals section and work in the Real-time renderer too: width, colour, **hand-drawn** pressure wobble, thinner with distance. **Per object** (Details > Outline): like the rest, none, or its own colour and width.
+- **Look filters** (Visuals > Look filter, and the Renderer menu): Painterly (Kuwahara), Halftone, Posterize, Ink & paper, Comic dots (Ben-Day + ink lines), plus Bloom and Paper grain.
+- **Lights:** Key / Fill / Rim can be deleted (Del or right-click in the Outliner) and brought back from *+ Add light*; each light has its own **Follow the model** switch.
+
+## 0.8 - 2026-11-22
+- **Stages (.stage):** File > Save stage writes one file holding the scene and every file it uses (character, animations, objects, textures, HDRI). Send it to anyone with Stager; it opens exactly the same. Double-click support: Preferences > Interface > *Open .stage files with Stager*. The window title shows the open stage.
+- **Materials:** **Fuzz** (sheen: velvet, cotton, peach fuzz) and **Iridescence / thin film** (soap, oil, beetles, anodised metal) - exact when ray traced, lighter in real time. New presets: Velvet, Iridescent (soap / oil), Iridescent metal; Cloth now uses fuzz. **Delete a material** with the x on its thumbnail. The Shading combo is gone (presets set it).
+- **Lighting panel rebuilt** (was "Lights"): Setup + how lights move, one row per light (on/off, colour, brightness; click to edit), Sky light (None / Studio / HDRI), Background & floor (moved here from Visuals; "Light pool" is now *Floor spotlight*), Shadow quality.
+- **Motion smear** (Visuals): fast-moving parts stretch back along their motion in jagged bands, like 2D smear frames - automatic, with strength, trail length, threshold, jaggedness and band density.
+
+## 0.7 - 2026-11-22
+- **Timeline, Maya-style:** a time slider with a tick per frame and numbers, a current-frame field, a **playback range** bar (drag the ends / middle, or type start and end), a **frame rate** menu (12-120 fps or the file's own), playback buttons next to it.
+- **Viewport menus regrouped:** View (camera, ortho, lens) / Shading / Renderer / Lighting / Show.
+  - **Shading** like Maya: Wireframe (4), Shaded (5), Textured (6), Wireframe on shaded, Clay; **components** (vertices, edges, faces) on the selected mesh.
+  - **Smooth preview** (1 / 2 / 3 keys) with **Catmull-Clark** (quads, like Maya / Marmoset), **PN triangles** and **Flat** modes. The mesh itself isn't changed.
+- **Stylized renderer uses the lights:** key colour and intensity, fill, rim and every added light shade the toon look.
+- **Lighting setups are separate from the renderer:** presets only change lights / sky / background. New **Sky lights the model** switch (turn it off to light only with your lights or an HDRI). Loading an HDRI shows it as the background.
+- **Lights: fixed / follow camera / follow model** (turn with the character).
+- **Several objects in a scene:** Import (Ctrl+I) asks *Add to the scene* or *Replace the character*; objects get their own Outliner list.
+- **Physics panel** explains itself (what moves, what it bumps into, forces, playback) in that order.
+- **Workspaces** (top right): Showcase, Modeling, Animation, Texturing, Rendering.
+- **Performance:** flip-model swap chain with one queued frame (smoother pacing), *Frame rate: monitor / unlimited* in Preferences, less work per frame.
+- **Help > Save animation import report** lists how every joint was matched.
+- Wireframe is opaque by default (opacity is in Preferences).
+
+## 0.6 - 2026-11-21
+- **Scene files:** File > New scene (empty, Studio preset), Open (.stager / .fbx / .obj), Open recent, Save / Save as (Ctrl+N / O / S). **Package scene for sharing** copies every file used into a `_files` folder next to the scene.
+- **Props:** File > Import prop - static meshes (no skin) added next to the character.
+- **Animation import fixed:** units are converted per file (Maya cm rigs vs Mixamo files no longer scramble), rest poses are matched (A-pose / T-pose, files without a bind pose), Unreal 5 finger names (index_proximal_l...) match, and helper / corrective joints hold their bind pose. **File > Export animation (FBX)** writes the skeleton with a key per frame to compare in Maya.
+- **Cloth:** simulates a reduced point set (Physics > Cloth > Resolution, default 800 per mesh) that the full mesh follows; **cache / Bake** (playback replays it, green strip on the timeline); tighter body colliders and full-resolution collision; **paint cloth weights in the viewport** (Details or Physics > Paint).
+- **Footer:** coloured FPS, physics time (click to pause physics), triangle and vertex counts with commas.
+- **Viewport:** orthographic views from the axis widget (orbit to leave, 5 toggles); box select (drag, Ctrl adds); Alt+left / middle orbit, Alt+middle / Shift+middle pan; light / collider / camera icons (click to select) and a fading icon on whatever you select; lights rotate with the gizmo; grid stays visible far away; no shadows seen from under the floor.
+- **Wireframe** shows quads (polygon edges), no longer clips up close, has colour / opacity always visible and a *Wireframe in renders* option.
+- **Edit > Preferences** (Ctrl+,): interface size, grid opacity / reach, gizmo size, joints, snapping (steps or world grid, rotate step), orbit / zoom speed, cache memory, performance. Gizmo size left the toolbar.
+- **Outliner:** Shift+click range select, Delete (menu or Del) works on meshes and multi-selections.
+- **Tooltips:** icons show their name at once; hold Ctrl for details.
+- **Visuals** is the first tab; style is Real-time / Ray traced / Stylized.
+- **Outliner:** right-click a mesh to convert it to cloth (or stop) and paint its weights; the character row shows the file's name; the preset's Key / Fill / Rim lights have an on/off eye, are fully editable, and right-click (or Details) resets one to the preset's values.
+- **Materials:** the preset box shows the applied preset; Stylized hair no longer cuts away hair meshes (tip cut starts at 0).
+
+## 0.5 - 2026-11-21
+- **Renamed to Stager** (`bin\Stager.exe`). Settings and layout files are now `stager_settings.ini` / `stager_layout.ini`.
+- **Ray traced mode** (Visuals > Style & renderer, the toolbar, or the Style dropdown): a progressive GPU path tracer. It gives soft shadows from every light's size, real reflections and bounce light, and the image refines while nothing moves. It has bounce, resolution-scale and sample controls. Renders use *Render samples* per frame. It warns you the first time, and on integrated GPUs it starts at half resolution.
+- **Icon toolbar** under the menu bar for the most-used actions: select / move / rotate / scale, pivot, grid and vertex snap, gizmo size, import, add light / camera / collider, snapshot, wireframe, subdivide, joints, grid, frame, ray tracing, render, still, undo / redo. Shaded icons in the logo's style.
+- **Gizmo:** size slider (and + / - keys); **hold D** (or toggle) to move the pivot like Maya; **hold X** for grid snap; **hold V** for vertex snap; **Q** for select-only.
+- **Wireframe** (on top of shading, or wireframe only) and **subdivision preview** (Loop, levels 0-3, per mesh or all). Subdivision keeps skinning and cloth working.
+- **Hide / lock** meshes (eye and lock in the Outliner, H / Shift+H).
+- **Outliner** redesigned: **+ Add** menu with submenus (Character, Animation, Camera, Clothing, Light, Collider). Only kinds that exist show, with eye / lock toggles and no tree indentation. A **Details** section below shows the selected item's own settings: transform, pivot, subdivision, material slots, cloth, light, camera or clip.
+- **Transform section** (left, under the Outliner): the one place for the selected item's settings. That covers meshes, lights (including key / fill / rim), cameras, colliders, snapshots, clips and groups. The Lights panel no longer repeats them.
+- **Groups:** Ctrl+click items of the same kind, then right-click (or press Ctrl+G) to group them. Select a group to move, rotate or scale all of it with the gizmo, and edit shared settings in one go:
+  - meshes: visibility, lock, subdivision, material;
+  - lights: on, intensity (keeps their balance), colour, softness, aim;
+  - colliders: on, radius;
+  - snapshots: visibility;
+  - cameras: lens.
+- **Light types:** add Directional, Spot and Omni lights (gizmo-movable, Aim at character). The Sky can be the gradient or an **HDRI image** (.hdr) with intensity, rotation, background and blur.
+- **Softer shadows:** each light has a Softness (its size). Real-time shadows use PCSS, so they get softer further from what casts them; ray tracing uses every light's size.
+- **New Visuals panel** for style, ray tracing, display, camera lens, background and floor, environment, stylized, joints and performance. **Lights** now holds the presets, studio lights, added lights, sky and shadows.
+- **Materials:** **material balls** to pick and preview. A **Shading** choice: Standard, **Hair** (anisotropic Kajiya-Kay strands with two highlights and an opacity map) or **Stylized hair**. Stylized hair has procedural clumps, a crisp shine band, cut tips with length, variation and pointiness, a root-to-tip colour gradient and per-clump variation, all from the card UVs. Also new: **Fresnel** edge glow on any material, alpha threshold, soft edges (alpha to coverage) and material **presets**.
+- **Camera lens:** chromatic aberration.
+- **Sliders:** double-click to type a value.
+- **Viewport dropdowns** stay open while you tick items, so you see each change.
+- The **Reel** preset no longer turns on Clay, and clay is rougher by default.
+- **Animation import** explains the joint count: helper joints with no partner (twist, IK, finger tips, face) are listed separately from real misses.
+- The menus have no icons and no logo; the panels are a little more compact.
+
+## 0.4 - 2026-11-21
+- **Gizmo fixed:** dragging the move / rotate / scale gizmo now really moves the object. (The viewport's click catcher was stealing the click.)
+- **Undo / redo:** Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z), and Edit menu. A whole slider drag or gizmo drag is one step. Stores tiny state snapshots (a few KB per step, 200 steps); snapshot poses are shared, not copied.
+- **Eyedropper** next to every colour: pick a colour from anywhere on the screen.
+- **MP4 video built in** (Windows Media Foundation, H.264). ffmpeg is no longer needed. Render > Format: MP4, PNG frames, or both.
+- **Endless floor** with an atmosphere haze that melts into the background (no more floor edge). **Atmosphere**, **Light pool** and **Focus distance** settings. The floor can be switched on in every preset; presets keep your Floor, Clay and Textures switches.
+- **Textures on/off** switch (also in Reel).
+- **PBR materials:** load base colour, normal (with DirectX flip), packed ORM, roughness, metallic, AO and emissive maps per material; FBX normal / roughness / metalness / AO / emission maps load automatically. New **Coat** and **Subsurface**.
+- **Live physics:** Ctrl + left-drag pulls cloth and hair. Add sphere / capsule **colliders** and move them with the gizmo while it simulates. The cloth demo's ball is now a collider that follows the ball.
+- **Animation retargeting:** imports match joints by canonical name and rest pose (Mixamo onto Unreal / Maya skeletons and back). The import reports how many joints matched and which main joints didn't.
+- **Outliner** tree: Character (meshes, full joint list), Animations, Cameras (FBX + saved views, look through), Colliders, Lights, Snapshots, and an **Add** menu.
+- **Navigation gizmo** (top right of the viewport): shows the X / Y / Z orientation; click an axis to snap the view.
+- **Viewport toolbar** turned into dropdowns: Style, Background, Show, Camera.
+- **Get started** card that shows the main workflow.
+- **Panels renamed:** Look is now **Lights**, Render / Export is now **Render**, Scene is now **Outliner**. Small icons on panels and menus. Section headers in semibold, settings on darker grey beneath them, labels on the left. Help is on hover over a setting's name (no more "(?)").
+- The menu bar shows only the logo (click it for About). The version number sits in the status bar on the right, next to the GPU.
+- Not in this version: the ray-traced style. It is planned for 0.5, with warnings for slower GPUs.
+
+## 0.3 - 2026-11-20
+- Renamed to **Stage** (`bin\Stage.exe`).
+- **Physics:** spring joints for hair, tails and capes (joint-name keywords) and painted cloth (colour set: white = simulate, black = pinned), with automatic body capsule colliders, wind and floor collision. Exports replay the simulation identically.
+- **Objects:** click to select; Outliner; move / rotate / scale gizmo (W / E / R) for the character, single meshes and snapshots; typed transform values.
+- **Materials:** change a selected object's material or give it its own copy; new Specular slider.
+- **Look:** highlight softness (global and toon); Reel preset with clay override and a lit grid floor; Navy background.
+- **Snapshots:** Shift+S leaves a frozen copy of the pose (ZBrush style).
+- **Import animation** onto the loaded skeleton from another FBX (matched by joint name, like Unreal).
+- **Turnaround sheet** export (3, 4, 5 or 8 views, orthographic). Option to show joints in renders.
+- Fixed the "2 visible items with conflicting ID" error box in the Look panel.
+- **Logo** (glossy figure on a stage) as the app/taskbar icon, in the menu bar and in Help > About.
+- **Blender-style off-grey theme**, and a neutral grey default viewport background.
+- Help menu links to the Beginner's Guide and the documentation.
+
+## 0.2 - 2026-11-20
+- **Joints:** skeletons are drawn as Maya-style bones (right red, left blue, centre yellow) with X-ray and size options. Joint-only FBX files now display and frame correctly.
+- **GPU:** uses the high-performance GPU (e.g. RTX 3050 Ti) by default instead of the integrated one. You can pick a GPU in Look > Performance (applies on restart).
+- **Background:** presets Dark studio / Light grey / White / Custom; the B key cycles them.
+- **Viewport toolbar:** style, background, grid, joints, X-ray, frame. G = grid, J = joints.
+- **UI:** modern theme with the Segoe UI font, a status bar, closable panels (View > Panels), and minimum side-panel width.
+- "Ground bounce" is renamed "Floor bounce", and every setting has a tooltip.
+
+## 0.1 - 2026-11-20
+- First release: FBX/OBJ loading, GPU skinning, realistic and stylized looks, presets, orbit and FBX cameras, timeline, turntable, playblast / high-quality PNG + MP4 export.

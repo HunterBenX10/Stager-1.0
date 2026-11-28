@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Flat silhouette of the Stage figure (one piece). make_logo.py turns it into the 3D logo. -->
+  <defs>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="612" height="612">
+      <rect x="212" y="172" width="188" height="130" rx="46" fill="#fff"/>
+      <rect x="212" y="200" width="36" height="174" rx="18" fill="#fff"/>
+      <rect x="364" y="200" width="36" height="174" rx="18" fill="#fff"/>
+      <rect x="255" y="200" width="102" height="150" fill="#fff"/>
+      <rect x="255" y="300" width="52" height="234" rx="26" fill="#fff"/>
+      <rect x="305" y="300" width="52" height="234" rx="26" fill="#fff"/>
+      <circle cx="306" cy="128" r="44" fill="#fff"/>
+      <rect x="246" y="238" width="9" height="200" rx="4.5" fill="#000"/>
+      <rect x="357" y="238" width="9" height="200" rx="4.5" fill="#000"/>
+      <rect x="301.5" y="344" width="9" height="200" rx="4.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g transform="translate(256 428) scale(0.78) translate(-306 -533)">
+    <rect x="0" y="0" width="612" height="612" fill="#fff" mask="url(#cut)"/>
+  </g>
+</svg>
