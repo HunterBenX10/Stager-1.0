@@ -2,6 +2,8 @@
 
 # Stager
 
+![Stager: a character lit and posed in the viewport, with the Outliner, Timeline, Graph Editor and Render panel](docs/screenshot.jpg)
+
 A previz and presentation tool for 3D characters and animation, for Windows. Bring in a character from Maya or Blender, light it, block shots with keyed cameras and camera cuts, rig and adjust the animation, and render stills, turntables and MP4 video in real time or with a GPU path tracer. It is built to stay responsive on modest hardware (integrated GPUs and laptop RTX cards).
 
 Written in C++17 on DirectX 11 with Dear ImGui.
