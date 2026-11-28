@@ -12,12 +12,12 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 !include "x64.nsh"
 
-Name "${APP_NAME} ${APP_VERSION}"
-OutFile "Stager-${APP_VERSION}-Setup.exe"
+Name "${APP_NAME}"
+OutFile "StagerSetup.exe"
 InstallDir "$PROGRAMFILES64\${APP_NAME}"
 InstallDirRegKey HKLM "Software\${APP_NAME}" "InstallDir"
 RequestExecutionLevel admin
-BrandingText "${APP_NAME} ${APP_VERSION}"
+BrandingText "${APP_NAME}"
 
 VIProductVersion "${APP_VERSION}.0.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"

@@ -2,7 +2,7 @@
 
 ## 1.0 - 2026-11-28
 First public release.
-- **Installer:** Stager-1.0-Setup.exe installs to Program Files with a Start menu entry, an optional desktop shortcut, .stage / .stager file associations and an uninstaller.
+- **Installer:** StagerSetup.exe installs to Program Files with a Start menu entry, an optional desktop shortcut, .stage / .stager file associations and an uninstaller.
 - **Where files go:** an installed copy keeps settings and layouts in %LOCALAPPDATA%\Stager, and renders go to Documents\Stager\Renders by default. A copy with `Stager.portable` beside the exe keeps everything in its own folder.
 - **Code:**
   - The app is split into modules (`src/app`, `src/ui`, `src/io`, `src/render`, `src/scene`).

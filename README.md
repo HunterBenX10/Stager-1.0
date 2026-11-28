@@ -10,7 +10,7 @@ Written in C++17 on DirectX 11 with Dear ImGui.
 
 ## Install
 
-Download **Stager-1.0-Setup.exe** from [Releases](../../releases) and run it. It installs to Program Files and adds a Start menu entry, an optional desktop shortcut and an uninstaller.
+Download **StagerSetup.exe** from [Releases](../../releases) and run it. It installs to Program Files and adds a Start menu entry, an optional desktop shortcut and an uninstaller.
 
 - Windows may show "Windows protected your PC" because the installer isn't code-signed: click **More info → Run anyway**.
 - Requirements: 64-bit Windows 10 or 11 and a DirectX 11 GPU (Intel UHD / Iris Xe and up).
@@ -178,7 +178,7 @@ cmake --build build --config Release
 
 No downloads are needed: all libraries are in `third_party/`. A build run from `bin\` is portable (it keeps its settings next to the exe because of `bin\Stager.portable`).
 
-**Installer:** with [NSIS](https://nsis.sourceforge.io) installed, run `makensis installer\Stager.nsi` after building; it writes `installer\Stager-1.0-Setup.exe`.
+**Installer:** with [NSIS](https://nsis.sourceforge.io) installed, run `makensis installer\Stager.nsi` after building; it writes `installer\StagerSetup.exe`.
 
 ---
 
