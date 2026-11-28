@@ -1,3 +1,8 @@
-// Embeds the manifest (UTF-8 code page, per-monitor DPI, modern dialogs) and the app icon.
+#include "io/Resources.h"
+
 1 24 "app.manifest"
-101 ICON "stage.ico"
+101 ICON "../assets/stage.ico"
+
+IDR_ICONS_PNG   RCDATA "../assets/icons.png"
+IDR_LOGO_PNG    RCDATA "../assets/logo_ui.png"
+IDR_WEB_VIEWER  RCDATA "../assets/web_viewer.html"

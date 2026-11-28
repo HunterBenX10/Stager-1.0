@@ -11,3 +11,5 @@ bin/paint/
 bin/stager_settings.ini
 bin/imgui.ini
 assets/__pycache__/
+
+installer/*.exe

@@ -1,0 +1,100 @@
+#pragma once
+// Per-frame evaluation: animation, rig, attachments, physics and the simulation cache.
+
+// Sockets (Unreal): named attach points on joints, with an offset. A prop attached to a socket
+// snaps its pivot there (weapon in the hand, sword on the back) and follows the joint.
+struct Socket { char name[48] = "socket"; int node = -1; Mat4 offset = Mat4::identity(); float size = 0.08f; int pad = 0; };
+inline std::vector<Socket> g_sockets;
+inline int g_selSocket = -1;
+inline std::map<std::string, float> g_keyApplied;
+inline std::map<std::string, Mat4> g_keyAppliedM;
+inline double g_keyTime = -1e30;
+inline bool g_keyDirty = true;
+// Rig controls (curves that drive joints)
+struct RigControl {
+    char name[48] = "ctrl";
+    int shape = 0;
+    int axis = 0;                        // which local axis the flat shapes face along
+    float color[3] = { 1.0f, 0.85f, 0.1f };
+    float size = 0.1f;
+    int parent = -1;                     // parent control (its local is relative to it)
+    Mat4 local = Mat4::identity(), bindLocal = Mat4::identity();
+    int joint = -1;                      // node it drives
+    int con = 0;                         // 0 none, 1 parent (move + turn), 2 orient (turn), 3 point (move)
+    Mat4 offset = Mat4::identity();      // joint world = control world * offset (at the time it was made)
+    int ikUpper = -1, ikLower = -1;      // IK handle: the two-bone chain upper -> lower -> joint (the end)
+    int pole = -1;                       // the pole vector control
+    bool visible = true;
+};
+struct RigState { std::vector<RigControl> controls; bool on = true; int sel = -1; bool show = true; };
+inline RigState g_rig;
+// Rig Builder extras (kept beside RigControl so older saved rigs still load)
+struct RigControlX {
+    int kind = 0;
+                                   // 5 face driver (ribbon), 6 eye aim (sub: -1 master, else the eye joint node), 7 eyelid, 8 IK foot
+    int sub = 0;
+    float ikfk = 1.0f;             // IK handle: 1 IK, 0 FK (keyable "ikfk")
+    int fk[3] = { -1, -1, -1 };
+    int spaces[4] = { -1, -1, -1, -1 };
+    float space = 0;               // which space (keyable "space", stepped)
+    int ribbon = -1; float u = 0;  // face driver: which ribbon, where along it (0..1)
+    int segA = -1, segB = -1;      // bend: the segment's joints (nodes)
+    float roll = 0;
+    int joint2 = -1;               // eyelid / foot: a second node (lid joint / ball joint)
+    Mat4 rest = Mat4::identity();  // the control's rest world (drivers measure their move from here)
+    float pad[4] = { 0, 0, 0, 0 };
+};
+inline std::vector<RigControlX> g_rigX;
+// twist joints: take a share of the end joint's twist around the bone
+struct RigTwist { int node = -1, start = -1, end = -1; float t = 0.5f; int mode = 0; Mat4 restLocal = Mat4::identity(); };
+// face ribbons (lips, brows): joints along a curve follow the drivers around them, like point-on-curve
+struct RigRibbon { std::vector<int> joints; std::vector<float> ju; std::vector<Mat4> restLocal; std::vector<int> drivers; std::vector<float> du; };
+// IK spine: joints along a curve from the hips control through the mid to the chest
+struct RigSpineIK { std::vector<int> joints; int hips = -1, mid = -1, chest = -1; std::vector<Mat4> rest; };
+inline std::vector<RigTwist> g_twists;
+inline std::vector<RigRibbon> g_ribbons;
+inline RigSpineIK g_spineIK;
+// Physics edit mode and the ragdoll
+struct PhysEdit { bool editMode = false; int body = -1; };   // body: index into bodyCapsules()
+inline PhysEdit g_pe;
+struct RagdollJoint { int joint = -1; int parent = -1; float limit = 45.0f; float radius = 0.05f; };   // parent: index into the list
+struct Ragdoll {
+    bool on = false;
+    int startFrame = 0;
+    bool selfCollision = true;
+    float damping = 0.02f, limitScale = 1.0f, stiffness = 1.0f;
+    std::vector<RagdollJoint> joints;
+    std::map<int, std::vector<Vec3>> cache;     // frame -> particle positions (the frame before is kept for velocity)
+    std::vector<Vec3> rest;                     // start pose positions
+    std::vector<Mat4> startPose;                // node worlds at the start (directions to turn from)
+    int lastFrame = -1;
+};
+inline Ragdoll g_rd;
+inline int g_pulledCam = -2;
+
+RenderSettings lightsForModel(const App& app, const RenderSettings& in, float turntableDegrees);
+void addGlowLights(App& app, RenderSettings& s);
+int attachKeyIndex(const Mesh& m, double frame);
+Mat4 attachParent(const std::vector<Mat4>& W, int node);
+Mat4 attachXform(const Mesh& m, const std::vector<Mat4>& W, double frame);
+Mesh::AttachKey& attachKeyAt(Mesh& m, int frame);
+void attachToSocket(App& app, int mi, int si, int frame);
+void socketMoved(App& app, int si, const Mat4& oldOffset);
+RigControlX& rx(int i);
+void rigExtrasClear();
+void pushView(App& app);
+void pullView(App& app);
+void setViewCam(App& app, int i, bool byHand = true);
+void computePose(App& app, double time, float turntableDegrees);
+void updateBounds(App& app);
+void simulate(App& app, double dt, bool reset);
+int frameOf(const App& app, double t);
+void clearSimCache(App& app);
+void simulateLive(App& app, double dt, bool jumped);
+void startBake(App& app);
+void stepBake(App& app);
+std::vector<DrawInstance> buildInstances(App& app, bool includeSnapshots = true);
+void sceneLoaded(App& app);
+void clearKeys(App& app);
+void loadFile(App& app, const std::string& path);
+void loadDemo(App& app, bool cloth);

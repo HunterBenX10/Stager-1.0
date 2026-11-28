@@ -2,24 +2,21 @@
 
 # Stager
 
-**Version 0.14.1.** New here? Start with the [Beginner's Guide](https://claude.ai/artifact/TmVdYWQjxCzcka9m1fcn9h). See the [full documentation](https://claude.ai/artifact/D9wJnfjzxCi9a8eeCDcB5n) for the settings glossary, design rationale, guidelines and changelog. Changes are also listed in `CHANGELOG.md`.
+A previz and presentation tool for 3D characters and animation, for Windows. Bring in a character from Maya or Blender, light it, block shots with keyed cameras and camera cuts, rig and adjust the animation, and render stills, turntables and MP4 video in real time or with a GPU path tracer. It is built to stay responsive on modest hardware (integrated GPUs and laptop RTX cards).
 
-A small C++ / DirectX 11 app for showing off characters and animations. You can view and light models, play animations through the scene camera or an orbit camera, and export playblasts or high-quality renders as PNG frames and MP4 video.
-
-Made by Ben (eeb78120@gmail.com).
+Written in C++17 on DirectX 11 with Dear ImGui.
 
 ---
 
-## Run it (no building needed)
+## Install
 
-1. Unzip anywhere.
-2. Double-click **`bin\Stager.exe`**.
-   - Windows may show "Windows protected your PC" because the app isn't signed. Click **More info, then Run anyway**.
-3. Follow the **Get started** card: import your character FBX (the mesh skinned to its joint hierarchy), import animations onto it, pick a look in **Lights**, then render an MP4 in **Render**. You can also drag an **.fbx** or **.obj** onto the window.
+Download **Stager-1.0-Setup.exe** from [Releases](../../releases) and run it. It installs to Program Files and adds a Start menu entry, an optional desktop shortcut and an uninstaller.
 
-Requirements: Windows 10 or 11 and any DirectX 11 GPU, including Intel HD / UHD integrated graphics. If no GPU is usable, it falls back to software rendering, which is slow but works.
+- Windows may show "Windows protected your PC" because the installer isn't code-signed: click **More info → Run anyway**.
+- Requirements: 64-bit Windows 10 or 11 and a DirectX 11 GPU (Intel UHD / Iris Xe and up).
+- Settings and layouts are stored in `%LOCALAPPDATA%\Stager`, renders go to `Documents\Stager\Renders` by default.
 
-MP4 video is built in: Windows encodes it (Media Foundation), so ffmpeg is no longer needed. On Windows "N" editions, install Microsoft's free *Media Feature Pack* to get MP4.
+To get started, open the sample character or drag an **.fbx** / **.obj** onto the window, pick a look in **Lighting**, then render from **Render**.
 
 ---
 
@@ -134,22 +131,25 @@ You can drag and dock all panels anywhere. **View > Reset layout** restores the 
 
 ---
 
-## How the code works (start here if you're learning C++)
+## How the code is organised
 
 ```
 src/
-  main.cpp      Window, UI panels (Dear ImGui), camera, gizmo, outliner, undo, snapshots, timeline, export
-  VideoWriter.* MP4 (H.264) output through Windows Media Foundation
-  Physics.*     Spring joints + painted cloth (position-based dynamics), auto colliders
-  Scene.h/.cpp  Loads FBX/OBJ with ufbx -> meshes, materials, textures, cameras.
-                Bakes each animation clip into a per-frame cache of world matrices.
-  RayTrace.cpp  Ray traced mode: CPU skinning -> BVH (Bvh.h) -> compute-shader path tracer
-  Renderer.*    DirectX 11: shadow pass -> background -> characters -> outlines
-                -> ground shadow -> grid, into an offscreen texture shown by ImGui
-  Shaders.h     All HLSL shaders (PBR, toon, outline, shadow, grid, ground, background)
-  Math.h        Tiny vector/matrix library (right-handed, Y-up, like Maya)
-assets/         make_logo.py (logo, stage.ico) and make_icons.py (toolbar icons -> src/IconData.h)
-third_party/    Dear ImGui (docking), ImGuizmo, ufbx, stb_image (all MIT / public domain)
+  main.cpp        Entry point: window, message loop, frame pacing
+  StagerApp.h     Shared header: libraries + every module's types and functions
+  app/            Application logic: state, camera, per-frame pose evaluation, keyframe channels,
+                  picking, undo, render jobs, scene objects
+  ui/             Panels and tools (Dear ImGui): viewport, outliner, timeline, graph editor, sequencer,
+                  modeling, UV editor, rigging, rig builder, materials, lighting, physics
+  io/             Scene files and stages, FBX animation export, web viewer export, MP4 (Media
+                  Foundation), embedded resources
+  render/         DirectX 11 renderer, HLSL shaders, compute-shader path tracer + BVH
+  scene/          FBX / OBJ loading (ufbx), animation baking, polygon editing, primitives,
+                  physics (springs, cloth, ragdoll), math
+  app.rc          Embeds the icon, manifest, UI icon atlas, logo and web viewer template (from assets/)
+assets/           Icons, logo, web viewer template; make_icons.py / make_logo.py regenerate them
+installer/        Windows installer script (NSIS)
+third_party/      Dear ImGui (docking), ImGuizmo, ufbx, stb_image (all MIT / public domain)
 ```
 
 Each frame works like this:
@@ -160,11 +160,6 @@ Each frame works like this:
 5. Draw the UI on top.
 
 Skinning runs in the vertex shader (`Skin()` in Shaders.h): `world = sum(weight * boneWorld * inverseBind) * vertex`. It's the same maths as Maya's skinCluster.
-
-**Good first changes to try:**
-1. Add a 4th light: copy `rim` in `RenderSettings` and add it to the shader.
-2. Change the toon ramp in `PSMain`.
-3. Add a new preset in `applyPreset()` / `kPresetNames`.
 
 ---
 
@@ -181,14 +176,20 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-No downloads are needed. All libraries are in `third_party/`.
+No downloads are needed: all libraries are in `third_party/`. A build run from `bin\` is portable (it keeps its settings next to the exe because of `bin\Stager.portable`).
+
+**Installer:** with [NSIS](https://nsis.sourceforge.io) installed, run `makensis installer\Stager.nsi` after building; it writes `installer\Stager-1.0-Setup.exe`.
 
 ---
 
-## Not in this version yet (good next steps)
-- A denoiser for ray traced mode (it currently just takes more samples)
-- Blendshapes (FACS) playback
-- HDRI image-based lighting (`.hdr` files)
-- SSAO, bloom, depth of field
-- Proper hair shading (subsurface is a fast approximation for now)
-- Saving and loading look settings and scenes
+## Roadmap
+- Denoiser for the path tracer
+- Destruction (pre-fractured rigid bodies)
+- Blendshape (FACS) playback
+- Sockets and camera cuts in FBX export
+
+---
+
+## License
+
+MIT, see `LICENSE`. Third-party libraries in `third_party/` keep their own licenses (MIT / public domain).

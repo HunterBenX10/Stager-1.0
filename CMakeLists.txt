@@ -9,13 +9,53 @@ endif()
 
 set(IMGUI third_party/imgui)
 add_executable(Stager WIN32
+  src/app/AppState.cpp
+  src/app/Camera.cpp
+  src/app/Channels.cpp
+  src/app/Picking.cpp
+  src/app/Platform.cpp
+  src/app/Pose.cpp
+  src/app/Presets.cpp
+  src/app/RenderJob.cpp
+  src/app/SceneObjects.cpp
+  src/app/Studio.cpp
+  src/app/UndoState.cpp
+  src/app/Util.cpp
+  src/io/FbxAnimExport.cpp
+  src/io/Resources.cpp
+  src/io/SceneFiles.cpp
+  src/io/VideoWriter.cpp
+  src/io/WebViewer.cpp
+  src/io/stb_impl.cpp
   src/main.cpp
-  src/Renderer.cpp
-  src/Scene.cpp
-  src/Physics.cpp
-  src/VideoWriter.cpp
-  src/RayTrace.cpp
-  src/stb_impl.cpp
+  src/render/RayTrace.cpp
+  src/render/Renderer.cpp
+  src/scene/Physics.cpp
+  src/scene/Scene.cpp
+  src/ui/GraphEditor.cpp
+  src/ui/LightsPanel.cpp
+  src/ui/MainWindow.cpp
+  src/ui/MarkingMenu.cpp
+  src/ui/MaterialsPanel.cpp
+  src/ui/Modeling.cpp
+  src/ui/ModelingPanels.cpp
+  src/ui/Outliner.cpp
+  src/ui/PhysicsPanel.cpp
+  src/ui/PhysicsTools.cpp
+  src/ui/Preferences.cpp
+  src/ui/RenderPanel.cpp
+  src/ui/RigBuilder.cpp
+  src/ui/Rigging.cpp
+  src/ui/SceneSetup.cpp
+  src/ui/Sequencer.cpp
+  src/ui/Timeline.cpp
+  src/ui/ToolIcons.cpp
+  src/ui/Toolbar.cpp
+  src/ui/UVEditor.cpp
+  src/ui/Viewport.cpp
+  src/ui/ViewportTools.cpp
+  src/ui/VisualsPanel.cpp
+  src/ui/Widgets.cpp
   src/app.rc
   ${IMGUI}/imgui.cpp
   ${IMGUI}/imgui_draw.cpp
@@ -27,7 +67,7 @@ add_executable(Stager WIN32
   third_party/ufbx/ufbx.c
 )
 target_include_directories(Stager PRIVATE
-  src ${IMGUI} ${IMGUI}/backends third_party/imguizmo third_party/ufbx third_party/stb)
+  src src/app src/ui src/io src/render src/scene ${IMGUI} ${IMGUI}/backends third_party/imguizmo third_party/ufbx third_party/stb)
 target_compile_definitions(Stager PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(Stager PRIVATE d3d11 dxgi d3dcompiler dwmapi comdlg32 shell32 mfuuid ole32 uuid)
 

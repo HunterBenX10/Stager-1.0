@@ -1,0 +1,1041 @@
+// Outliner and Details panels.
+#include "StagerApp.h"
+
+// Details > Follow a joint: parent a prop to a joint over time, with keys
+static void attachPanel(App& app, int mi) {
+    Scene& sc = app.scene;
+    Mesh& m = sc.meshes[mi];
+    subHeading("Follow a joint");
+    const int f = frameOf(app, app.time);
+    const int active = m.attachKeys.empty() ? -1 : m.attachKeys[attachKeyIndex(m, f)].node;
+    auto nodeName = [&](int node) -> std::string {
+        if (node < 0) return "Nothing (stays in the world)";
+        for (const Joint& j : sc.joints) if (j.node == node) return j.owner > 0 ? j.name + "  (character " + std::to_string(j.owner + 1) + ")" : j.name;
+        return node < (int)sc.nodeNames.size() ? sc.nodeNames[node] : std::string("?");
+    };
+    auto setParent = [&](int node) {
+        if (m.attachKeys.empty()) { Mesh::AttachKey k; k.frame = f; k.node = -1; k.offset = m.userXform; m.attachKeys.push_back(k); }
+        Mesh::AttachKey& k = attachKeyAt(m, f);
+        k.node = node;
+        k.offset = inverse(attachParent(app.nodeWorld, node)) * m.userXform;
+        m.attachValid = false;
+    };
+    leftLabel("Joint");
+    static char filter[64] = "";
+    if (ImGui::BeginCombo("##attachjoint", nodeName(active).c_str(), ImGuiComboFlags_HeightLarge)) {
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##jf", "Filter, e.g. hand_r", filter, sizeof(filter));
+        if (ImGui::Selectable("Nothing (stays in the world)", active < 0)) setParent(-1);
+        std::string flt = filter;
+        for (char& c : flt) c = (char)std::tolower((unsigned char)c);
+        for (const Joint& j : sc.joints) {
+            std::string n = j.name;
+            for (char& c : n) c = (char)std::tolower((unsigned char)c);
+            if (!flt.empty() && n.find(flt) == std::string::npos) continue;
+            ImGui::PushID(j.node);
+            if (ImGui::Selectable(nodeName(j.node).c_str(), active == j.node)) setParent(j.node);
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    g_labelPending = false;
+    helpMarker("From this frame on, the object follows the joint (moves and turns with it), keeping where it is now.\n"
+               "Pick Nothing at a later frame to let go of it (thrown, dropped). Move or rotate it by hand to\n"
+               "set its offset: that's keyed at the current frame, and offsets blend between keys.");
+    if (!g_sockets.empty()) {
+        leftLabel("Socket");
+        if (ImGui::BeginCombo("##attachsocket", "Snap into a socket...")) {
+            for (size_t si = 0; si < g_sockets.size(); si++) {
+                const Socket& so = g_sockets[si];
+                ImGui::PushID((int)si);
+                if (ImGui::Selectable((std::string(so.name) + "   (" + nodeName(so.node) + ")").c_str())) {
+                    attachToSocket(app, mi, (int)si, f);
+                    showToast(app, std::string("In ") + so.name + " from this frame");
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        g_labelPending = false;
+        helpMarker("Sockets are made in the Rigging workspace (Rig Builder > Sockets). The prop's pivot\nsnaps onto the socket and follows it from this frame; pick Nothing above later to let go.");
+    }
+    if (!m.attachKeys.empty()) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Key here")) { attachKeyAt(m, f); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hold the current offset from this frame (so later changes blend from here).");
+        ImGui::SameLine();
+        if (active >= 0 && ImGui::SmallButton("Snap onto joint")) {
+            Mesh::AttachKey& k = attachKeyAt(m, f);
+            Vec3 piv = m.pivot + m.pivotOffset;
+            k.offset = translation(piv * -1.0f);
+            m.attachValid = false;
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Put its pivot right on the joint. Then rotate / move it into the grip.");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear")) { m.attachKeys.clear(); m.attachValid = false; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove all keys: it stays where it is now.");
+        // the keys
+        int del = -1;
+        for (int i = 0; i < (int)m.attachKeys.size(); i++) {
+            const Mesh::AttachKey& k = m.attachKeys[i];
+            ImGui::PushID(i);
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+            bool here = k.frame == f;
+            char lab[160];
+            snprintf(lab, sizeof(lab), "%s frame %d: %s", here ? ">" : " ", k.frame, nodeName(k.node).c_str());
+            if (ImGui::Selectable(lab, here, 0, ImVec2(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 4, 0))) { app.time = k.frame / app.scene.fps; app.playing = false; app.timeJumped = true; }
+            ImGui::SameLine();
+            if (m.attachKeys.size() > 1 && ImGui::SmallButton("x")) del = i;
+            ImGui::PopID();
+        }
+        if (del >= 0) { m.attachKeys.erase(m.attachKeys.begin() + del); m.attachValid = false; }
+    }
+}
+
+const char* selectionName(const App& app) {
+    static std::string n;
+    switch (app.selKind) {
+    case App::SelCharacter: n = app.scene.displayName.empty() ? std::string("Character") : app.scene.displayName; return n.c_str();
+    case App::SelExtra: n = app.scene.extras[app.selIndex].name; return n.c_str();
+    case App::SelMesh: n = app.scene.meshes[app.selIndex].name; return n.c_str();
+    case App::SelSnapshot: n = app.snapshots[app.selIndex].name; return n.c_str();
+    case App::SelCollider: n = app.colliders[app.selIndex].name; return n.c_str();
+    case App::SelLight: n = app.settings.lights[app.selIndex].name; return n.c_str();
+    case App::SelStudioLight: return app.selIndex == 0 ? "Key light" : app.selIndex == 1 ? "Fill light" : "Rim light";
+    case App::SelCamera: n = app.userCameras[app.selIndex].name; return n.c_str();
+    case App::SelClip: n = app.scene.clips[app.selIndex].name; return n.c_str();
+    case App::SelGroup: n = app.groups[app.selIndex].name; return n.c_str();
+    default: return "Nothing";
+    }
+}
+
+void selectItem(App& app, App::SelKind k, int i) {
+    if (k != App::SelNone && (k != app.selKind || i != app.selIndex)) app.flashTime = ImGui::GetTime();
+    app.selKind = k; app.selIndex = i;
+    if (k == App::SelMesh && i >= 0 && i < (int)app.scene.meshes.size() && !app.scene.meshes[i].parts.empty())
+        app.selMaterial = app.scene.meshes[i].parts[0].material;
+}
+
+static void playClip(App& app, int i) {
+    app.scene.selectClip(i);
+    app.timeJumped = true;
+    app.time = app.scene.timeBegin();
+    app.exportStart = frameOf(app, app.scene.timeBegin());
+    app.exportEnd = frameOf(app, app.scene.timeEnd());
+    app.playing = true;
+}
+
+void makeMeshCloth(App& app, int mi) {
+    // Paint the mesh automatically: white (simulated) at the bottom, black (pinned) along the top,
+    // like a cape or skirt. Then it uses the normal painted-cloth path.
+    Mesh& m = app.scene.meshes[mi];
+    if (m.vertices.empty()) return;
+    float y0 = 1e30f, y1 = -1e30f;
+    for (const Vertex& v : m.vertices) { y0 = std::min(y0, v.pos[1]); y1 = std::max(y1, v.pos[1]); }
+    int sets = (int)m.colorSetNames.size();
+    std::vector<float> colors((size_t)m.vertices.size() * (sets + 1) * 4);
+    for (size_t v = 0; v < m.vertices.size(); v++) {
+        for (int k = 0; k < sets * 4; k++) colors[v * (sets + 1) * 4 + k] = m.colors[v * sets * 4 + k];
+        float t = (y1 - m.vertices[v].pos[1]) / std::max(y1 - y0, 1e-6f);
+        float w = std::clamp((t - 0.08f) / 0.4f, 0.0f, 1.0f);
+        for (int k = 0; k < 3; k++) colors[v * (sets + 1) * 4 + sets * 4 + k] = w;
+        colors[v * (sets + 1) * 4 + sets * 4 + 3] = 1.0f;
+    }
+    m.colors.swap(colors);
+    m.colorSetNames.push_back("cloth (auto)");
+    if (!m.baseColors.empty() || !m.baseVertices.empty()) { m.baseColors.clear(); m.baseVertices.clear(); m.subdivLevel = m.subdivApplied = 0; }
+    app.physics.setup(app.scene);
+    if (mi < (int)app.physics.clothMeshes.size()) {
+        app.physics.clothMeshes[mi].enabled = true;
+        app.physics.clothMeshes[mi].colorSet = (int)m.colorSetNames.size() - 1;
+        app.physics.clothMeshes[mi].maxDistance = std::max(0.5f, (y1 - y0));
+    }
+    app.physics.settings.enabled = true;
+    app.physics.markDirty();
+    app.timeJumped = true;
+}
+
+void addMenuItems(App& app) {
+    // Everything you can put in the scene, by kind
+    if (ImGui::BeginMenu("Character")) {
+        if (ImGui::MenuItem("Import FBX / OBJ...")) importDialog(app);
+        if (ImGui::MenuItem("Add another character (FBX)...")) { std::string p = openFileDialog(app.hwnd); if (!p.empty()) addCharacter(app, p); }
+        if (ImGui::MenuItem("Add object / prop (FBX / OBJ)...")) importPropDialog(app);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Demo: material spheres")) loadDemo(app, false);
+        if (ImGui::MenuItem("Demo: cloth on a ball")) loadDemo(app, true);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Shape")) {
+        for (const prim::Entry& e : prim::kShapes) {
+            if (ImGui::MenuItem(e.label)) addBuiltin(app, e.id);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", e.tip);
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Prop")) {
+        for (const prim::Entry& e : prim::kProps) {
+            if (ImGui::MenuItem(e.label)) addBuiltin(app, e.id);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", e.tip);
+        }
+        ImGui::Separator();
+        ImGui::TextDisabled("Placeholders - real assets coming.");
+        if (ImGui::MenuItem("Your own (FBX / OBJ)...")) importPropDialog(app);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Animation")) {
+        if (ImGui::MenuItem("Import onto skeleton...")) importAnimationDialog(app);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Camera")) {
+        if (ImGui::MenuItem("From current view")) addCameraFromView(app);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Clothing")) {
+        bool meshSel = app.selKind == App::SelMesh;
+        if (ImGui::MenuItem("Make selected mesh cloth", nullptr, false, meshSel)) makeMeshCloth(app, app.selIndex);
+        if (ImGui::MenuItem("Paint cloth weights on selected mesh", nullptr, false, meshSel)) startPaint(app, app.selIndex);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Simulates the selected mesh as cloth: pinned along its top, free at the bottom\n(paint a 'cloth' colour set in Maya for full control).");
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Light")) {
+        if (ImGui::MenuItem("Point")) addLight(app, LightOmni);
+        if (ImGui::MenuItem("Spot")) addLight(app, LightSpot);
+        if (ImGui::MenuItem("Sun (directional)")) addLight(app, LightDirectional);
+        if (ImGui::MenuItem("Area (soft panel)")) addLight(app, LightArea);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Sky (gradient)", nullptr, !app.settings.hdri)) app.settings.hdri = false;
+        if (ImGui::MenuItem("Sky (HDRI image)...")) hdriDialog(app);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Collider")) {
+        if (ImGui::MenuItem("Sphere")) addCollider(app, 0);
+        if (ImGui::MenuItem("Capsule")) addCollider(app, 1);
+        ImGui::EndMenu();
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Snapshot of this pose", "Shift+S")) takeSnapshot(app);
+}
+
+// Set just before an outlinerRow call: the row becomes a drag source and / or a drop target (reset after the row).
+static const char* g_rowDragType = nullptr;
+
+ static const void* g_rowDragData = nullptr;
+
+ static size_t g_rowDragSize = 0;
+
+static const char* g_rowDropType = nullptr;
+
+ static std::vector<uint8_t> g_rowDropped;
+
+static bool outlinerRow(const char* id, int icon, const char* label, bool selected, float indent, bool* visible = nullptr, bool* locked = nullptr,
+                        const char* tip = nullptr, bool* rightClicked = nullptr) {
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const float h = ImGui::GetTextLineHeight() + 4 * dpi;
+    const float iconSz = h - 4 * dpi;
+    ImGui::PushID(id);
+    ImVec2 p = ImGui::GetCursorPos();
+    float right = ImGui::GetContentRegionAvail().x;
+    float togglesW = ((visible ? 1 : 0) + (locked ? 1 : 0)) * (iconSz + 6 * dpi);
+    bool clicked = ImGui::Selectable("##row", selected, ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick,
+                                     ImVec2(std::max(10.0f, right - togglesW), h));
+    if (tip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", tip);
+    if (rightClicked) *rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+    if (g_rowDragType && ImGui::BeginDragDropSource()) {
+        ImGui::SetDragDropPayload(g_rowDragType, g_rowDragData, g_rowDragSize);
+        ImGui::TextUnformatted(label);
+        ImGui::EndDragDropSource();
+    }
+    g_rowDropped.clear();
+    if (g_rowDropType && ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload(g_rowDropType)) g_rowDropped.assign((const uint8_t*)pl->Data, (const uint8_t*)pl->Data + pl->DataSize);
+        ImGui::EndDragDropTarget();
+    }
+    g_rowDragType = nullptr; g_rowDropType = nullptr;
+    ImGui::SetCursorPos(ImVec2(p.x + indent, p.y + 2 * dpi));
+    iconImage(icon, iconSz);
+    ImGui::SameLine(0, 6 * dpi);
+    ImGui::SetCursorPosY(p.y + (h - ImGui::GetTextLineHeight()) * 0.5f);
+    if (visible && !*visible) ImGui::TextDisabled("%s", label); else ImGui::TextUnformatted(label);
+    float x = p.x + right - togglesW;
+    if (visible) {
+        ImGui::SetCursorPos(ImVec2(x, p.y));
+        if (iconButton("##vis", *visible ? Icon_eye : Icon_eye_off, false, *visible ? "Hide (H)|Hides it in the viewport and renders. Shift+H shows everything again." : "Show|It's hidden. Click to show it again.", iconSz - 6 * dpi)) *visible = !*visible;
+        x += iconSz + 6 * dpi;
+    }
+    if (locked) {
+        ImGui::SetCursorPos(ImVec2(x, p.y));
+        if (iconButton("##lock", *locked ? Icon_lock : Icon_unlock, false, *locked ? "Unlock|Locked: it can't be clicked or moved in the viewport. Click to unlock." : "Lock|Stops it being clicked or moved in the viewport, so you can work around it.", iconSz - 6 * dpi)) *locked = !*locked;
+    }
+    ImGui::SetCursorPos(p);
+    ImGui::Dummy(ImVec2(1.0f, h));
+    ImGui::PopID();
+    return clicked;
+}
+
+// A category header that folds its rows (rows stay flush left, no tree indent).
+static bool outlinerCategory(const char* name, int icon, int count) {
+    static std::map<std::string, bool> open;
+    auto it = open.find(name);
+    if (it == open.end()) it = open.emplace(name, true).first;
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const float h = ImGui::GetTextLineHeight() + 6 * dpi;
+    ImGui::PushID(name);
+    ImVec2 p = ImGui::GetCursorPos();
+    ImGui::PushStyleColor(ImGuiCol_Header, kSectionHeader);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kSectionHeaderHover);
+    bool clicked = ImGui::Selectable("##cat", true, ImGuiSelectableFlags_None, ImVec2(0, h));
+    ImGui::PopStyleColor(2);
+    ImGui::SetCursorPos(ImVec2(p.x + 4 * dpi, p.y + 3 * dpi));
+    ImGui::TextDisabled("%s", it->second ? "v" : ">");
+    ImGui::SameLine(0, 6 * dpi);
+    ImGui::SetCursorPosY(p.y + 2 * dpi);
+    iconImage(icon, h - 4 * dpi);
+    ImGui::SameLine(0, 6 * dpi);
+    ImGui::SetCursorPosY(p.y + 3 * dpi);
+    if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
+    ImGui::Text("%s", name);
+    if (g_fontBold) ImGui::PopFont();
+    if (count >= 0) { ImGui::SameLine(); ImGui::TextDisabled("%d", count); }
+    ImGui::SetCursorPos(p);
+    ImGui::Dummy(ImVec2(1.0f, h));
+    ImGui::PopID();
+    if (clicked) it->second = !it->second;
+    return it->second;
+}
+
+static void transformFields(App& app) {
+    Mat4* xform = nullptr;
+    Mat4 anchor;
+    if (!selectionMatrices(app, xform, anchor)) return;
+    float m[16], t[3], r[3], sc[3];
+    if (app.selKind == App::SelStudioLight) return;
+    if (app.selKind == App::SelLight && app.settings.lights[app.selIndex].type == LightDirectional) return;
+    toGL(*xform * anchor, m);
+    ImGuizmo::DecomposeMatrixToComponents(m, t, r, sc);
+    bool changed = false;
+    changed |= lDragFloat3("Position", t, 0.01f, 0, 0, "%.3f");
+    if (app.selKind != App::SelLight) {
+        changed |= lDragFloat3("Rotation", r, 0.5f, 0, 0, "%.1f");
+        changed |= lDragFloat3("Scale", sc, 0.01f, 0.001f, 1000.0f, "%.3f");
+    }
+    if (changed) {
+        ImGuizmo::RecomposeMatrixFromComponents(t, r, sc, m);
+        Mat4 before = *xform;
+        *xform = fromGL(m) * inverse(anchor);
+        if (app.selKind == App::SelGroup) applyGroupDelta(app, *xform * inverse(before));
+        if (app.selKind == App::SelLight || app.selKind == App::SelStudioLight) lightFromGizmo(app);
+    }
+    if (app.selKind != App::SelLight && app.selKind != App::SelGroup) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Reset transform")) *xform = Mat4::identity();
+    }
+}
+
+static void pivotFields(App& app) {
+    if (app.selKind != App::SelMesh && app.selKind != App::SelCharacter && app.selKind != App::SelSnapshot) return;
+    leftLabel("Pivot");
+    if (ImGui::Checkbox("Edit (hold D)", &app.pivotMode)) {}
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Reset##pivot")) {
+        if (app.selKind == App::SelMesh) app.scene.meshes[app.selIndex].pivotOffset = Vec3(0, 0, 0);
+        else if (app.selKind == App::SelCharacter) {
+            Vec3 bmin, bmax;
+            app.scene.computeBounds(app.nodeWorld, bmin, bmax);
+            Vec3 c = inverse(app.modelXform).transformPoint((bmin + bmax) * 0.5f);
+            app.turntablePivot = Vec3(c.x, app.scene.groundHeight, c.z);
+        } else {
+            App::Snapshot& sn = app.snapshots[app.selIndex];
+            sn.center = (sn.bmin + sn.bmax) * 0.5f; sn.center.y = sn.bmin.y;
+        }
+    }
+    helpMarker("Like Maya's D key: while editing, the gizmo moves the pivot (where the object rotates and scales from) instead of the object.\n"
+               "Reset puts it back in the centre (the character's goes to its feet).");
+}
+
+static void detailsPanel(App& app) {
+    Scene& sc = app.scene;
+    if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
+    ImGui::TextUnformatted(selectionName(app));
+    if (g_fontBold) ImGui::PopFont();
+    switch (app.selKind) {
+    case App::SelNone:
+        ImGui::TextDisabled("Click something in the viewport or the list above.");
+        break;
+    case App::SelCharacter: {
+        transformFields(app);
+        pivotFields(app);
+        int level = 0;
+        for (const Mesh& m : sc.meshes) level = std::max(level, m.subdivLevel);
+        if (lSliderInt("Subdivision (all)", &level, 0, 2)) for (Mesh& m : sc.meshes) m.subdivLevel = level;
+        helpMarker("Smooths every mesh (Loop subdivision), like Maya's smooth preview. Each level is 4x the triangles.");
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Show all meshes")) for (Mesh& m : sc.meshes) m.visible = true;
+        break;
+    }
+    case App::SelExtra: {
+        Scene::ExtraChar& e = sc.extras[app.selIndex];
+        transformFields(app);
+        Scene& sub = *e.scene;
+        subHeading("Animation");
+        if (!sub.clips.empty()) {
+            leftLabel("Clip");
+            if (ImGui::BeginCombo("##xclip", sub.currentClip >= 0 ? sub.clips[sub.currentClip].name.c_str() : "(still)")) {
+                if (ImGui::Selectable("(still)", sub.currentClip < 0)) sc.selectExtraClip(app.selIndex, -1);
+                for (int i = 0; i < (int)sub.clips.size(); i++)
+                    if (ImGui::Selectable(sub.clips[i].name.c_str(), sub.currentClip == i)) { sc.selectExtraClip(app.selIndex, i); app.timeJumped = true; }
+                ImGui::EndCombo();
+            }
+            g_labelPending = false;
+            helpMarker("Plays on the same timeline as the first character, looping if it's shorter.");
+        } else ImGui::TextDisabled("No animation in this file.");
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Import animation onto this character...")) importAnimationForDialog(app, app.selIndex);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Play another FBX's animation (e.g. from Mixamo) on this character's skeleton.");
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Remove from the scene")) deleteSelectedOne(app);
+        break;
+    }
+    case App::SelMesh: {
+        Mesh& m = sc.meshes[app.selIndex];
+        lCheckbox("Visible", &m.visible);
+        lCheckbox("Locked", &m.locked);
+        helpMarker("Locked meshes can't be clicked in the viewport (handy for floors and backgrounds).");
+        subHeading("Transform");
+        transformFields(app);
+        pivotFields(app);
+        if (!m.skinned && !sc.joints.empty()) attachPanel(app, app.selIndex);
+        subHeading("Mesh settings");
+        lSliderInt("Subdivision", &m.subdivLevel, 0, 2);
+        {
+            const char* modes[] = { "Catmull-Clark", "PN triangles", "Flat" };
+            lCombo("Smoothing", &m.subdivMode, modes, 3);
+            const char* om[] = { "Like the rest", "None", "Its own" };
+            lCombo("Outline", &m.outlineMode, om, 3);
+            helpMarker("This object's ink line (Visuals > Outlines): the same as everything else, none, or its own colour and width.");
+            if (m.outlineMode == 2) {
+                lColor3("Line colour", m.outlineColor);
+                lSliderFloat("Line width", &m.outlineWidth, 0.0f, 4.0f, "%.2fx");
+            }
+            if (m.autoUVs) ImGui::TextDisabled("No UVs in the file: Stager made cylindrical ones.");
+        }
+        helpMarker("Smooth preview, like Maya's 2 / 3 keys or Marmoset's subdivision. Each level is 4x the triangles.");
+        lCheckbox("Show back faces", &m.twoSided);
+        helpMarker("Draw this mesh from both sides (open meshes, planes, single-sided cloth) even with backface culling on.");
+        lCheckbox("Backface culling (scene)", &app.settings.backfaceCulling);
+        helpMarker("Hide the back of faces for every mesh (faster). Materials set to Double sided and meshes with\nShow back faces are always drawn from both sides.");
+        leftLabel("Triangles");
+        ImGui::Text("%zu%s", m.indices.size() / 3, m.skinned ? "  (skinned)" : "");
+        subHeading("Materials");
+        for (size_t pi = 0; pi < m.parts.size(); pi++) {
+            ImGui::PushID((int)pi);
+            char label[32];
+            snprintf(label, sizeof(label), "Slot %zu", pi + 1);
+            leftLabel(label);
+            if (ImGui::Selectable(sc.materials[m.parts[pi].material].name.c_str(), app.selMaterial == m.parts[pi].material)) {
+                app.selMaterial = m.parts[pi].material;
+                ImGui::SetWindowFocus("###materials");
+            }
+            g_labelPending = false;
+            ImGui::PopID();
+        }
+        if (!m.colorSetNames.empty() || app.physics.clothVertices(app.selIndex)) {
+            subHeading("Cloth");
+            if (app.selIndex < (int)app.physics.clothMeshes.size()) {
+                ClothMeshSettings& cs = app.physics.clothMeshes[app.selIndex];
+                if (lCheckbox("Simulate as cloth", &cs.enabled)) app.physics.markDirty();
+                if (cs.enabled && lSliderFloat("Max distance", &cs.maxDistance, 0.01f, 5.0f, "%.2f m")) app.physics.markDirty();
+            }
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+            if (ImGui::SmallButton(app.paint.active ? "Painting... (Done)" : "Paint cloth weights")) { if (app.paint.active) endPaint(app); else startPaint(app, app.selIndex); }
+            helpMarker("Paint which parts simulate, right in the viewport: white = moves with physics, black = stays on the skin.");
+        } else {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+            if (ImGui::SmallButton("Make cloth")) makeMeshCloth(app, app.selIndex);
+            helpMarker("Simulates this mesh as cloth, pinned along its top. Then paint it, or paint a 'cloth' colour set in Maya.");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Paint cloth weights")) startPaint(app, app.selIndex);
+            helpMarker("Start from nothing simulated and paint the parts that should move (white).");
+        }
+        break;
+    }
+    case App::SelSnapshot: {
+        App::Snapshot& sn = app.snapshots[app.selIndex];
+        lCheckbox("Visible", &sn.visible);
+        transformFields(app);
+        pivotFields(app);
+        break;
+    }
+    case App::SelCollider: {
+        App::Collider& c = app.colliders[app.selIndex];
+        if (c.linkedMesh >= 0) {
+            ImGui::TextWrapped("Follows the mesh \"%s\" - select that mesh to move it.", sc.meshes[c.linkedMesh].name.c_str());
+            lSliderFloat("Radius", &c.radius, 0.01f, 5.0f, "%.3f");
+            lCheckbox("Enabled", &c.enabled);
+            break;
+        }
+        transformFields(app);
+        const char* shapes[] = { "Sphere", "Capsule" };
+        lCombo("Shape", &c.shape, shapes, 2);
+        lSliderFloat("Radius", &c.radius, 0.01f, 5.0f, "%.3f");
+        if (c.shape == 1) lSliderFloat("Half length", &c.halfLength, 0.0f, 5.0f, "%.3f");
+        lCheckbox("Enabled", &c.enabled);
+        helpMarker("Cloth and hair collide with enabled colliders. Move it with the gizmo while the simulation runs.");
+        break;
+    }
+    case App::SelLight: {
+        ExtraLight& l = app.settings.lights[app.selIndex];
+        lInputText("Name", l.name, sizeof(l.name));
+        const char* types[] = { "Sun (directional)", "Spot", "Point", "Area (soft panel)" };
+        if (lCombo("Type", &l.type, types, 4) && l.type == LightArea && l.radius < 0.1f) l.radius = 0.5f;
+        helpMarker("Sun: parallel light from far away. Spot: a cone. Point: a bulb shining every way.\nArea: a soft panel (like a softbox) shining one way - its Size makes the light and shadows softer.");
+        lCheckbox("On", &l.enabled);
+        lCheckbox("Follow the model", &l.follow);
+        helpMarker("This light turns with the character even when the other lights stay fixed.");
+        lColor3("Colour", l.color);
+        lSliderFloat("Intensity", &l.intensity, 0.0f, l.type == LightDirectional ? 10.0f : 200.0f, "%.2f");
+        helpMarker(l.type == LightDirectional ? "Brightness, like the key light." : "Brightness at 1 m. It falls off with distance like a real bulb.");
+        if (l.type != LightDirectional) {
+            transformFields(app);
+            lSliderFloat("Range", &l.range, 0.1f, 100.0f, "%.1f m");
+            helpMarker("The light fades to nothing by this distance.");
+            lSliderFloat("Size", &l.radius, 0.0f, 5.0f, "%.2f m");
+            helpMarker("Size of the bulb. Bigger = softer shadows and highlights (ray traced).");
+        } else {
+            lSliderFloat("Softness", &l.radius, 0.0f, 60.0f, "%.1f deg");
+            helpMarker("Angular size of the light. Bigger = softer shadows (ray traced).");
+        }
+        if (l.type == LightSpot) {
+            lSliderFloat("Cone angle", &l.spotAngle, 5.0f, 170.0f, "%.0f deg");
+            lSliderFloat("Cone softness", &l.spotBlend, 0.0f, 1.0f);
+        }
+        if (l.type != LightOmni) {
+            lSliderFloat("Rotation", &l.yaw, -180.0f, 180.0f, "%.0f deg");
+            lSliderFloat("Tilt", &l.pitch, -89.0f, 89.0f, "%.0f deg");
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+            if (ImGui::SmallButton("Aim at character")) aimLight(app, l);
+        }
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Delete light")) deleteLight(app, app.selIndex);
+        ImGui::TextDisabled("Real time: no shadows from added lights. Ray traced: full shadows.");
+        break;
+    }
+    case App::SelStudioLight: {
+        LightSettings* ls[3] = { &app.settings.key, &app.settings.fill, &app.settings.rim };
+        const char* tips[3] = { "The main light and the only one with real-time shadows.", "Softer light that lifts the dark side.", "Light from behind that outlines the silhouette." };
+        lCheckbox("On", &ls[app.selIndex]->enabled);
+        lCheckbox("Follow the model", &ls[app.selIndex]->follow);
+        helpMarker("This light turns with the character (turntable, rotating it) even when the other lights stay fixed.\n"
+                   "To make every light follow, use Lighting > Lights move > Follow the model.");
+        lightUI(selectionName(app), tips[app.selIndex], *ls[app.selIndex]);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Reset to preset")) resetStudioLight(app, app.selIndex);
+        helpMarker("Puts this light back to the values of the look preset you last applied (Lights > Presets).");
+        break;
+    }
+    case App::SelCamera: {
+        App::UserCamera& c = app.userCameras[app.selIndex];
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%s", c.name.c_str());
+        if (lInputText("Name", buf, sizeof(buf))) c.name = buf;
+        lSliderFloat("Lens", &c.orbit.focalLength, 12.0f, 200.0f, "%.0f mm");
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Look through")) { setActiveOrbit(app); app.orbit = c.orbit; }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Set to current view")) c.orbit = app.orbit;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Delete camera")) { deleteSelected(app); }
+        break;
+    }
+    case App::SelGroup: {
+        // Attributes all the members share: change one value, every member follows.
+        App::Group& g = app.groups[app.selIndex];
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%s", g.name.c_str());
+        if (lInputText("Name", buf, sizeof(buf))) g.name = buf;
+        leftLabel("Items");
+        ImGui::Text("%zu", g.members.size());
+        if (g.members.empty()) break;
+        transformFields(app);
+        if (g.kind == App::GroupMeshes) {
+            int first = g.members[0];
+            bool vis = sc.meshes[first].visible, lock = sc.meshes[first].locked;
+            int level = sc.meshes[first].subdivLevel;
+            if (lCheckbox("Visible", &vis)) for (int m : g.members) sc.meshes[m].visible = vis;
+            if (lCheckbox("Locked", &lock)) for (int m : g.members) sc.meshes[m].locked = lock;
+            if (lSliderInt("Subdivision", &level, 0, 2)) for (int m : g.members) sc.meshes[m].subdivLevel = level;
+            leftLabel("Material");
+            if (ImGui::BeginCombo("##grpmat", "Set for all...")) {
+                for (int mi = 0; mi < (int)sc.materials.size(); mi++) {
+                    ImGui::PushID(mi);
+                    if (ImGui::Selectable(sc.materials[mi].name.c_str())) for (int m : g.members) for (MeshPart& p : sc.meshes[m].parts) p.material = mi;
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            g_labelPending = false;
+        } else if (g.kind == App::GroupLights) {
+            ExtraLight& f = app.settings.lights[g.members[0]];
+            bool on = f.enabled;
+            if (lCheckbox("On", &on)) for (int m : g.members) app.settings.lights[m].enabled = on;
+            float inten = f.intensity;
+            if (lSliderFloat("Intensity", &inten, 0.0f, 200.0f, "%.2f")) {
+                float old = f.intensity;
+                for (int m : g.members) {
+                    ExtraLight& l = app.settings.lights[m];
+                    l.intensity = old > 1e-6f ? l.intensity * (inten / old) : inten;
+                }
+            }
+            helpMarker("Scales every light in the group, keeping how bright they are relative to each other.");
+            float col[3] = { f.color[0], f.color[1], f.color[2] };
+            if (lColor3("Colour", col)) for (int m : g.members) std::memcpy(app.settings.lights[m].color, col, sizeof(col));
+            float size = f.radius;
+            if (lSliderFloat("Size / softness", &size, 0.0f, 5.0f)) for (int m : g.members) app.settings.lights[m].radius = size;
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+            if (ImGui::SmallButton("Aim all at character")) for (int m : g.members) aimLight(app, app.settings.lights[m]);
+        } else if (g.kind == App::GroupColliders) {
+            bool on = app.colliders[g.members[0]].enabled;
+            if (lCheckbox("Enabled", &on)) for (int m : g.members) app.colliders[m].enabled = on;
+            float r = app.colliders[g.members[0]].radius;
+            if (lSliderFloat("Radius", &r, 0.01f, 5.0f, "%.3f")) for (int m : g.members) app.colliders[m].radius = r;
+        } else if (g.kind == App::GroupSnapshots) {
+            bool vis = app.snapshots[g.members[0]].visible;
+            if (lCheckbox("Visible", &vis)) for (int m : g.members) app.snapshots[m].visible = vis;
+        } else if (g.kind == App::GroupCameras) {
+            float lens = app.userCameras[g.members[0]].orbit.focalLength;
+            if (lSliderFloat("Lens", &lens, 12.0f, 200.0f, "%.0f mm")) for (int m : g.members) app.userCameras[m].orbit.focalLength = lens;
+        }
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Ungroup")) { app.groups.erase(app.groups.begin() + app.selIndex); app.selKind = App::SelNone; app.selIndex = -1; }
+        break;
+    }
+    case App::SelClip: {
+        const AnimClip& c = sc.clips[app.selIndex];
+        leftLabel("Length");
+        ImGui::Text("%.2f s  (%d frames)", c.timeEnd - c.timeBegin, (int)std::lround((c.timeEnd - c.timeBegin) * (c.fps > 0 ? c.fps : sc.fps)));
+        leftLabel("Source");
+        ImGui::TextUnformatted(c.external >= 0 ? "Imported onto this skeleton" : "From the character file");
+        if (c.external >= 0 && !app.retargetReport.empty()) { leftLabel("Joints"); ImGui::TextWrapped("%s", app.retargetReport.c_str()); }
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Play")) playClip(app, app.selIndex);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Add to sequence")) {
+            sc.updateSequence(); Scene::SeqItem it; it.clip = app.selIndex; it.blend = 0; it.start = sc.sequenceLength();
+            sc.sequence.push_back(it); sc.sequenceOn = true; app.showSequencer = true; app.timeJumped = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Delete clip")) { deleteSelectedOne(app); break; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove this clip from the scene (Del). The file isn't touched.");
+        break;
+    }
+    }
+}
+
+bool inMulti(const App& app, int kind, int idx) {
+    return app.multiKind == kind && std::find(app.multi.begin(), app.multi.end(), idx) != app.multi.end();
+}
+
+static int groupOf(const App& app, int kind, int idx) {
+    for (int g = 0; g < (int)app.groups.size(); g++)
+        if (app.groups[g].kind == kind && std::find(app.groups[g].members.begin(), app.groups[g].members.end(), idx) != app.groups[g].members.end()) return g;
+    return -1;
+}
+
+// Click = select; Ctrl+click = add to / remove from the multi-selection (same kind only).
+static void itemClicked(App& app, int kind, App::SelKind sk, int idx) {
+    if (ImGui::GetIO().KeyShift && kind >= 0 && app.selKind == sk && app.selIndex >= 0) {
+        // Shift + click: everything between the last clicked item and this one (like Maya's Outliner)
+        int a = std::min(app.selIndex, idx), b = std::max(app.selIndex, idx);
+        if (app.multiKind != kind) app.multi.clear();
+        app.multiKind = kind;
+        for (int i = a; i <= b; i++) {
+            if (kind == App::GroupMeshes && i < (int)app.scene.meshes.size() && app.scene.meshes[i].deleted) continue;
+            if (std::find(app.multi.begin(), app.multi.end(), i) == app.multi.end()) app.multi.push_back(i);
+        }
+        selectItem(app, sk, idx);
+        return;
+    }
+    if (ImGui::GetIO().KeyCtrl && kind >= 0) {
+        if (app.multiKind != kind) {
+            app.multi.clear();
+            app.multiKind = kind;
+            if (app.selKind == sk && app.selIndex >= 0 && app.selIndex != idx) app.multi.push_back(app.selIndex);
+        }
+        auto it = std::find(app.multi.begin(), app.multi.end(), idx);
+        if (it != app.multi.end()) app.multi.erase(it); else app.multi.push_back(idx);
+    } else { app.multi.assign(1, idx); app.multiKind = kind; }
+    selectItem(app, sk, idx);
+}
+
+static void moveToGroup(App& app, int kind, const std::vector<int>& items, int target) {
+    for (App::Group& g : app.groups) {
+        if (g.kind != kind) continue;
+        for (int it : items) g.members.erase(std::remove(g.members.begin(), g.members.end(), it), g.members.end());
+    }
+    if (target >= 0) for (int it : items) app.groups[target].members.push_back(it);
+}
+
+void newGroup(App& app, int kind, const std::vector<int>& items) {
+    static const char* names[] = { "Meshes", "Lights", "Colliders", "Snapshots", "Cameras" };
+    App::Group g;
+    g.kind = kind;
+    int n = 1;
+    for (const App::Group& o : app.groups) if (o.kind == kind) n++;
+    g.name = std::string(names[std::clamp(kind, 0, 4)]) + " group " + std::to_string(n);
+    app.groups.push_back(g);
+    moveToGroup(app, kind, items, (int)app.groups.size() - 1);
+    selectItem(app, App::SelGroup, (int)app.groups.size() - 1);
+    app.multi.clear();
+}
+
+static int g_ctxKind = -1, g_ctxIndex = -1, g_ctxGroup = -1;
+
+static char g_renameBuf[64] = "";
+
+// Right-click menu for an item or a group.
+static void outlinerContextMenus(App& app) {
+    if (ImGui::BeginPopup("##itemctx")) {
+        std::vector<int> items;
+        if (inMulti(app, g_ctxKind, g_ctxIndex) && app.multi.size() > 1) items = app.multi; else items.assign(1, g_ctxIndex);
+        char label[96];
+        snprintf(label, sizeof(label), items.size() > 1 ? "New group from %zu selected" : "New group", items.size());
+        if (ImGui::MenuItem(label)) newGroup(app, g_ctxKind, items);
+        for (int g = 0; g < (int)app.groups.size(); g++) {
+            if (app.groups[g].kind != g_ctxKind) continue;
+            ImGui::PushID(g);
+            std::string t = "Move to \"" + app.groups[g].name + "\"";
+            if (ImGui::MenuItem(t.c_str())) moveToGroup(app, g_ctxKind, items, g);
+            ImGui::PopID();
+        }
+        if (groupOf(app, g_ctxKind, g_ctxIndex) >= 0 && ImGui::MenuItem("Remove from group")) moveToGroup(app, g_ctxKind, items, -1);
+        if (g_ctxKind == App::GroupMeshes && g_ctxIndex >= 0 && g_ctxIndex < (int)app.scene.meshes.size()) {
+            ImGui::Separator();
+            bool isCloth = g_ctxIndex < (int)app.physics.clothMeshes.size() && app.physics.clothMeshes[g_ctxIndex].enabled;
+            if (!isCloth && ImGui::MenuItem("Convert to cloth")) makeMeshCloth(app, g_ctxIndex);
+            { bool mc = isMeshCollider(app, g_ctxIndex); if (!isCloth && ImGui::MenuItem("Cloth collider (this mesh's surface)", nullptr, mc)) setMeshCollider(app, g_ctxIndex, !mc); }
+            if (ImGui::BeginMenu("Type")) {
+                for (int r = 0; r < 5; r++) if (ImGui::MenuItem(kRoleNames[r], nullptr, app.scene.meshes[g_ctxIndex].role == r)) setMeshRole(app, g_ctxIndex, r);
+                ImGui::EndMenu();
+            }
+            if (isCloth && ImGui::MenuItem("Stop simulating as cloth")) { app.physics.clothMeshes[g_ctxIndex].enabled = false; app.physics.markDirty(); }
+            if (ImGui::MenuItem("Paint cloth weights")) startPaint(app, g_ctxIndex);
+        }
+        ImGui::Separator();
+        {
+            static const App::SelKind kindSel[5] = { App::SelMesh, App::SelLight, App::SelCollider, App::SelSnapshot, App::SelCamera };
+            snprintf(label, sizeof(label), items.size() > 1 ? "Delete %zu selected" : "Delete", items.size());
+            if (g_ctxKind >= 0 && g_ctxKind < 5 && ImGui::MenuItem(label, "Del")) {
+                std::sort(items.rbegin(), items.rend());
+                for (int i : items) deleteOne(app, kindSel[g_ctxKind], i);
+                app.multi.clear();
+                app.selKind = App::SelNone; app.selIndex = -1;
+            }
+        }
+        ImGui::Separator();
+        ImGui::TextDisabled("Tip: Ctrl+click to add to the selection, Shift+click for a range.");
+        ImGui::EndPopup();
+    }
+    if (ImGui::BeginPopup("##studioctx")) {
+        if (LightSettings* sl = studioLight(app, g_ctxStudio)) {
+            if (ImGui::MenuItem(sl->enabled ? "Turn off" : "Turn on")) sl->enabled = !sl->enabled;
+            if (ImGui::MenuItem("Reset to the preset's values")) resetStudioLight(app, g_ctxStudio);
+            if (ImGui::MenuItem("Delete", "Del")) { sl->removed = true; if (app.selKind == App::SelStudioLight && app.selIndex == g_ctxStudio) selectItem(app, App::SelNone, -1); }
+        }
+        ImGui::EndPopup();
+    }
+    if (ImGui::BeginPopup("##groupctx")) {
+        if (g_ctxGroup >= 0 && g_ctxGroup < (int)app.groups.size()) {
+            App::Group& g = app.groups[g_ctxGroup];
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);
+            if (ImGui::InputText("##rename", g_renameBuf, sizeof(g_renameBuf), ImGuiInputTextFlags_EnterReturnsTrue)) { g.name = g_renameBuf; ImGui::CloseCurrentPopup(); }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Rename")) { g.name = g_renameBuf; ImGui::CloseCurrentPopup(); }
+            if (ImGui::MenuItem("Ungroup (keep the items)")) {
+                app.groups.erase(app.groups.begin() + g_ctxGroup);
+                if (app.selKind == App::SelGroup) { app.selKind = App::SelNone; app.selIndex = -1; }
+            }
+        }
+        ImGui::EndPopup();
+    }
+}
+
+// Draws the groups of one kind (folders with their members) and then the ungrouped items.
+// drawItem(index, indent) draws one row and returns true if it was right-clicked.
+static void kindList(App& app, int kind, int count, const std::function<bool(int, float)>& drawItem) {
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    for (int g = 0; g < (int)app.groups.size(); g++) {
+        App::Group& grp = app.groups[g];
+        if (grp.kind != kind) continue;
+        char id[24];
+        snprintf(id, sizeof(id), "grp%d", g);
+        std::string label = std::string(grp.open ? "v  " : ">  ") + grp.name + "  (" + std::to_string(grp.members.size()) + ")";
+        bool rc = false;
+        if (outlinerRow(id, Icon_folder, label.c_str(), app.selKind == App::SelGroup && app.selIndex == g, 0, nullptr, nullptr,
+                        "Group: select it to move and edit all its items together. Double-click to fold. Right-click to rename / ungroup.", &rc)) {
+            if (ImGui::IsMouseDoubleClicked(0)) grp.open = !grp.open;
+            selectItem(app, App::SelGroup, g);
+            app.multi.clear();
+        }
+        if (rc) { g_ctxGroup = g; snprintf(g_renameBuf, sizeof(g_renameBuf), "%s", grp.name.c_str()); ImGui::OpenPopup("##groupctx"); }
+        if (grp.open)
+            for (int m : grp.members)
+                if (m >= 0 && m < count && drawItem(m, 14 * dpi)) { g_ctxKind = kind; g_ctxIndex = m; ImGui::OpenPopup("##itemctx"); }
+    }
+    for (int i = 0; i < count; i++) {
+        if (groupOf(app, kind, i) >= 0) continue;
+        if (drawItem(i, 0)) { g_ctxKind = kind; g_ctxIndex = i; ImGui::OpenPopup("##itemctx"); }
+    }
+}
+
+void outlinerWindow(App& app) {
+    if (!app.showScene) return;
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f * ImGui::GetStyle().FontScaleDpi);
+    const bool olOpen = ImGui::Begin(IL(IC_LIST, "Outliner###outliner"), &app.showScene);
+    if (!olOpen) { ImGui::End(); ImGui::PopStyleVar(); return; }
+    struct PopSV { ~PopSV() { ImGui::PopStyleVar(); } } popSV;
+    Scene& sc = app.scene;
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
+    if (ImGui::Button("+ Add", ImVec2(ImGui::GetFontSize() * 5, 0))) ImGui::OpenPopup("##addpopup");
+    ImGui::PopStyleColor();
+    if (ImGui::BeginPopup("##addpopup")) { addMenuItems(app); ImGui::EndPopup(); }
+    ImGui::SameLine();
+    if (app.multi.size() > 1) {
+        if (ImGui::Button("Group selected")) newGroup(app, app.multiKind, app.multi);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Put the %zu Ctrl+clicked items in a group (Ctrl+G)", app.multi.size());
+    } else ImGui::TextDisabled("%s", sc.displayName.c_str());
+
+    float treeH = std::max(140.0f * dpi, ImGui::GetContentRegionAvail().y * 0.5f);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, kSectionBody);
+    ImGui::BeginChild("##tree", ImVec2(0, treeH), ImGuiChildFlags_ResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * dpi, 1 * dpi));
+
+    if (!sc.meshes.empty() || !sc.joints.empty()) {
+        if (outlinerCategory("Character", Icon_character, -1)) {
+            std::string charLabel = sc.displayName.empty() ? std::string("Whole character") : sc.displayName;
+            if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together"))
+                selectItem(app, App::SelCharacter, -1);
+            kindList(app, App::GroupMeshes, (int)sc.meshes.size(), [&](int i, float indent) {
+                Mesh& m = sc.meshes[i];
+                if (m.deleted || m.prop || m.owner > 0) return false;
+                bool cloth = app.physics.clothVertices(i) != nullptr;
+                char id[32];
+                snprintf(id, sizeof(id), "m%d", i);
+                std::string label = m.name + (m.subdivLevel > 0 ? "  (smooth " + std::to_string(m.subdivLevel) + ")" : std::string());
+                bool rc = false;
+                bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
+                g_rowDropType = "STAGER_MAT";
+                if (outlinerRow(id, cloth ? Icon_cloth : Icon_mesh, label.c_str(), sel, 10 * dpi + indent, &m.visible, &m.locked, nullptr, &rc))
+                    itemClicked(app, App::GroupMeshes, App::SelMesh, i);
+                if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
+                return rc;
+            });
+            if (!sc.joints.empty()) {
+                static bool showJoints = false;
+                char label[64];
+                size_t mainJ = 0;
+                for (const Joint& jj : sc.joints) if (jj.owner == 0) mainJ++;
+                snprintf(label, sizeof(label), "Skeleton  (%zu joints)", mainJ);
+                if (outlinerRow("skel", Icon_skeleton, label, false, 10 * dpi, &app.settings.showJoints, nullptr, "Click to list the joints"))
+                    showJoints = !showJoints;
+                if (showJoints) {
+                    float h = std::min((float)sc.joints.size(), 12.0f) * ImGui::GetTextLineHeightWithSpacing() + 4;
+                    ImGui::BeginChild("##joints", ImVec2(0, h), ImGuiChildFlags_None);
+                    ImGuiListClipper clip;
+                    clip.Begin((int)sc.joints.size());
+                    while (clip.Step())
+                        for (int j = clip.DisplayStart; j < clip.DisplayEnd; j++) {
+                            const Joint& jt = sc.joints[j];
+                            ImGui::PushID(j);
+                            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 20 * dpi + std::min(jt.depth, 10) * 5.0f * dpi);
+                            static const ImVec4 sideCol[3] = { ImVec4(0.95f, 0.80f, 0.25f, 1), ImVec4(0.35f, 0.60f, 1.0f, 1), ImVec4(1.0f, 0.38f, 0.35f, 1) };
+                            ImGui::PushStyleColor(ImGuiCol_Text, sideCol[std::clamp(jt.side, 0, 2)]);
+                            if (ImGui::Selectable(jt.name.c_str(), g_selJoint == j, ImGuiSelectableFlags_AllowDoubleClick)) {
+                                g_selJoint = j;
+                                if (ImGui::IsMouseDoubleClicked(0)) frameJoint(app, j);
+                            }
+                            ImGui::PopStyleColor();
+                            ImGui::PopID();
+                        }
+                    ImGui::EndChild();
+                }
+            }
+        }
+    }
+    // Characters added to the scene (Import > Add as a character)
+    for (int k = 0; k < (int)sc.extras.size(); k++) {
+        Scene::ExtraChar& e = sc.extras[k];
+        if (e.removed) continue;
+        char cat[160];
+        snprintf(cat, sizeof(cat), "Character %d###xc%d", k + 2, k);
+        if (!outlinerCategory(cat, Icon_character, -1)) continue;
+        char id[32];
+        snprintf(id, sizeof(id), "xcr%d", k);
+        if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation"))
+            selectItem(app, App::SelExtra, k);
+        for (int i = 0; i < (int)sc.meshes.size(); i++) {
+            Mesh& m = sc.meshes[i];
+            if (m.owner != k + 1 || m.deleted) continue;
+            snprintf(id, sizeof(id), "xm%d", i);
+            bool rc = false;
+            bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
+            g_rowDropType = "STAGER_MAT";
+            if (outlinerRow(id, app.physics.clothVertices(i) ? Icon_cloth : Icon_mesh, m.name.c_str(), sel, 10 * dpi, &m.visible, &m.locked, nullptr, &rc))
+                itemClicked(app, App::GroupMeshes, App::SelMesh, i);
+            if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
+            if (rc) { g_ctxKind = App::GroupMeshes; g_ctxIndex = i; ImGui::OpenPopup("##itemctx"); }
+        }
+        if (e.jointCount > 0) {
+            char label[64];
+            snprintf(label, sizeof(label), "Skeleton  (%d joints)", e.jointCount);
+            snprintf(id, sizeof(id), "xs%d", k);
+            outlinerRow(id, Icon_skeleton, label, false, 10 * dpi, &app.settings.showJoints, nullptr, nullptr);
+        }
+    }
+    {
+        int props = 0;
+        for (const Mesh& m : sc.meshes) if (m.prop && !m.deleted) props++;
+        if (props > 0 && outlinerCategory("Objects", Icon_mesh, props)) {
+            for (int i = 0; i < (int)sc.meshes.size(); i++) {
+                Mesh& m = sc.meshes[i];
+                if (!m.prop || m.deleted) continue;
+                char id[32];
+                snprintf(id, sizeof(id), "p%d", i);
+                bool rc = false;
+                bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
+                std::string label = m.name.empty() ? nameOf(m.sourcePath) : m.name;
+                g_rowDropType = "STAGER_MAT";
+                if (outlinerRow(id, Icon_mesh, label.c_str(), sel, 0, &m.visible, &m.locked, m.sourcePath.c_str(), &rc))
+                    itemClicked(app, App::GroupMeshes, App::SelMesh, i);
+                if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
+                if (rc) { g_ctxKind = App::GroupMeshes; g_ctxIndex = i; ImGui::OpenPopup("##itemctx"); }
+            }
+        }
+    }
+    if (!sc.clips.empty() && outlinerCategory("Animations", Icon_animation, (int)sc.clips.size())) {
+        for (int i = 0; i < (int)sc.clips.size(); i++) {
+            char id[32];
+            snprintf(id, sizeof(id), "c%d", i);
+            std::string label = sc.clips[i].name + (sc.currentClip == i ? "  (playing)" : "");
+            bool rc = false;
+            ClipPayload cpl{ &sc, i };
+            g_rowDragType = "STAGER_CLIP"; g_rowDragData = &cpl; g_rowDragSize = sizeof(cpl);
+            if (outlinerRow(id, Icon_animation, label.c_str(), app.selKind == App::SelClip && app.selIndex == i, 0, nullptr, nullptr, "Click to play. Right-click: delete, add to the sequence.", &rc)) {
+                selectItem(app, App::SelClip, i);
+                if (sc.currentClip != i) playClip(app, i);
+            }
+            if (rc) { selectItem(app, App::SelClip, i); ImGui::OpenPopup("##clipctx"); }
+        }
+        if (ImGui::BeginPopup("##clipctx")) {
+            if (app.selKind == App::SelClip && app.selIndex >= 0 && app.selIndex < (int)sc.clips.size()) {
+                if (ImGui::MenuItem("Play")) playClip(app, app.selIndex);
+                if (ImGui::MenuItem("Add to sequence")) {
+                    sc.updateSequence(); Scene::SeqItem it; it.clip = app.selIndex; it.blend = 0; it.start = sc.sequenceLength();
+                    sc.sequence.push_back(it); sc.sequenceOn = true; app.showSequencer = true; app.timeJumped = true;
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Delete clip", "Del")) deleteSelectedOne(app);
+            }
+            ImGui::EndPopup();
+        }
+    }
+    if ((!sc.cameras.empty() || !app.userCameras.empty()) && outlinerCategory("Cameras", Icon_camera, (int)(sc.cameras.size() + app.userCameras.size()))) {
+        if (outlinerRow("orbit", Icon_camera, "Perspective camera", app.activeCamera < 0 && app.viewCam < 0, 0)) { setActiveOrbit(app); app.selKind = App::SelNone; app.selIndex = -1; }
+        for (int i = 0; i < (int)sc.cameras.size(); i++) {
+            char id[32];
+            snprintf(id, sizeof(id), "fc%d", i);
+            std::string label = sc.cameras[i].name + "  (FBX)";
+            if (outlinerRow(id, Icon_camera, label.c_str(), app.activeCamera == i, 0, nullptr, nullptr, "Click to look through it")) pickFileCamera(app, i);
+        }
+        kindList(app, App::GroupCameras, (int)app.userCameras.size(), [&](int i, float indent) {
+            char id[32];
+            snprintf(id, sizeof(id), "uc%d", i);
+            bool rc = false;
+            bool sel = (app.selKind == App::SelCamera && app.selIndex == i) || inMulti(app, App::GroupCameras, i);
+            if (outlinerRow(id, Icon_camera, app.userCameras[i].name.c_str(), sel, indent, nullptr, nullptr, "Click to look through this saved view", &rc)) {
+                itemClicked(app, App::GroupCameras, App::SelCamera, i);
+                setViewCam(app, i);
+            }
+            return rc;
+        });
+    }
+    {
+        int clothCount = 0;
+        for (size_t i = 0; i < sc.meshes.size(); i++) if (app.physics.clothVertices((int)i)) clothCount++;
+        if (clothCount > 0 && outlinerCategory("Clothing", Icon_cloth, clothCount)) {
+            for (size_t i = 0; i < sc.meshes.size(); i++) {
+                if (!app.physics.clothVertices((int)i)) continue;
+                char id[32];
+                snprintf(id, sizeof(id), "cl%zu", i);
+                if (outlinerRow(id, Icon_cloth, sc.meshes[i].name.c_str(), app.selKind == App::SelMesh && app.selIndex == (int)i, 0, &sc.meshes[i].visible))
+                    selectItem(app, App::SelMesh, (int)i);
+            }
+        }
+    }
+    if (outlinerCategory("Lights", Icon_light, 3 + app.settings.lightCount + 1)) {
+        const char* names[3] = { "Key light", "Fill light", "Rim light" };
+        for (int i = 0; i < 3; i++) {
+            char id[16];
+            snprintf(id, sizeof(id), "sl%d", i);
+            LightSettings* sl = studioLight(app, i);
+            if (sl->removed) continue;
+            bool rc = false;
+            if (outlinerRow(id, Icon_sun, names[i], app.selKind == App::SelStudioLight && app.selIndex == i, 0, &sl->enabled, nullptr,
+                            "Part of the look preset - edit it freely; the preset button puts it back", &rc)) selectItem(app, App::SelStudioLight, i);
+            if (rc) { g_ctxStudio = i; ImGui::OpenPopup("##studioctx"); }
+        }
+        kindList(app, App::GroupLights, app.settings.lightCount, [&](int i, float indent) {
+            ExtraLight& l = app.settings.lights[i];
+            char id[16];
+            snprintf(id, sizeof(id), "xl%d", i);
+            int icon = lightIcon(l.type);
+            bool rc = false;
+            bool sel = (app.selKind == App::SelLight && app.selIndex == i) || inMulti(app, App::GroupLights, i);
+            if (outlinerRow(id, icon, l.name, sel, indent, &l.enabled, nullptr, nullptr, &rc)) itemClicked(app, App::GroupLights, App::SelLight, i);
+            return rc;
+        });
+        std::string sky = app.settings.hdri ? std::string("Sky: ") + app.settings.hdriName : std::string("Sky (gradient)");
+        if (outlinerRow("sky", Icon_sky, sky.c_str(), false, 0, &app.settings.skyLighting, nullptr, "Sky light (the eye turns it off): settings are in the Lighting panel")) ImGui::SetWindowFocus("###lights");
+    }
+    if (!app.colliders.empty() && outlinerCategory("Colliders", Icon_collider, (int)app.colliders.size())) {
+        kindList(app, App::GroupColliders, (int)app.colliders.size(), [&](int i, float indent) {
+            App::Collider& c = app.colliders[i];
+            char id[16];
+            snprintf(id, sizeof(id), "co%d", i);
+            bool rc = false;
+            bool sel = (app.selKind == App::SelCollider && app.selIndex == i) || inMulti(app, App::GroupColliders, i);
+            if (outlinerRow(id, Icon_collider, c.name.c_str(), sel, indent, &c.enabled, nullptr, nullptr, &rc)) {
+                if (c.linkedMesh >= 0) selectItem(app, App::SelMesh, c.linkedMesh); else itemClicked(app, App::GroupColliders, App::SelCollider, i);
+            }
+            return rc;
+        });
+    }
+    if (!app.snapshots.empty() && outlinerCategory("Snapshots", Icon_snapshot, (int)app.snapshots.size())) {
+        kindList(app, App::GroupSnapshots, (int)app.snapshots.size(), [&](int i, float indent) {
+            char id[16];
+            snprintf(id, sizeof(id), "sn%d", i);
+            bool rc = false;
+            bool sel = (app.selKind == App::SelSnapshot && app.selIndex == i) || inMulti(app, App::GroupSnapshots, i);
+            if (outlinerRow(id, Icon_snapshot, app.snapshots[i].name.c_str(), sel, indent, &app.snapshots[i].visible, nullptr, nullptr, &rc))
+                itemClicked(app, App::GroupSnapshots, App::SelSnapshot, i);
+            return rc;
+        });
+    }
+    outlinerContextMenus(app);
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::TextDisabled("Ctrl+click to select several - right-click to group");
+
+    // Everything about the selected item lives here (lights, meshes, cameras, groups...)
+    if (beginSection("Details")) {
+        detailsPanel(app);
+        endSection();
+    }
+    if (!sc.warnings.empty() && beginSection("Warnings", false)) {
+        for (const std::string& w : sc.warnings) ImGui::TextWrapped("- %s", w.c_str());
+        endSection();
+    }
+    ImGui::End();
+}

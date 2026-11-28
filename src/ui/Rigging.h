@@ -1,0 +1,22 @@
+#pragma once
+// Rig controls, constraints, IK and skin binding.
+
+inline std::vector<Mat4> g_ctrlWorld;
+inline float g_ctrlThick = 1.0f;
+
+bool bindSkin(App& app, int mi);
+void unbindSkin(App& app, int mi);
+Mat4 rotBetween(Vec3 a, Vec3 b);
+Mat4 orthoNormal(Mat4 m);
+Mat4 ctrlParentWorld(int i);
+void rigControlWorlds();
+void nodeOrder(const Scene& sc);
+void setNodeWorld(const Scene& sc, std::vector<Mat4>& W, int node, const Mat4& nw);
+void rigApply(App& app, std::vector<Mat4>& W);
+void sideColor(int side, float* c);
+int addControl(App& app, int node, int con, int shape, float size, const char* suffix = "ctrl");
+int addLocator(const char* name, const Vec3& pos, int shape, float size, const float* col, int parent);
+int addIK(App& app, int upper, int lower, int end, float size, int parent);
+bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered);
+bool rigKeys(App& app);
+void riggingWindow(App& app);

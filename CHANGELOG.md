@@ -1,6 +1,13 @@
 # Changelog (Stager)
 
-Full notes, settings glossary and design rationale: https://claude.ai/artifact/D9wJnfjzxCi9a8eeCDcB5n
+## 1.0 - 2026-11-28
+First public release.
+- **Installer:** Stager-1.0-Setup.exe installs to Program Files with a Start menu entry, an optional desktop shortcut, .stage / .stager file associations and an uninstaller.
+- **Where files go:** an installed copy keeps settings and layouts in %LOCALAPPDATA%\Stager, and renders go to Documents\Stager\Renders by default. A copy with `Stager.portable` beside the exe keeps everything in its own folder.
+- **Code:**
+  - The app is split into modules (`src/app`, `src/ui`, `src/io`, `src/render`, `src/scene`).
+  - Icons, the logo and the web viewer template are embedded as Windows resources built from `assets/`.
+  - Dead code removed and the build is clean with -Wall.
 
 ## 0.29 - 2026-11-28
 - **Clay** now defaults to the warm grey-brown #6C624F, with roughness 0.45.

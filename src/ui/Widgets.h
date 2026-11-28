@@ -1,0 +1,101 @@
+#pragma once
+// Shared widgets: labelled rows, sections, icons, eyedropper, workspaces.
+
+// Panel colours
+inline const ImVec4 kLabelText(0.72f, 0.72f, 0.72f, 1.0f);
+inline const ImVec4 kSectionHeader(0.255f, 0.255f, 0.255f, 1.0f);
+inline const ImVec4 kSectionHeaderHover(0.30f, 0.30f, 0.30f, 1.0f);
+inline const ImVec4 kSectionBody(0.155f, 0.155f, 0.155f, 1.0f);
+
+// UI
+// Small icons from the Segoe icon font that ships with Windows 10 (Segoe MDL2 Assets)
+// and Windows 11 (Segoe Fluent Icons). If neither is found, labels show without icons.
+#define IC_FOLDER "\xEE\xA2\xB7"
+#define IC_EDIT "\xEE\x9C\x8F"
+#define IC_ADD "\xEE\x9C\x90"
+#define IC_VIEW "\xEE\xA2\x90"
+#define IC_HELP "\xEE\xA2\x97"
+#define IC_LIST "\xEE\xA3\xBD"
+#define IC_LIGHT "\xEE\x9C\x86"
+#define IC_COLOR "\xEE\x9E\x90"
+#define IC_BOLT "\xEE\xA5\x85"
+#define IC_CAMERA "\xEE\x9C\xA2"
+#define IC_PLAY "\xEE\x9D\xA8"
+#define IC_PAUSE "\xEE\x9D\xA9"
+#define IC_EYE "\xEE\x9E\xB3"
+#define IC_PICTURE "\xEE\xA2\xB9"
+#define IC_UNDO "\xEE\x9E\xA7"
+#define IC_REDO "\xEE\x9E\xA6"
+#define IC_DELETE "\xEE\x9D\x8D"
+#define IC_SETTINGS "\xEE\x9C\x93"
+#define IC_VIDEO "\xEE\x9C\x94"
+#define IC_PEOPLE "\xEE\x9C\x96"
+#define IC_LAYERS "\xEE\xA0\x9E"
+#define IC_CHEVRON "\xEE\x9C\x8D"
+inline int g_ctxStudio = 0;
+inline int g_deleteMaterial = -1;
+inline int g_lastPreset = 0;   // the lighting setup last applied
+inline bool g_overlayGizmoBusy = false;
+// Workspaces (top right): panel layouts for different jobs, like Maya / Blender
+inline const char* kWorkspaces[] = { "Showcase", "Modeling", "Animation", "Texturing", "Rendering", "Lighting", "Physics", "Rigging" };
+inline const int kWorkspaceCount = 8;
+// listed in pipeline order: Showcase, then model -> texture -> rig -> animate -> simulate -> light -> render
+inline const int kWorkspaceOrder[kWorkspaceCount] = { 0, 1, 3, 7, 2, 6, 5, 4 };
+inline bool g_labelPending = false;
+// Eyedropper: pick a colour from anywhere on the screen.
+struct Eyedropper {
+    bool active = false;
+    float* target = nullptr;
+    int* presetToCustom = nullptr;   // background colours: switch the preset to "Custom"
+    bool waitRelease = true;
+    int linger = 0;                  // keep swallowing clicks for a couple of frames after picking
+    float color[3] = { 0, 0, 0 };
+};
+inline Eyedropper g_eye;
+inline const char* kFilterNames[] = { "None", "Painterly (Kuwahara)", "Halftone", "Posterize", "Ink & paper", "Comic dots" };
+inline const char* kPresetNames[] = { "Studio", "Dramatic", "Soft", "Anime", "Reel" };
+inline const int kPresetCount = 5;
+inline const char* kPresetTips[] = {
+    "Neutral grey studio with three-point lighting.",
+    "Dark, contrasty: strong key and rim, very little fill.",
+    "Bright and soft: low contrast, soft shadows.",
+    "Flat, bright anime lighting on a sky-coloured background (pairs well with the Stylized renderer).",
+    "Game-animation reel: a lit grid floor in a navy studio."
+};
+
+const char* IL(const char* icon, const char* text);
+void applyTheme(float dpi);
+void buildDefaultLayout(ImGuiID dock);
+void setWorkspace(App& app, int w);
+float labelWidth();
+void leftLabel(const char* label);
+void helpMarker(const char* text);
+bool lSliderFloat(const char* l, float* v, float a, float b, const char* fmt = "%.2f", ImGuiSliderFlags fl = 0);
+bool lSliderInt(const char* l, int* v, int a, int b, const char* fmt = "%d");
+bool lCombo(const char* l, int* v, const char* const items[], int n);
+bool lBeginCombo(const char* l, const char* preview);
+bool lDragFloat3(const char* l, float* v, float speed, float a, float b, const char* fmt);
+bool lInputText(const char* l, char* buf, size_t n);
+bool lInputInt(const char* l, int* v);
+bool lInputInt2(const char* l, int* v);
+bool lCheckbox(const char* l, bool* v);
+bool eyedropperActive();
+void cancelEyedropper();
+bool lColor3(const char* l, float* col, int* presetToCustom = nullptr);
+void eyedropperUpdate();
+bool beginSection(const char* label, bool defaultOpen = true);
+void endSection();
+void subHeading(const char* text);
+void lightUI(const char* name, const char* tip, LightSettings& l);
+void iconTip(const char* tip);
+bool toolDropdown(const char* label, const char* popupId, const char* tip);
+void setActiveOrbit(App& app);
+void pickFileCamera(App& app, int i);
+void frameJoint(App& app, int j);
+void addCollider(App& app, int shape);
+void addCameraFromView(App& app);
+void deleteOne(App& app, App::SelKind kind, int idx);
+void deleteSelected(App& app);
+void deleteSelectedOne(App& app);
+void applyPreset(App& app, int which);
+void resetStudioLight(App& app, int i);
