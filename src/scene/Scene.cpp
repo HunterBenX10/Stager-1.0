@@ -929,12 +929,15 @@ void Scene::selectClip(int clipIndex) {
         ufbx_error err;
         ufbx_scene* ev = ufbx_evaluate_scene(m_fbx, st->anim, t, nullptr, &err);
         Mat4* dst = &m_cache[(size_t)f * nodes];
+        const int fbxN = std::min(nodes, fbxNodeCount());
         if (ev) {
-            for (int n = 0; n < nodes; n++) dst[n] = toMat4(ev->nodes.data[n]->node_to_world);
+            for (int n = 0; n < fbxN; n++) dst[n] = toMat4(ev->nodes.data[n]->node_to_world);
             ufbx_free_scene(ev);
         } else {
-            for (int n = 0; n < nodes; n++) dst[n] = m_restWorld[n];
+            for (int n = 0; n < fbxN; n++) dst[n] = m_restWorld[n];
         }
+        // joints added in Stager (Rig Builder) aren't in the file: they follow their parents
+        for (int n = fbxN; n < nodes; n++) { const int p = nodeParents[n]; dst[n] = p >= 0 && p < n ? dst[p] * m_restLocal[n] : m_restWorld[n]; }
     }
     m_cacheFrames = frames;
     m_cacheT0 = t0;
@@ -942,34 +945,79 @@ void Scene::selectClip(int clipIndex) {
     currentClip = clipIndex;
 }
 
-int Scene::addJointNode(const std::string& name, int parentNode, const Mat4& world) {
-    if (!extras.empty()) return -1;
-    if (parentNode >= nodeCount()) parentNode = -1;
-    const int id = nodeCount(), oldN = id;
-    nodeNames.push_back(name);
-    nodeParents.push_back(parentNode);
+int Scene::fbxNodeCount() const { return m_fbx ? (int)m_fbx->nodes.count : 0; }
+
+int Scene::nodeOwner(int node) const {
+    if (node < 0 || node >= nodeCount()) return -1;
+    for (int k = 0; k < (int)extras.size(); k++)
+        if (node >= extras[k].nodeOffset && node < extras[k].nodeOffset + extras[k].nodeCount) return k + 1;
+    return node < mainNodeCount() ? 0 : -1;
+}
+
+int Scene::addJointNode(const std::string& name, int parentNode, const Mat4& world, int owner) {
+    lastInsertedNode = lastInsertedJoint = -1;
+    // scenes built in code (demo, new stage) may lack local rest matrices: keep both lists in step
+    while (m_restLocal.size() < m_restWorld.size()) {
+        const size_t n = m_restLocal.size();
+        const int p = n < nodeParents.size() ? nodeParents[n] : -1;
+        m_restLocal.push_back(p >= 0 ? inverse(m_restWorld[p]) * m_restWorld[n] : m_restWorld[n]);
+    }
+    ExtraChar* ex = nullptr;
+    if (owner > 0) {
+        if (owner - 1 >= (int)extras.size() || !extras[owner - 1].scene) return -1;
+        ex = &extras[owner - 1];
+    }
+    // the new node goes at the end of its character's nodes, its joint at the end of its joints
+    const int at = ex ? ex->nodeOffset + ex->nodeCount : mainNodeCount();
+    const int jat = ex ? ex->jointOffset + ex->jointCount : (m_mainJoints >= 0 ? m_mainJoints : (int)joints.size());
+    if (parentNode >= at || (ex && parentNode < ex->nodeOffset)) parentNode = -1;
     const Mat4 local = parentNode >= 0 ? inverse(m_restWorld[parentNode]) * world : world;
-    m_restWorld.push_back(world);
-    m_restLocal.push_back(local);
-    if (m_cacheFrames > 0 && m_cache.size() == (size_t)m_cacheFrames * oldN) {
-        std::vector<Mat4> c((size_t)m_cacheFrames * (oldN + 1));
+    // an added character's own scene plays its clips: it gets the joint too (same place in its list)
+    if (ex && ex->scene->addJointNode(name, parentNode >= 0 ? parentNode - ex->nodeOffset : -1, world, 0) < 0) return -1;
+    // the main pose cache holds the main nodes: one more column, following its parent
+    const int oldMain = mainNodeCount();
+    if (!ex && m_cacheFrames > 0 && m_cache.size() == (size_t)m_cacheFrames * oldMain) {
+        std::vector<Mat4> c((size_t)m_cacheFrames * (oldMain + 1));
         for (int f = 0; f < m_cacheFrames; f++) {
-            std::copy(m_cache.begin() + (size_t)f * oldN, m_cache.begin() + (size_t)(f + 1) * oldN, c.begin() + (size_t)f * (oldN + 1));
-            c[(size_t)f * (oldN + 1) + oldN] = parentNode >= 0 ? c[(size_t)f * (oldN + 1) + parentNode] * local : world;
+            std::copy(m_cache.begin() + (size_t)f * oldMain, m_cache.begin() + (size_t)(f + 1) * oldMain, c.begin() + (size_t)f * (oldMain + 1));
+            c[(size_t)f * (oldMain + 1) + oldMain] = parentNode >= 0 ? c[(size_t)f * (oldMain + 1) + parentNode] * local : world;
         }
         m_cache.swap(c);
     }
-    m_seqCache.clear(); m_seqCacheKey = 0; m_seqKey = 0;
-    if (m_mainNodes >= 0) m_mainNodes = nodeCount();
+    // everything at or after the new node / joint moves up one
+    auto shN = [&](int& n) { if (n >= at) n++; };
+    for (int& p : nodeParents) shN(p);
+    nodeNames.insert(nodeNames.begin() + at, name);
+    nodeParents.insert(nodeParents.begin() + at, parentNode);
+    m_restWorld.insert(m_restWorld.begin() + at, world);
+    m_restLocal.insert(m_restLocal.begin() + at, local);
+    for (Joint& j : joints) { shN(j.node); if (j.parent >= jat) j.parent++; }
     Joint j;
-    j.name = name; j.node = id; j.side = sideFromName(name);
+    j.name = name; j.node = at; j.side = sideFromName(name); j.owner = owner;
     j.parent = -1;
-    for (int k = 0; k < (int)joints.size(); k++) if (joints[k].node == parentNode) { j.parent = k; break; }
+    for (int k = 0; k < (int)joints.size(); k++) if (joints[k].node == parentNode && parentNode >= 0) { j.parent = k; break; }
     j.depth = j.parent >= 0 ? joints[j.parent].depth + 1 : 0;
-    joints.push_back(j);
-    if (m_mainJoints >= 0) m_mainJoints = (int)joints.size();
+    joints.insert(joints.begin() + jat, j);
+    for (Mesh& m : meshes) {
+        for (int& b : m.boneNodes) shN(b);
+        for (int& n : m.instanceNodes) if (n >= 0) shN(n);
+        for (Mesh::AttachKey& k : m.attachKeys) if (k.node >= 0) shN(k.node);
+    }
+    for (CameraInfo& c : cameras) if (c.node >= 0) shN(c.node);
+    for (LightInfo& l : lights) if (l.node >= 0) shN(l.node);
+    for (ExternalClip& e : m_external) for (int& n : e.nodes) shN(n);
+    for (int& n : m_boundsNodes) shN(n);
+    if (m_rootNode >= 0) shN(m_rootNode);
+    for (ExtraChar& e : extras) {
+        if (&e == ex) { e.nodeCount++; e.jointCount++; continue; }
+        if (e.nodeOffset >= at) e.nodeOffset++;
+        if (e.jointOffset >= jat) e.jointOffset++;
+    }
+    if (!ex) { if (m_mainNodes >= 0) m_mainNodes++; if (m_mainJoints >= 0) m_mainJoints++; }
+    m_seqCache.clear(); m_seqCacheKey = 0; m_seqKey = 0;
     totalBones++;
-    return (int)joints.size() - 1;
+    lastInsertedNode = at; lastInsertedJoint = jat;
+    return jat;
 }
 
 double Scene::nativeFps() const {
@@ -1513,8 +1561,16 @@ int Scene::importAnimation(const std::string& filePath, std::string& error, int&
         ~StashExtraJoints() { j.insert(j.end(), keep.begin(), keep.end()); }
     } stash(joints, m_mainJoints);
     jointsMatched = 0;
-    jointsTotal = (int)joints.size();
-    if (joints.empty() || !m_fbx) { error = "The loaded file has no skeleton to put an animation on."; return 0; }
+    jointsTotal = 0;
+    for (const Joint& j : joints) if (j.owner >= 0) jointsTotal++;
+    if (jointsTotal == 0) { error = "The loaded file has no skeleton to put an animation on."; return 0; }
+    // joints built in Stager (Rig Builder) aren't in the file: their rest comes from the scene
+    const int fbxN = fbxNodeCount();
+    auto restXf = [&](int n) -> ufbx_transform {
+        if (n < fbxN) return m_fbx->nodes.data[n]->local_transform;
+        ufbx_matrix m = toUfbx(m_restLocal[n]);
+        return ufbx_matrix_to_transform(&m);
+    };
 
     ufbx_load_opts opts = stageLoadOptions();
     ufbx_error err;
@@ -1575,6 +1631,7 @@ int Scene::importAnimation(const std::string& filePath, std::string& error, int&
     std::vector<std::string> mapKey(joints.size());
     std::vector<std::pair<int, int>> dstSpine, dstNeck;
     for (size_t j = 0; j < joints.size(); j++) {
+        if (joints[j].owner < 0) continue;   // a skeleton set aside (Rig Builder) takes no part
         std::string key = canonicalJoint(joints[j].name, dstAS);
         mapKey[j] = key;
         if (key == "spine") dstSpine.push_back({ joints[j].depth, (int)j });
@@ -1659,7 +1716,7 @@ int Scene::importAnimation(const std::string& filePath, std::string& error, int&
     for (size_t j = 0; j < joints.size(); j++) jointOfNode[joints[j].node] = (int)j;
     std::vector<Mat4> bindWorld(m_restWorld);
     std::vector<char> hasBind(nodes, 0);
-    for (size_t i = 0; i < m_fbx->skin_clusters.count; i++) {
+    for (size_t i = 0; m_fbx && i < m_fbx->skin_clusters.count; i++) {
         const ufbx_skin_cluster* cl = m_fbx->skin_clusters.data[i];
         if (!cl->bone_node) continue;
         bindWorld[cl->bone_node->typed_id] = toMat4(cl->bind_to_world);
@@ -1670,7 +1727,7 @@ int Scene::importAnimation(const std::string& filePath, std::string& error, int&
     std::vector<int> depth(nodes, 0);
     for (int n = 0; n < nodes; n++) for (int p = nodeParents[n]; p >= 0; p = nodeParents[p]) depth[n]++;
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return depth[a] < depth[b]; });
-    for (size_t i = 0; i < m_fbx->poses.count; i++) {
+    for (size_t i = 0; m_fbx && i < m_fbx->poses.count; i++) {
         const ufbx_pose* ps = m_fbx->poses.data[i];
         if (!ps->is_bind_pose) continue;
         for (size_t b = 0; b < ps->bone_poses.count; b++) {
@@ -1690,7 +1747,7 @@ int Scene::importAnimation(const std::string& filePath, std::string& error, int&
         // Unmatched joints (twist / corrective helpers) hold their bind pose relative to their parent
         int p = nodeParents[n];
         if (jointOfNode[n] >= 0 && p >= 0) restLocalQ[n] = rotationOf(toUfbx(inverse(bindWorld[p]) * bindWorld[n]));
-        else restLocalQ[n] = ufbx_quat_normalize(m_fbx->nodes.data[n]->local_transform.rotation);
+        else restLocalQ[n] = ufbx_quat_normalize(restXf(n).rotation);
         rootWorldQ[n] = rotationOf(toUfbx(m_restWorld[n]));
     }
 
@@ -1744,7 +1801,7 @@ int Scene::importAnimation(const std::string& filePath, std::string& error, int&
     for (size_t j = 0; j < joints.size(); j++) {
         if (mapSrc[j] < 0) continue;
         ufbx_vec3 a = convT(src->nodes.data[mapSrc[j]]->local_transform.translation, mapSrc[j], joints[j].node);
-        ufbx_vec3 b = m_fbx->nodes.data[joints[j].node]->local_transform.translation;
+        ufbx_vec3 b = restXf(joints[j].node).translation;
         Vec3 va((float)a.x, (float)a.y, (float)a.z), vb((float)b.x, (float)b.y, (float)b.z);
         sameBone[j] = length(va - vb) <= 0.02f * std::max(length(vb), 1e-4f) + 1e-5f;
     }
@@ -1825,7 +1882,7 @@ int Scene::importAnimation(const std::string& filePath, std::string& error, int&
         std::map<std::string, int> srcAllByName;
         for (size_t i = 0; i < src->nodes.count; i++)
             if (!src->nodes.data[i]->is_root && !src->nodes.data[i]->mesh) srcAllByName[toStd(src->nodes.data[i]->name)] = (int)i;
-        for (int n = 0; n < nodes; n++) {
+        for (int n = 0; n < std::min(nodes, fbxN); n++) {
             const ufbx_node* nd = m_fbx->nodes.data[n];
             if (nd->is_root || nd->mesh || jointOfNode[n] >= 0) continue;
             auto it = srcAllByName.find(toStd(nd->name));
@@ -1901,7 +1958,7 @@ int Scene::importAnimation(const std::string& filePath, std::string& error, int&
                 ufbx_quat local = ufbx_quat_normalize(ufbx_quat_mul(qinv(parentQ), want));
                 worldQ[n] = want;
 
-                const ufbx_transform& rest = m_fbx->nodes.data[n]->local_transform;
+                const ufbx_transform rest = restXf(n);
                 ufbx_vec3 tr = rest.translation;
                 ufbx_vec3 sc = rest.scale;
                 if (sameBone[j] && j != hipsJoint) {
@@ -1985,24 +2042,51 @@ void Scene::selectExternal(int clipIndex) {
     const int maxFrames = std::max(2, (int)(4000000 / std::max(1, nodes)));
     if (frames > maxFrames) frames = maxFrames;
     m_cache.resize((size_t)frames * nodes);
-    std::vector<ufbx_transform_override> overrides(ec.nodes.size());
+    // nodes from the file are evaluated by ufbx (Maya details stay right); joints added in Stager
+    // (Rig Builder) aren't in it: they're built here from their own local transforms
+    const int fbxN = std::min(nodes, fbxNodeCount());
+    std::vector<ufbx_transform_override> overrides;
+    overrides.reserve(ec.nodes.size());
+    std::vector<const float*> addedXf(nodes, nullptr);
     for (int f = 0; f < frames; f++) {
+        overrides.clear();
+        std::fill(addedXf.begin(), addedXf.end(), nullptr);
         for (size_t i = 0; i < order.size(); i++) {
             size_t k = order[i];
             const float* d = &ec.xforms[((size_t)f * ec.nodes.size() + k) * 10];
-            ufbx_transform_override& o = overrides[i];
-            o.node_id = (uint32_t)ec.nodes[k];
+            const int nd = ec.nodes[k];
+            if (nd < 0 || nd >= nodes) continue;
+            if (nd >= fbxN) { addedXf[nd] = d; continue; }
+            ufbx_transform_override o = {};
+            o.node_id = (uint32_t)nd;
             o.transform.translation = { d[0], d[1], d[2] };
             o.transform.rotation = { d[3], d[4], d[5], d[6] };
             o.transform.scale = { d[7], d[8], d[9] };
+            overrides.push_back(o);
         }
-        ufbx_anim_opts ao = {};
-        ao.transform_overrides.data = overrides.data();
-        ao.transform_overrides.count = overrides.size();
-        ufbx_anim* anim = ufbx_create_anim(m_fbx, &ao, nullptr);
-        ufbx_scene* ev = anim ? ufbx_evaluate_scene(m_fbx, anim, 0.0, nullptr, nullptr) : nullptr;
+        ufbx_anim* anim = nullptr;
+        ufbx_scene* ev = nullptr;
+        if (m_fbx) {
+            ufbx_anim_opts ao = {};
+            ao.transform_overrides.data = overrides.data();
+            ao.transform_overrides.count = overrides.size();
+            anim = ufbx_create_anim(m_fbx, &ao, nullptr);
+            ev = anim ? ufbx_evaluate_scene(m_fbx, anim, 0.0, nullptr, nullptr) : nullptr;
+        }
         Mat4* dst = &m_cache[(size_t)f * nodes];
-        for (int n = 0; n < nodes; n++) dst[n] = ev ? toMat4(ev->nodes.data[n]->node_to_world) : m_restWorld[n];
+        for (int n = 0; n < fbxN; n++) dst[n] = ev ? toMat4(ev->nodes.data[n]->node_to_world) : m_restWorld[n];
+        for (int n = fbxN; n < nodes; n++) {
+            Mat4 local = m_restLocal[n];
+            if (const float* d = addedXf[n]) {
+                ufbx_transform t;
+                t.translation = { d[0], d[1], d[2] };
+                t.rotation = { d[3], d[4], d[5], d[6] };
+                t.scale = { d[7], d[8], d[9] };
+                local = toMat4(ufbx_transform_to_matrix(&t));
+            }
+            const int p = nodeParents[n];
+            dst[n] = p >= 0 && p < n ? dst[p] * local : (addedXf[n] ? local : m_restWorld[n]);
+        }
         if (ev) ufbx_free_scene(ev);
         if (anim) ufbx_free_anim(anim);
     }

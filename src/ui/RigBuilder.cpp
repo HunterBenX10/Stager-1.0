@@ -5,6 +5,68 @@ static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "H
 
 static RigBuilder g_rb;
 
+// Each character keeps its own guides and modules; the one being worked on lives in g_rb.
+static int g_rbOwner = 0;
+struct RBCharGuides { std::vector<RBGuide> g; std::vector<RBModule> mods; float height = 1.8f; Vec3 origin; };
+static std::map<int, RBCharGuides> g_rbChars;
+// Skinned meshes as they were before a build (their file's skin), so Remove rig can put them back
+struct RBMeshBackup {
+    std::vector<Vertex> vertices; std::vector<uint32_t> indices; std::vector<MeshPart> parts;
+    std::vector<int> boneNodes, instanceNodes; std::vector<Mat4> geometryToBone, geometryToNode;
+    bool skinned = false, prop = false; Vec3 localMin, localMax;
+};
+static std::map<int, RBMeshBackup> g_rbBackup;
+
+static void rbStash() { RBCharGuides& c = g_rbChars[g_rbOwner]; c.g = g_rb.g; c.mods = g_rb.mods; c.height = g_rb.height; c.origin = g_rb.origin; }
+static void rbLoad(int owner) {
+    g_rbOwner = owner;
+    auto it = g_rbChars.find(owner);
+    if (it != g_rbChars.end()) { g_rb.g = it->second.g; g_rb.mods = it->second.mods; g_rb.height = it->second.height; g_rb.origin = it->second.origin; }
+    else { g_rb.g.clear(); g_rb.mods.clear(); g_rb.height = 1.8f; g_rb.origin = Vec3(0, 0, 0); }
+    g_rb.drag = g_rb.hover = g_rb.sel = -1;
+}
+
+// Is this character on the stage? (0 main: has meshes left; k + 1: added and not removed)
+static bool rbCharAlive(const App& app, int owner) {
+    const Scene& sc = app.scene;
+    if (owner > 0) return owner - 1 < (int)sc.extras.size() && sc.extras[owner - 1].scene && !sc.extras[owner - 1].removed;
+    for (const Mesh& m : sc.meshes) if (m.owner == 0 && !m.deleted && !m.prop && m.stage == 0) return true;
+    return false;
+}
+static std::string rbCharName(const App& app, int owner) {
+    const Scene& sc = app.scene;
+    if (owner > 0 && owner - 1 < (int)sc.extras.size()) return sc.extras[owner - 1].name.empty() ? "Character " + std::to_string(owner + 1) : sc.extras[owner - 1].name;
+    return sc.displayName.empty() ? std::string("Main character") : sc.displayName;
+}
+// Where a character's nodes from its file end (joints after that were built in Stager)
+static int rbFileNodeEnd(const Scene& sc, int owner) {
+    if (owner <= 0) return sc.fbxNodeCount();
+    const Scene::ExtraChar& e = sc.extras[owner - 1];
+    return e.nodeOffset + (e.scene ? e.scene->fbxNodeCount() : 0);
+}
+// A joint's owner, also in an added character's own scene (its animation import skips set-aside joints)
+static void rbSetJointOwner(Scene& sc, int j, int owner) {
+    if (j < 0 || j >= (int)sc.joints.size()) return;
+    sc.joints[j].owner = owner;
+    const int k = sc.nodeOwner(sc.joints[j].node);
+    if (k > 0) {
+        Scene::ExtraChar& e = sc.extras[k - 1];
+        const int sj = j - e.jointOffset;
+        if (e.scene && sj >= 0 && sj < (int)e.scene->joints.size()) e.scene->joints[sj].owner = owner < 0 ? -1 : 0;
+    }
+}
+// After Scene::addJointNode: everything that holds node / joint indices moves with them
+static void rbAfterInsert(App& app) {
+    const int at = app.scene.lastInsertedNode, jat = app.scene.lastInsertedJoint;
+    if (at < 0) return;
+    rigNodesInserted(app, at, jat);
+    for (int& j : g_rb.retired) if (j >= jat) j++;
+    for (auto& kv : g_rbBackup) {
+        for (int& b : kv.second.boneNodes) if (b >= at) b++;
+        for (int& n : kv.second.instanceNodes) if (n >= at) n++;
+    }
+}
+
 static int rbFind(const std::string& n) { for (int i = 0; i < (int)g_rb.g.size(); i++) if (g_rb.g[i].name == n) return i; return -1; }
 
 static std::string rbSide(int side) { return side == 1 ? "_l" : side == 2 ? "_r" : ""; }
@@ -144,14 +206,18 @@ static void rbDefaultModules() {
 }
 
 // Fit the template to the character's meshes (like AccuRIG's auto placement)
+// The meshes of the character being rigged (not the other characters, props or the set)
+static bool rbCharMesh(const Mesh& m, int owner) {
+    return !m.deleted && m.stage == 0 && m.owner == owner && (owner > 0 || !m.prop);
+}
 static void rbMeshPoints(App& app, std::vector<Vec3>& pts) {
     pts.clear();
     std::vector<Vec3> wp;
     bool anyChar = false;
-    for (const Mesh& m : app.scene.meshes) if (!m.deleted && m.visible && m.stage == 0 && m.role == 0) anyChar = true;
+    for (const Mesh& m : app.scene.meshes) if (rbCharMesh(m, g_rbOwner) && m.visible && m.role == 0) anyChar = true;
     for (int mi = 0; mi < (int)app.scene.meshes.size(); mi++) {
         const Mesh& m = app.scene.meshes[mi];
-        if (m.deleted || !m.visible || m.stage != 0 || (anyChar && m.role != 0)) continue;
+        if (!rbCharMesh(m, g_rbOwner) || !m.visible || (anyChar && m.role != 0)) continue;
         restPositions(app, mi, wp);
         for (size_t v = 0; v < wp.size(); v += (wp.size() > 60000 ? 3 : 1)) pts.push_back(wp[v]);
     }
@@ -165,10 +231,24 @@ static void rbFit(App& app) {
     for (const Vec3& p : P) { mn = vmin(mn, p); mx = vmax(mx, p); }
     const float H = std::max(0.1f, mx.y - mn.y);
     g_rb.height = H;
-    // the middle of the body (x) from the hips' slice, its depth from the torso
+    // the middle of the body (x): the centre line through the hips, the belly and the head (the median of
+    // their slices, so a hand or a prop on one side doesn't pull it over); its depth from the torso
     float cx = 0, cz = 0; int nc = 0;
     for (const Vec3& p : P) if (std::fabs(p.y - (mn.y + 0.6f * H)) < 0.05f * H) { cx += p.x; cz += p.z; nc++; }
     if (nc) { cx /= nc; cz /= nc; } else { cx = (mn.x + mx.x) * 0.5f; cz = (mn.z + mx.z) * 0.5f; }
+    {
+        std::vector<float> mids;
+        for (float hy : { 0.50f, 0.60f, 0.70f, 0.92f, 0.97f }) {
+            float lo = 1e30f, hi = -1e30f;
+            for (const Vec3& p : P) if (std::fabs(p.y - (mn.y + hy * H)) < 0.02f * H) { lo = std::min(lo, p.x); hi = std::max(hi, p.x); }
+            if (hi > lo) mids.push_back((lo + hi) * 0.5f);
+        }
+        mids.push_back((mn.x + mx.x) * 0.5f);
+        std::sort(mids.begin(), mids.end());
+        cx = mids[mids.size() / 2];
+        // standing on the world's centre line (modelled at x = 0): exactly on it
+        if (std::fabs(cx) < 0.02f * H) cx = 0.0f;
+    }
     g_rb.origin = Vec3(cx, mn.y, cz);
     // the arm: from the shoulder to the farthest fingertip on the left (+X) - works for T- and A-poses
     Vec3 tip(cx + 0.556f * H, mn.y + 0.815f * H, cz);
@@ -283,9 +363,29 @@ bool guideViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
         dl->AddLine(sp[p], sp[i], IM_COL32(0, 0, 0, 150), 3.5f * dpi);
         dl->AddLine(sp[p], sp[i], IM_COL32(235, 235, 240, 200), 1.6f * dpi);
     }
+    // the centre line the spine and head stay on (Symmetry), dashed
+    if (g_rb.symmetry) {
+        const int pg = rbFind("pelvis");
+        const float z = pg >= 0 ? g_rb.g[pg].pos.z : g_rb.origin.z;
+        ImVec2 a, b;
+        if (rbProj(app, cam, origin, Vec3(g_rb.origin.x, g_rb.origin.y, z), a) && rbProj(app, cam, origin, Vec3(g_rb.origin.x, g_rb.origin.y + g_rb.height * 1.05f, z), b)) {
+            const float len = std::hypot(b.x - a.x, b.y - a.y);
+            const int dashes = std::max(1, (int)(len / (8.0f * dpi)));
+            for (int k = 0; k < dashes; k += 2) {
+                const float t0 = (float)k / dashes, t1 = std::min(1.0f, (float)(k + 1) / dashes);
+                dl->AddLine(ImVec2(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0), ImVec2(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1), IM_COL32(255, 220, 20, 110), 1.0f * dpi);
+            }
+        }
+    }
     const ImVec2 mp = io.MousePos;
-    const int pgM = rbFind("pelvis");
-    const float mirX2 = pgM >= 0 ? 2.0f * g_rb.g[pgM].pos.x : 0.0f;
+    // the character's centre line: left / right mirror across it, and with Symmetry the spine, neck,
+    // head and face-centre guides stay on it (only up / down and forward / back)
+    const float mirX2 = 2.0f * g_rb.origin.x;
+    auto lockCentre = [&](RBGuide& gg) {
+        if (!g_rb.symmetry || gg.side != 0) return;
+        if (gg.mod >= 0 && gg.mod < (int)g_rb.mods.size() && g_rb.mods[gg.mod].type == RBChain) return;
+        gg.pos.x = g_rb.origin.x;
+    };
     // move a guide (and its mirror; Shift: with everything below it) to np
     auto moveGuide = [&](int gi, const Vec3& np, bool withChildren) {
         RBGuide& g = g_rb.g[gi];
@@ -295,11 +395,13 @@ bool guideViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
             for (int pass = 0; pass < 8; pass++) for (size_t k = 0; k < g_rb.g.size(); k++) if (g_rb.g[k].parent >= 0 && under[g_rb.g[k].parent]) under[k] = 1;
             for (size_t k = 0; k < g_rb.g.size(); k++) if (under[k]) {
                 g_rb.g[k].pos = g_rb.g[k].pos + d;
+                lockCentre(g_rb.g[k]);
                 int m = g_rb.g[k].mirror;
                 if (g_rb.symmetry && m >= 0 && !under[m]) g_rb.g[m].pos = Vec3(mirX2 - g_rb.g[k].pos.x, g_rb.g[k].pos.y, g_rb.g[k].pos.z);
             }
         } else {
             g.pos = np;
+            lockCentre(g);
             if (g_rb.symmetry && g.mirror >= 0) g_rb.g[g.mirror].pos = Vec3(mirX2 - g.pos.x, g.pos.y, g.pos.z);
         }
     };
@@ -412,38 +514,61 @@ static Vec3 rbCatmull(const std::vector<Vec3>& pts, float u) {
 static void rbBuild(App& app) {
     Scene& sc = app.scene;
     if (g_rb.g.empty()) { app.message = "Place the guides first (Start guides)."; return; }
-    if (!sc.extras.empty()) { app.message = "The Rig Builder works on the main character only - remove the added characters first."; return; }
+    const int owner = g_rbOwner;
+    if (!rbCharAlive(app, owner)) { app.message = "That character isn't on the stage any more - pick another one at the top of the Rig Builder."; return; }
+    Scene::ExtraChar* ex = owner > 0 ? &sc.extras[owner - 1] : nullptr;
     auto G = [&](const std::string& n) -> const RBGuide* { int i = rbFind(n); return i >= 0 ? &g_rb.g[i] : nullptr; };
     if (!G("pelvis") || !G("chest")) { app.message = "The Spine module is needed (pelvis and chest guides)."; return; }
+    // 0. This character's old Rig Builder rig goes (the other characters' rigs stay)
+    rigRemoveOwner(app, owner);
     // 1. Set the old skeleton aside: skinned character meshes keep their current shape as static meshes
     g_rig.on = false;
     computePose(app, app.time, 0.0f);
     for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
         Mesh& m = sc.meshes[mi];
-        if (m.deleted || m.stage != 0 || m.role != 0) continue;
-        if (m.skinned) unbindSkin(app, mi);
+        if (!rbCharMesh(m, owner) || m.role != 0) continue;
+        if (m.skinned) {
+            // the file's skin, so Remove rig can put it back
+            if (!g_rbBackup.count(mi)) {
+                RBMeshBackup b;
+                b.vertices = m.vertices; b.indices = m.indices; b.parts = m.parts;
+                b.boneNodes = m.boneNodes; b.geometryToBone = m.geometryToBone;
+                b.instanceNodes = m.instanceNodes; b.geometryToNode = m.geometryToNode;
+                b.skinned = true; b.prop = m.prop; b.localMin = m.localMin; b.localMax = m.localMax;
+                g_rbBackup[mi] = std::move(b);
+            }
+            unbindSkin(app, mi);
+        }
         m.prop = false;
     }
-    g_rb.retired.clear();
-    for (int j = 0; j < (int)sc.joints.size(); j++) if (sc.joints[j].owner == 0) { sc.joints[j].owner = -1; g_rb.retired.push_back(j); }
-    g_rig.controls.clear(); rigExtrasClear(); g_rig.sel = -1;
+    for (int j = 0; j < (int)sc.joints.size(); j++)
+        if (sc.joints[j].owner == owner) {
+            rbSetJointOwner(sc, j, -1);
+            if (std::find(g_rb.retired.begin(), g_rb.retired.end(), j) == g_rb.retired.end()) g_rb.retired.push_back(j);
+        }
+    g_rig.sel = -1;
     if (g_rb.firstAddedNode < 0) g_rb.firstAddedNode = sc.nodeCount();
+    const int firstCtrl = (int)g_rig.controls.size();
     // 2. Joints
     std::map<std::string, int> node;
     auto mk = [&](const std::string& name, const std::string& parent, const Vec3& p, const Vec3& aim, const Vec3& up) {
         int pn = -1;
         auto it = node.find(parent); if (it != node.end()) pn = it->second;
         Mat4 w = rbAim(p, aim, up);
-        int j = sc.addJointNode(name, pn, w);
+        // an added character keeps its joints in its own file's space (it can be moved / turned)
+        if (ex) w = inverse(ex->xform) * w;
+        int j = sc.addJointNode(name, pn, w, owner);
         if (j < 0) return -1;
-        g_rb.added.push_back({ name, pn, w, (int)sc.ops.size() });
+        g_rb.added.push_back({ name, pn, w, (int)sc.ops.size(), owner });
+        rbAfterInsert(app);
         node[name] = sc.joints[j].node;
         return sc.joints[j].node;
     };
     const Vec3 UP(0, 1, 0), FWD(0, 0, 1);
     const float H = g_rb.height;
     const Vec3 pel = G("pelvis")->pos;
-    mk("root", "", Vec3(pel.x, sc.groundHeight, pel.z), Vec3(pel.x, sc.groundHeight + 1, pel.z), FWD);
+    const float ground = g_rb.origin.y;   // the character's feet (the fit)
+    mk("root", "", Vec3(pel.x, ground, pel.z), Vec3(pel.x, ground + 1, pel.z), FWD);
     // spine: pelvis .. chest along the curve through the guides
     int spineN = 3; bool ikSpine = true;
     for (const RBModule& m : g_rb.mods) if (m.type == RBSpine) { spineN = std::clamp(m.count, 1, 6); ikSpine = m.ikSpine; }
@@ -578,7 +703,7 @@ static void rbBuild(App& app) {
             for (int k = 1; k <= 5; k++) { std::string nm = "lip_lower_0" + std::to_string(k); mk(nm, "jaw", rbCatmull(lo, k / 6.0f), rbCatmull(lo, k / 6.0f) + FWD, UP); lipLowJ.push_back(nm); }
         }
     }
-    g_twists = twists;
+    g_twists.insert(g_twists.end(), twists.begin(), twists.end());
     app.nodeWorld.resize(sc.nodeCount());
     app.physics.setup(sc);
     computePose(app, app.time, 0.0f);
@@ -586,14 +711,15 @@ static void rbBuild(App& app) {
     if (g_rb.bindSkin)
         for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
             Mesh& m = sc.meshes[mi];
-            if (m.deleted || !m.visible || m.stage != 0 || m.role != 0 || m.skinned) continue;
+            if (!rbCharMesh(m, owner) || !m.visible || m.role != 0 || m.skinned) continue;
+            m.owner = owner;
             bindSkin(app, mi);
         }
     // 4. Controls
     computePose(app, app.time, 0.0f);
     auto N = [&](const std::string& n) { auto it = node.find(n); return it == node.end() ? -1 : it->second; };
     const float yel[3] = { 1.0f, 0.92f, 0.0f };
-    int global = addLocator("global_ctrl", Vec3(pel.x, sc.groundHeight, pel.z), 4, H * 0.32f, yel, -1);
+    int global = addLocator("global_ctrl", Vec3(pel.x, ground, pel.z), 4, H * 0.32f, yel, -1);
     if (N("root") >= 0) {
         rigControlWorlds();
         RigControl& gc = g_rig.controls[global];
@@ -615,9 +741,10 @@ static void rbBuild(App& app) {
         { rigControlWorlds(); Mat4 cw = orthoNormal(app.nodeWorld[N(chestJ)]); g_rig.controls[chestC].local = g_rig.controls[chestC].bindLocal = inverse(g_ctrlWorld[cog]) * cw; g_rig.controls[chestC].offset = inverse(cw) * app.nodeWorld[N(chestJ)]; }
         g_rig.controls[chestC].axis = 1;
         rx(chestC).kind = 4; rx(chestC).sub = 2;
-        g_spineIK.joints.clear();
-        for (const std::string& n : spineNames) g_spineIK.joints.push_back(N(n));
-        g_spineIK.hips = cog; g_spineIK.mid = mid; g_spineIK.chest = chestC;
+        RigSpineIK sik;
+        for (const std::string& n : spineNames) sik.joints.push_back(N(n));
+        sik.hips = cog; sik.mid = mid; sik.chest = chestC;
+        g_spineIKs.push_back(sik);
         // the mid control rides between the hips and the chest
         g_rig.controls[mid].parent = cog;
     } else {
@@ -827,19 +954,25 @@ static void rbBuild(App& app) {
             ribbon(lipLowJ, { 1 / 6.0f, 2 / 6.0f, 0.5f, 4 / 6.0f, 5 / 6.0f }, dl);
         }
     }
-    // remember every control's rest
+    // remember every control's rest (this character's new ones), and whose they are
     rigControlWorlds();
-    for (int i = 0; i < (int)g_rig.controls.size(); i++) if (rx(i).kind != 6 || rx(i).sub < 0) rx(i).rest = g_ctrlWorld[i];
+    for (int i = firstCtrl; i < (int)g_rig.controls.size(); i++) {
+        if (rx(i).kind != 6 || rx(i).sub < 0) rx(i).rest = g_ctrlWorld[i];
+        setCtrlOwner(i, owner);
+    }
     g_rig.on = true;
     g_rig.show = true;
     g_rb.editing = false;
     app.settings.showJoints = false;
     app.timeJumped = true;
     app.physics.setup(sc); app.physics.markDirty();
-    int nj = 0; for (const Joint& j : sc.joints) if (j.owner == 0) nj++;
-    char b[256];
-    snprintf(b, sizeof(b), "Rig built: %d joints, %d controls%s.\nSelect a control to pose it (S keys it). IK/FK, spaces and foot roll: Rigging > Controls.",
-             nj, (int)g_rig.controls.size(), g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
+    // joints were numbered in: older undo steps no longer fit the stage
+    app.undoStack.clear(); app.redoStack.clear(); app.undoValid = false;
+    int nj = 0; for (const Joint& j : sc.joints) if (j.owner == owner) nj++;
+    char b[512];
+    snprintf(b, sizeof(b), "Rig built on %s: %d joints, %d controls%s.\nSelect a control to pose it (S keys it). IK/FK, spaces and foot roll: Rigging > Controls.\n"
+             "Mocap: Rig Builder > Animation > Retarget mocap onto this rig.",
+             rbCharName(app, owner).c_str(), nj, (int)g_rig.controls.size() - firstCtrl, g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
     app.message = b;
 }
 
@@ -886,9 +1019,171 @@ void rbSetSpace(App& app, int i, int slot) {
     app.timeJumped = true;
 }
 
+// Which character the builder works on
+void rbSetTarget(App& app, int owner) {
+    (void)app;
+    if (owner == g_rbOwner) return;
+    rbStash();
+    rbLoad(owner);
+    g_rb.editing = !g_rb.g.empty() && g_rb.editing;
+}
+
+// Does this character carry a Rig Builder rig (controls of its own)?
+static bool rbHasRig(int owner) {
+    for (int i = 0; i < (int)g_rig.controls.size(); i++) if (ctrlOwner(i) == owner) return true;
+    return false;
+}
+
+// Remove rig: the controls and the built skeleton go; the character's own skeleton (from its file)
+// and its skin come back, or - for a mesh that had none - it's a plain mesh again.
+static void rbRemoveRig(App& app, int owner, bool keepMeshes) {
+    Scene& sc = app.scene;
+    rigRemoveOwner(app, owner);
+    g_rig.on = false;
+    computePose(app, app.time, 0.0f);
+    const int fileEnd = rbFileNodeEnd(sc, owner);
+    const int first = owner > 0 && owner - 1 < (int)sc.extras.size() ? sc.extras[owner - 1].nodeOffset : 0;
+    std::set<int> built;
+    for (int j = 0; j < (int)sc.joints.size(); j++) {
+        const Joint& J = sc.joints[j];
+        if (sc.nodeOwner(J.node) != owner) continue;
+        if (J.node >= fileEnd) built.insert(J.node);
+    }
+    // meshes on the built joints: their file skin back, or frozen as plain meshes
+    for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
+        Mesh& m = sc.meshes[mi];
+        if (m.deleted || !m.skinned) continue;
+        bool onBuilt = false;
+        for (int b : m.boneNodes) if (built.count(b)) { onBuilt = true; break; }
+        if (!onBuilt) continue;
+        auto bk = g_rbBackup.find(mi);
+        if (keepMeshes && bk != g_rbBackup.end() && bk->second.vertices.size() > 0) {
+            pushGeoUndo(app, mi, "Remove rig");
+            const RBMeshBackup& b = bk->second;
+            m.vertices = b.vertices; m.indices = b.indices; m.parts = b.parts;
+            m.boneNodes = b.boneNodes; m.geometryToBone = b.geometryToBone;
+            m.instanceNodes = b.instanceNodes; m.geometryToNode = b.geometryToNode;
+            m.skinned = b.skinned; m.prop = b.prop; m.localMin = b.localMin; m.localMax = b.localMax;
+            m.subdivApplied = 0; m.baseVertices.clear(); m.baseIndices.clear(); m.baseParts.clear(); m.baseColors.clear(); m.baseControlPoint.clear();
+            m.boneBoxMin.clear(); m.boneBoxMax.clear();
+            m.edited = false;
+            app.renderer.uploadMesh(sc, mi);
+            g_rbBackup.erase(bk);
+        } else {
+            unbindSkin(app, mi);
+            m.prop = false;
+        }
+    }
+    // the built joints aside, the character's own skeleton back
+    for (int j = 0; j < (int)sc.joints.size(); j++) {
+        const int node = sc.joints[j].node;
+        if (sc.nodeOwner(node) != owner) continue;
+        if (node >= fileEnd) {
+            if (sc.joints[j].owner >= 0) { rbSetJointOwner(sc, j, -1); if (std::find(g_rb.retired.begin(), g_rb.retired.end(), j) == g_rb.retired.end()) g_rb.retired.push_back(j); }
+        } else if (node >= first && sc.joints[j].owner < 0 && keepMeshes) {
+            rbSetJointOwner(sc, j, owner);
+            g_rb.retired.erase(std::remove(g_rb.retired.begin(), g_rb.retired.end(), j), g_rb.retired.end());
+        }
+    }
+    g_rig.on = !g_rig.controls.empty();
+    app.renderer.invalidateRayTracing();
+    app.physics.setup(sc); app.physics.markDirty();
+    app.timeJumped = true;
+    computePose(app, app.time, 0.0f);
+}
+
+// Outliner > Delete on a whole character
+void rbRemoveCharacter(App& app, int owner) {
+    Scene& sc = app.scene;
+    if (owner > 0 && (owner - 1 >= (int)sc.extras.size() || sc.extras[owner - 1].removed)) return;
+    rigRemoveOwner(app, owner);
+    for (int j = 0; j < (int)sc.joints.size(); j++)
+        if (sc.joints[j].owner >= 0 && sc.nodeOwner(sc.joints[j].node) == owner) {
+            rbSetJointOwner(sc, j, -1);
+            if (std::find(g_rb.retired.begin(), g_rb.retired.end(), j) == g_rb.retired.end()) g_rb.retired.push_back(j);
+        }
+    for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
+        Mesh& m = sc.meshes[mi];
+        if (m.deleted || m.owner != owner || (owner == 0 && m.prop && !m.skinned)) continue;
+        m.deleted = true; m.visible = false;
+        if (mi < (int)app.physics.clothMeshes.size()) app.physics.clothMeshes[mi].enabled = false;
+        for (App::Group& g : app.groups)
+            if (g.kind == App::GroupMeshes) g.members.erase(std::remove(g.members.begin(), g.members.end(), mi), g.members.end());
+    }
+    if (owner > 0) sc.extras[owner - 1].removed = true;
+    // its guides go too; the builder moves to a character that's still here
+    if (owner == g_rbOwner) { g_rb.g.clear(); g_rb.editing = false; g_rb.drag = g_rb.hover = g_rb.sel = -1; }
+    g_rbChars.erase(owner);
+    g_rig.on = !g_rig.controls.empty();
+    app.physics.setup(sc); app.physics.markDirty();
+    app.renderer.invalidateRayTracing();
+    app.timeJumped = true;
+}
+
+// Retarget mocap onto the rig (like the Maya Biped Rig Builder): the FBX's animation is matched onto this
+// character's skeleton by joint names, then baked onto its controls - a key per frame you can edit.
+static void rbRetargetMocap(App& app, int owner) {
+    Scene& sc = app.scene;
+    std::string p = openFileDialog(app.hwnd, L"Animation (*.fbx)\0*.fbx;*.FBX\0All files\0*.*\0");
+    if (p.empty()) return;
+    std::string err;
+    int matched = 0, total = 0, added = 0;
+    if (owner == 0) {
+        added = sc.importAnimation(p, err, matched, total);
+        if (added > 0) sc.selectClip((int)sc.clips.size() - added);
+    } else added = sc.importAnimationFor(owner - 1, p, err, matched, total);
+    if (added == 0) { app.message = "Could not use that animation:\n\n" + err; return; }
+    app.time = sc.timeBegin();
+    app.timeJumped = true;
+    bakeClipToRig(app, owner);
+    char b[256];
+    snprintf(b, sizeof(b), "\n\n%d of %d joints matched the mocap. Joints with no partner keep their rest pose.", matched, total);
+    app.message += b;
+    app.exportStart = frameOf(app, sc.timeBegin());
+    app.exportEnd = frameOf(app, sc.timeEnd());
+}
+
 // The panel
 void rigBuilderPanel(App& app) {
     if (!beginSection("Rig Builder (guides -> skeleton -> controls)")) return;
+    Scene& sc = app.scene;
+    // which character: any on the stage can have its own rig
+    {
+        std::vector<int> chars;
+        if (rbCharAlive(app, 0)) chars.push_back(0);
+        for (int k = 0; k < (int)sc.extras.size(); k++) if (rbCharAlive(app, k + 1)) chars.push_back(k + 1);
+        if (!chars.empty() && std::find(chars.begin(), chars.end(), g_rbOwner) == chars.end()) rbSetTarget(app, chars[0]);
+        // selecting a character (or one of its meshes) points the builder at it
+        {
+            static int lastSel = -2;
+            int selOwner = -1;
+            if (app.selKind == App::SelCharacter) selOwner = 0;
+            else if (app.selKind == App::SelExtra) selOwner = app.selIndex + 1;
+            else if (app.selKind == App::SelMesh && app.selIndex >= 0 && app.selIndex < (int)sc.meshes.size() && rbCharMesh(sc.meshes[app.selIndex], sc.meshes[app.selIndex].owner))
+                selOwner = sc.meshes[app.selIndex].owner;
+            if (selOwner >= 0 && selOwner != lastSel && std::find(chars.begin(), chars.end(), selOwner) != chars.end() && g_rb.drag < 0) rbSetTarget(app, selOwner);
+            lastSel = selOwner;
+        }
+        if (chars.empty()) {
+            ImGui::TextWrapped("No character on the stage. Import one (File > Open, or Import > Add as a character) to rig it.");
+            endSection();
+            return;
+        }
+        leftLabel("Character");
+        std::string cur = rbCharName(app, g_rbOwner) + (rbHasRig(g_rbOwner) ? "  (rigged)" : "");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##rbchar", cur.c_str())) {
+            for (int o : chars) {
+                std::string nm = rbCharName(app, o) + (rbHasRig(o) ? "  (rigged)" : "");
+                ImGui::PushID(o);
+                if (ImGui::Selectable(nm.c_str(), o == g_rbOwner)) rbSetTarget(app, o);
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        g_labelPending = false;
+        helpMarker("Every character on the stage can have its own rig: pick one, place its guides and build.\nThe other characters' rigs stay as they are.");
+    }
     ImGui::TextWrapped("1. Start guides: circles fitted to the character. 2. Drag them into place in the front / side views. 3. Build: joints, skin and controls.");
     if (g_rb.mods.empty()) rbDefaultModules();
     const float w3 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
@@ -904,7 +1199,26 @@ void rigBuilderPanel(App& app) {
     if (!g_rb.g.empty()) {
         lCheckbox("Edit guides", &g_rb.editing);
         helpMarker("Drag a circle to move it (mirrored to the other side). Shift-drag moves it and everything below it.\nAlt + mouse still orbits / pans. Blue = left, red = right, yellow = centre.");
-        lCheckbox("Symmetry", &g_rb.symmetry);
+        if (lCheckbox("Symmetry", &g_rb.symmetry) && g_rb.symmetry) {
+            // back on: centre guides onto the centre line, right side mirrored from the left
+            for (RBGuide& gg : g_rb.g)
+                if (gg.side == 0 && !(gg.mod >= 0 && gg.mod < (int)g_rb.mods.size() && g_rb.mods[gg.mod].type == RBChain)) gg.pos.x = g_rb.origin.x;
+            for (RBGuide& gg : g_rb.g) if (gg.side == 2 && gg.mirror >= 0) { const Vec3& o = g_rb.g[gg.mirror].pos; gg.pos = Vec3(2 * g_rb.origin.x - o.x, o.y, o.z); }
+        }
+        helpMarker("Left and right mirror across the character's centre line, and the spine, neck, head and face-centre\nguides stay on it (they only move up / down and forward / back).");
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (ImGui::SmallButton("Snap centre to world X = 0")) {
+            const float d = -g_rb.origin.x;
+            g_rb.origin.x = 0.0f;
+            (void)d;
+            for (RBGuide& gg : g_rb.g)
+                if (gg.side == 0 && !(gg.mod >= 0 && gg.mod < (int)g_rb.mods.size() && g_rb.mods[gg.mod].type == RBChain)) gg.pos.x = 0.0f;
+            for (RBGuide& gg : g_rb.g) if (gg.side == 2 && gg.mirror >= 0) { const Vec3& o = g_rb.g[gg.mirror].pos; gg.pos = Vec3(-o.x, o.y, o.z); }
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The centre line exactly on the world's X = 0 (for a character modelled at the origin).");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Remove guides")) { g_rb.g.clear(); g_rb.editing = false; g_rb.drag = g_rb.hover = g_rb.sel = -1; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the guides off (the mesh is left as it is). Start guides puts them back.");
         lSliderFloat("Guide size", &g_rb.guideSize, 0.5f, 2.5f, "%.1fx");
     }
     // modules (Auto-Rig Pro style): each part on / off with its options
@@ -963,8 +1277,18 @@ void rigBuilderPanel(App& app) {
     lCheckbox("Bind skin", &g_rb.bindSkin);
     helpMarker("Binds the character's meshes to the new joints by distance (Maya: closest distance).\nTidy it up with Paint Skin Weights below.");
     lSliderFloat("Control thickness", &g_ctrlThick, 0.5f, 3.0f, "%.1fx");
-    if (ImGui::Button(g_rig.controls.empty() ? "Build rig" : "Rebuild rig from guides", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) rbBuild(app);
+    const bool rigged = rbHasRig(g_rbOwner);
+    if (ImGui::Button(!rigged ? "Build rig" : "Rebuild rig from guides", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) rbBuild(app);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Joints (Unreal names) + skin + controls. A skinned character is set aside first (in its current pose),\nso build from the bind / T-pose frame.");
+    if (rigged) {
+        if (ImGui::Button("Remove rig", ImVec2(-FLT_MIN, 0))) rbRemoveRig(app, g_rbOwner, true);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes this character's rig off: controls, built joints and their keys.\nIts own skeleton and skin (from its file) come back; a mesh that had none is a plain mesh again.");
+        subHeading("Animation");
+        if (ImGui::Button("Retarget mocap onto this rig...", ImVec2(-FLT_MIN, 0))) rbRetargetMocap(app, g_rbOwner);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick an FBX (Mixamo, Unreal, HumanIK, Rokoko...): its motion is matched onto this skeleton by joint\nnames and baked onto the controls, a key per frame (extra keys trimmed). Edit it in the Graph Editor.");
+        if (ImGui::Button("Bake the playing clip onto this rig", ImVec2(-FLT_MIN, 0))) bakeClipToRig(app, g_rbOwner);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The clip this character plays now (an imported animation) becomes keys on its controls.");
+    }
     endSection();
 }
 
@@ -975,6 +1299,7 @@ static std::string rbJointLine(const RigBuilder::Added& a) {
     char b[64];
     std::string out = nm + "|" + std::to_string(a.parent) + "|" + std::to_string(a.opPos);
     for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) { snprintf(b, sizeof(b), "|%.7g", a.world.m[r][c]); out += b; }
+    if (a.owner > 0) out += "|" + std::to_string(a.owner);
     return out;
 }
 
@@ -986,8 +1311,10 @@ void rbReadJoint(App& app, const std::string& v) {
     RigBuilder::Added a;
     a.name = f[0]; a.parent = std::atoi(f[1].c_str()); a.opPos = std::atoi(f[2].c_str());
     for (int k = 0; k < 16; k++) a.world.m[k / 4][k % 4] = (float)std::atof(f[3 + k].c_str());
+    if (f.size() >= 20) a.owner = std::atoi(f[19].c_str());
     if (g_rb.firstAddedNode < 0) g_rb.firstAddedNode = app.scene.nodeCount();
-    if (app.scene.addJointNode(a.name, a.parent, a.world) >= 0) g_rb.added.push_back(a);
+    // (the rest of the stage - rig, skins - is read after the joints, already numbered for them)
+    if (app.scene.addJointNode(a.name, a.parent, a.world, a.owner) >= 0) g_rb.added.push_back(a);
 }
 
 void rbVisit(App& app, Archive& ar) {
@@ -1010,15 +1337,20 @@ void rbVisit(App& app, Archive& ar) {
         ar.vec(r.drivers, [&](int& x) { ar.pod(x); });
         ar.vec(r.du, [&](float& x) { ar.pod(x); });
     }
-    ar.vec(g_spineIK.joints, [&](int& x) { ar.pod(x); });
-    ar.pod(g_spineIK.hips); ar.pod(g_spineIK.mid); ar.pod(g_spineIK.chest);
+    // (older layout: one spine IK here - the first; all of them are in the block at the end)
+    RigSpineIK legacy = g_spineIKs.empty() ? RigSpineIK() : g_spineIKs[0];
+    ar.vec(legacy.joints, [&](int& x) { ar.pod(x); });
+    ar.pod(legacy.hips); ar.pod(legacy.mid); ar.pod(legacy.chest);
+    if (ar.load) { g_spineIKs.clear(); if (!legacy.joints.empty()) g_spineIKs.push_back(legacy); }
     // the builder: guides, modules, the skeleton set aside
-    ar.vec(g_rb.g, [&](RBGuide& g) { ar.str(g.name); ar.pod(g.pos); ar.pod(g.parent); ar.pod(g.mirror); ar.pod(g.side); ar.pod(g.mod); ar.pod(g.face); });
-    ar.vec(g_rb.mods, [&](RBModule& m) {
+    auto visitGuide = [&](RBGuide& g) { ar.str(g.name); ar.pod(g.pos); ar.pod(g.parent); ar.pod(g.mirror); ar.pod(g.side); ar.pod(g.mod); ar.pod(g.face); };
+    auto visitMod = [&](RBModule& m) {
         ar.pod(m.type); ar.pod(m.side); ar.pod(m.on); ar.pod(m.count); ar.pod(m.twist); ar.pod(m.bendy); ar.pod(m.ikfk); ar.pod(m.ikSpine);
         for (bool& f : m.fingers) ar.pod(f);
         ar.str(m.name); ar.str(m.parentGuide);
-    });
+    };
+    ar.vec(g_rb.g, visitGuide);
+    ar.vec(g_rb.mods, visitMod);
     ar.pod(g_rb.height); ar.pod(g_ctrlThick);
     ar.vec(g_rb.retired, [&](int& x) { ar.pod(x); });
     {
@@ -1030,13 +1362,44 @@ void rbVisit(App& app, Archive& ar) {
             ar.vec(g_sockets, [&](Socket& k) { ar.pod(k); });
         } else if (ar.load) { ar.pos -= sizeof(t2); g_sockets.clear(); }
     }
+    // Several characters (Stager 1.1): which one the builder is on, every spine IK, the other characters' guides
+    {
+        uint32_t t3 = ar.load ? 0u : 0x32435242u;
+        ar.pod(t3);
+        if (!ar.load || t3 == 0x32435242u) {
+            ar.pod(g_rbOwner); ar.pod(g_rb.origin);
+            ar.vec(g_spineIKs, [&](RigSpineIK& sp) { ar.vec(sp.joints, [&](int& x) { ar.pod(x); }); ar.pod(sp.hips); ar.pod(sp.mid); ar.pod(sp.chest); });
+            if (!ar.load) g_rbChars.erase(g_rbOwner);
+            uint32_t nc = (uint32_t)g_rbChars.size(); ar.pod(nc);
+            if (ar.load) { g_rbChars.clear(); if (nc > 1000) nc = 0; }
+            auto it = g_rbChars.begin();
+            for (uint32_t i = 0; i < nc; i++) {
+                int ow = ar.load ? 0 : it->first;
+                ar.pod(ow);
+                RBCharGuides& c = ar.load ? g_rbChars[ow] : it->second;
+                ar.vec(c.g, visitGuide);
+                ar.vec(c.mods, visitMod);
+                for (RBModule& m : c.mods) ar.pod(m.ikFingers);
+                ar.pod(c.height); ar.pod(c.origin);
+                if (!ar.load) ++it;
+            }
+        } else if (ar.load) {
+            ar.pos -= sizeof(t3);
+            g_rbOwner = 0; g_rbChars.clear();
+            const int pg = rbFind("pelvis");
+            g_rb.origin.x = pg >= 0 ? g_rb.g[pg].pos.x : 0.0f;
+        }
+    }
     if (ar.load) {
-        for (Joint& j : app.scene.joints) if (j.owner == -1) j.owner = 0;
-        for (int j : g_rb.retired) if (j >= 0 && j < (int)app.scene.joints.size()) app.scene.joints[j].owner = -1;
+        Scene& sc = app.scene;
+        // set-aside joints: back to their own character, then the ones on the list aside again
+        for (int j = 0; j < (int)sc.joints.size(); j++) if (sc.joints[j].owner == -1) rbSetJointOwner(sc, j, std::max(0, sc.nodeOwner(sc.joints[j].node)));
+        for (int j : g_rb.retired) rbSetJointOwner(sc, j, -1);
+        g_rb.drag = g_rb.hover = g_rb.sel = -1;
     }
 }
 
-void g_rbResetAdded() { g_rb.added.clear(); g_rb.firstAddedNode = -1; g_rb.retired.clear(); }
+void g_rbResetAdded() { g_rb.added.clear(); g_rb.firstAddedNode = -1; g_rb.retired.clear(); g_rbBackup.clear(); }
 
 void rbWriteOps(App& app, FILE* f, const std::function<std::string(const std::string&)>& ref) {
     size_t ai = 0;
@@ -1049,7 +1412,7 @@ void rbWriteOps(App& app, FILE* f, const std::function<std::string(const std::st
     }
 }
 
-void rbResetAll() { g_sockets.clear(); g_rbResetAdded(); g_rb.g.clear(); g_rb.mods.clear(); g_rb.editing = false; g_rb.drag = g_rb.hover = g_rb.sel = -1; }
+void rbResetAll() { g_sockets.clear(); g_rbResetAdded(); g_rb.g.clear(); g_rb.mods.clear(); g_rb.editing = false; g_rb.drag = g_rb.hover = g_rb.sel = -1; g_rbChars.clear(); g_rbOwner = 0; g_rb.origin = Vec3(0, 0, 0); }
 
 bool rbGuideSelected() { return g_rb.editing && g_rb.show && g_rb.sel >= 0 && g_rb.sel < (int)g_rb.g.size(); }
 

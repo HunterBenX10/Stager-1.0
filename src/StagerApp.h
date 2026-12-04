@@ -49,7 +49,7 @@
 #include <string>
 #include <vector>
 
-inline const char* kVersion = "1.0";
+inline const char* kVersion = "1.1";
 
 #include "app/Platform.h"
 #include "app/Util.h"

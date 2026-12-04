@@ -192,7 +192,10 @@ static void applyAttachments(App& app, double time, bool live) {
 
 RigControlX& rx(int i) { if ((int)g_rigX.size() < (int)g_rig.controls.size()) g_rigX.resize(g_rig.controls.size()); return g_rigX[i]; }
 
-void rigExtrasClear() { g_rigX.clear(); g_twists.clear(); g_ribbons.clear(); g_spineIK = RigSpineIK(); }
+void rigExtrasClear() { g_rigX.clear(); g_twists.clear(); g_ribbons.clear(); g_spineIKs.clear(); }
+// the character a control belongs to is kept in a spare slot of its extras (older rigs: 0 = main)
+int ctrlOwner(int i) { return i >= 0 && i < (int)g_rig.controls.size() ? (int)std::lround(rx(i).pad[2]) : -1; }
+void setCtrlOwner(int i, int owner) { if (i >= 0 && i < (int)g_rig.controls.size()) rx(i).pad[2] = (float)owner; }
 
 // The view: app.orbit is a working copy of the camera you look through
 static OrbitCamera g_pulled;

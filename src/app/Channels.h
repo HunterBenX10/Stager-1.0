@@ -9,6 +9,11 @@ int trsIndex(const std::string& a);
 void splitChan(const std::string& id, std::string& obj, std::string& attr);
 void matrixTRS(const Mat4& m, float trs[9]);
 Mat4 trsMatrix(const float trs[9]);
+// With a rotate order (0 xyz .. 5 zyx, see kRotOrderNames)
+void matrixTRS(const Mat4& m, float trs[9], int order);
+Mat4 trsMatrix(const float trs[9], int order);
+extern const char* const kRotOrderNames[6];
+int chanRotOrder(const std::string& obj);
 float* chanFloat(App& app, const std::string& obj, const std::string& a);
 bool chanGet(App& app, const std::string& id, float& v);
 std::string selChanObject(const App& app);

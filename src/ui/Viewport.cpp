@@ -1,6 +1,8 @@
 // Viewport: drawing, navigation, selection and the transform gizmo.
 #include "StagerApp.h"
 
+static bool g_freeRotBusy = false;   // the mouse is on / dragging the free-rotate area of the gizmo
+
 // Viewport
 // Shading modes (Maya's 4 / 5 / 6): 0 wireframe, 1 shaded (no textures), 2 textured
 int shadingMode(const RenderSettings& s) { return s.wireframe == 2 ? 0 : s.textures ? 2 : 1; }
@@ -457,7 +459,13 @@ void viewportWindow(App& app) {
         float snap[3] = { app.snapStep, app.snapStep, app.snapStep };
         if (opIdx == 1) snap[0] = snap[1] = snap[2] = app.rotSnap;
         if (opIdx == 2) snap[0] = snap[1] = snap[2] = 0.1f;
-        if (ImGuizmo::Manipulate(view, proj, op, mode, m, nullptr, snapG ? snap : nullptr)) {
+        bool changed = ImGuizmo::Manipulate(view, proj, op, mode, m, nullptr, snapG ? snap : nullptr);
+        // free rotate (trackball) inside the rings, like Maya
+        if (!changed && opIdx == 1 && !pivotEdit && app.selKind != App::SelLight && app.selKind != App::SelStudioLight) {
+            Mat4 w = fromGL(m);
+            if (freeRotate(app, dl, cam, origin, w, 1, hovered, ImGuizmo::IsUsing() || ImGuizmo::IsOver(), g_freeRotBusy)) { toGL(w, m); changed = true; }
+        } else g_freeRotBusy = false;
+        if (changed) {
             Mat4 nm = fromGL(m);
             if (opIdx == 0 && snapG && app.snapAbsolute)
                 for (int k = 0; k < 3; k++) nm.m[k][3] = std::round(nm.m[k][3] / app.snapStep) * app.snapStep;
@@ -484,7 +492,7 @@ void viewportWindow(App& app) {
             }
         }
     }
-    bool gizmoBusy = hasGizmo && (ImGuizmo::IsUsing() || ImGuizmo::IsOver());
+    bool gizmoBusy = hasGizmo && (ImGuizmo::IsUsing() || ImGuizmo::IsOver() || g_freeRotBusy);
     app.gizmoHot = (gizmoBusy || g_overlayGizmoBusy) && !cameraDrag && hovered;
     g_overlayGizmoBusy = false;
 
@@ -733,6 +741,53 @@ void viewportWindow(App& app) {
     ImGui::End();
 }
 
+bool freeRotate(App& app, ImDrawList* dl, const CameraView& cam, ImVec2 origin, Mat4& world, int id, bool hovered, bool ringBusy, bool& busy) {
+    static int active = -1;
+    static ImVec2 last;
+    busy = false;
+    const ImGuiIO& io = ImGui::GetIO();
+    // where the gizmo is on screen and how big (ImGuizmo's size is a fraction of the view's height)
+    const Mat4 pv = cam.proj * cam.view;
+    const Vec3 c = world.translation();
+    float clip[4];
+    for (int r = 0; r < 4; r++) clip[r] = pv.m[r][0] * c.x + pv.m[r][1] * c.y + pv.m[r][2] * c.z + pv.m[r][3];
+    if (clip[3] <= 1e-6f) { if (active == id) active = -1; return false; }
+    const ImVec2 sc(origin.x + (clip[0] / clip[3] * 0.5f + 0.5f) * app.viewportW, origin.y + (0.5f - clip[1] / clip[3] * 0.5f) * app.viewportH);
+    const float r = app.gizmoSize * app.viewportH * 0.5f * 0.78f;
+    const float d = std::hypot(io.MousePos.x - sc.x, io.MousePos.y - sc.y);
+    if (active == id) {
+        busy = true;
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) { active = -1; return false; }
+        const float dx = io.MousePos.x - last.x, dy = io.MousePos.y - last.y;
+        last = io.MousePos;
+        dl->AddCircleFilled(sc, r, IM_COL32(220, 220, 220, 40));
+        dl->AddCircle(sc, r, IM_COL32(255, 255, 255, 120), 0, 1.5f);
+        if (std::fabs(dx) + std::fabs(dy) < 1e-3f) return false;
+        // turn about the screen's axes: across = around the view's up, up / down = around its right
+        const Vec3 right(cam.view.m[0][0], cam.view.m[0][1], cam.view.m[0][2]), up(cam.view.m[1][0], cam.view.m[1][1], cam.view.m[1][2]);
+        Vec3 axis = up * dx + right * dy;
+        const float len = length(axis);
+        if (len < 1e-6f) return false;
+        axis = axis * (1.0f / len);
+        const float a = std::hypot(dx, dy) * 0.008f, cs = std::cos(a), sn = std::sin(a), t = 1 - cs;
+        Mat4 R = Mat4::identity();
+        R.m[0][0] = t * axis.x * axis.x + cs;          R.m[0][1] = t * axis.x * axis.y - sn * axis.z; R.m[0][2] = t * axis.x * axis.z + sn * axis.y;
+        R.m[1][0] = t * axis.x * axis.y + sn * axis.z; R.m[1][1] = t * axis.y * axis.y + cs;          R.m[1][2] = t * axis.y * axis.z - sn * axis.x;
+        R.m[2][0] = t * axis.x * axis.z - sn * axis.y; R.m[2][1] = t * axis.y * axis.z + sn * axis.x; R.m[2][2] = t * axis.z * axis.z + cs;
+        Mat4 rot = world;
+        rot.m[0][3] = rot.m[1][3] = rot.m[2][3] = 0;
+        rot = R * rot;
+        rot.m[0][3] = c.x; rot.m[1][3] = c.y; rot.m[2][3] = c.z;
+        world = rot;
+        return true;
+    }
+    if (!hovered || ringBusy || active >= 0 || d > r) return false;
+    busy = true;
+    dl->AddCircleFilled(sc, r, IM_COL32(200, 200, 200, 26));
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt) { active = id; last = io.MousePos; }
+    return false;
+}
+
 // F (Maya): frame what's selected - components in a component mode, the selected mesh(es), a rig
 // control - or everything when nothing is. A frames everything.
 void frameSelected(App& app) {
@@ -756,6 +811,17 @@ void frameSelected(App& app) {
     if (!any && app.selKind == App::SelLight && app.selIndex >= 0 && app.selIndex < app.settings.lightCount) {
         const ExtraLight& l = app.settings.lights[app.selIndex];
         if (l.type != LightDirectional) { Vec3 p(l.pos[0], l.pos[1], l.pos[2]); grow(p - Vec3(0.3f, 0.3f, 0.3f)); grow(p + Vec3(0.3f, 0.3f, 0.3f)); }
+    }
+    // a whole character: its own meshes, centred on screen (not the box around everything on the stage)
+    if (!any && (app.selKind == App::SelCharacter || app.selKind == App::SelExtra)) {
+        const int owner = app.selKind == App::SelCharacter ? 0 : app.selIndex + 1;
+        std::vector<Vec3> pts;
+        for (int mi = 0; mi < (int)app.scene.meshes.size(); mi++) {
+            const Mesh& m = app.scene.meshes[mi];
+            if (m.deleted || !m.visible || m.stage != 0 || m.owner != owner || (owner == 0 && m.prop)) continue;
+            meshWorldPoints(app, mi, pts);
+            for (const Vec3& p : pts) grow(p);
+        }
     }
     if (any) frameBox(app, mn, mx); else frameCamera(app);
 }

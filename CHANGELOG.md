@@ -1,5 +1,19 @@
 # Changelog (Stager)
 
+## 1.1 - 2026-12-04
+- **Rig any character, several at once:** the Rig Builder has a *Character* picker (selecting a character or one of its meshes picks it too). Each character keeps its own guides and its own rig; building or rebuilding one leaves the others' rigs and keys alone. It used to refuse as soon as a second character was on the stage.
+- **Remove rig / Remove guides:** *Remove rig* takes a character's controls, built joints and their keys off. Its own skeleton and skin from its file come back, or it's a plain mesh again if it had none. *Remove guides* takes the circles off without touching the mesh.
+- **Retarget mocap onto the rig:** *Rig Builder > Animation > Retarget mocap onto this rig* matches an FBX (Mixamo, Unreal, HumanIK...) onto the built skeleton by joint names and bakes it onto the controls, a key per frame. *Bake the playing clip onto this rig* does the same for a clip already imported.
+  - Fixed: importing an animation onto a skeleton built in Stager read past the file's joints (wrong poses or a crash), and the old skeleton set aside by the build competed with the new joints for the motion.
+- **Delete any character:** the main character (the template's sample, a new stage's ball) can be deleted like any other: Outliner right-click > *Delete character*, *Remove from the scene* in its details, or Del. Its rig and skeleton go with it; Undo brings it back.
+- **Guides stay centred:** the fit finds the character's centre line from its hips, belly and head (snapped to X = 0 when it stands there), using only that character's meshes. With *Symmetry* on, the spine, neck, head and face-centre guides stay on the line (shown dashed) and only move up / down and forward / back. *Snap centre to world X = 0* puts it exactly on the origin.
+- **F frames the selected character** in the middle of the view; it used to frame everything on the stage, which left the character off to one side.
+- **Gizmo:**
+  - A *World / Object* button on the toolbar switches the move and rotate axes (rig controls too: they always rotated on their own axes before).
+  - Rotate: drag inside the rings to turn freely (trackball), like Maya. The outer ring still turns around the view.
+- **Rotate orders** for rig controls (xyz, yzx, zxy, xzy, yxz, zyx) under *Selected control*. Changing it converts the control's keys, so the motion stays the same.
+- **Bind skin** binds a mesh to its own character's skeleton (an added character's mesh used to bind to the main one).
+
 ## 1.0 - 2026-11-28
 First public release.
 - **Installer:** StagerSetup.exe installs to Program Files with a Start menu entry, an optional desktop shortcut, .stage / .stager file associations and an uninstaller.

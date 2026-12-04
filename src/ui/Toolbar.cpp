@@ -56,6 +56,12 @@ void mainToolbar(App& app) {
         if (iconButton("##rot", Icon_rotate, app.gizmoOp == 1, "Rotate (E)|Drag a ring to spin the selection around that axis. Lights point where the blue (Z) axis points. Hold X for 15-degree steps.", s)) app.gizmoOp = 1;
         ImGui::SameLine();
         if (iconButton("##scl", Icon_scale, app.gizmoOp == 2, "Scale (R)|Drag a handle to scale along one axis, or the centre to scale evenly.", s)) app.gizmoOp = 2;
+        ImGui::SameLine();
+        // gizmo axes: the world's or the object's own (Maya's World / Object axis orientation)
+        if (ImGui::Button(app.gizmoLocal ? "Object##gax" : "World##gax", ImVec2(ImGui::CalcTextSize("Object").x + 14 * dpi, s))) app.gizmoLocal = !app.gizmoLocal;
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            ImGui::SetTooltip("Gizmo axes: %s. Click to switch.\nWorld: move / rotate along the world's X, Y, Z. Object: along the selection's own axes.\n"
+                              "Rotate: the outer ring turns around the view; drag inside the rings to rotate freely (trackball).", app.gizmoLocal ? "Object" : "World");
         toolbarSeparator();
         if (iconButton("##piv", Icon_pivot, app.pivotMode, "Edit pivot (D)|While on, the gizmo moves the pivot instead of the object - like holding D in Maya. Toggle here or hold D.", s)) app.pivotMode = !app.pivotMode;
         ImGui::SameLine();

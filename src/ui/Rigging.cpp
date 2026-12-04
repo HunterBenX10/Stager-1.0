@@ -30,9 +30,11 @@ bool bindSkin(App& app, int mi) {
     if (mi < 0 || mi >= (int)sc.meshes.size()) return false;
     Mesh& m = sc.meshes[mi];
     if (m.skinned) { app.message = "That mesh is already skinned. Paint its weights instead."; return false; }
+    // the mesh's own character's skeleton (an added character's mesh binds to that character)
+    const int owner = std::max(0, m.owner);
     std::vector<int> js;
-    for (int j = 0; j < (int)sc.joints.size(); j++) if (sc.joints[j].owner == 0 && sc.joints[j].node >= 0) js.push_back(j);
-    if (js.empty()) { app.message = "There's no skeleton to bind to. Import a character (or a skeleton) first."; return false; }
+    for (int j = 0; j < (int)sc.joints.size(); j++) if (sc.joints[j].owner == owner && sc.joints[j].node >= 0) js.push_back(j);
+    if (js.empty()) { app.message = "There's no skeleton to bind to. Import a character (or a skeleton), or build one in the Rig Builder."; return false; }
     pushGeoUndo(app, mi, "Bind skin");
     if (m.subdivLevel > 0 || !m.baseVertices.empty()) {
         m.subdivLevel = 0; sc.applySubdivision(mi);
@@ -82,7 +84,7 @@ bool bindSkin(App& app, int mi) {
     for (size_t b = 0; b < boneNodes.size(); b++) m.geometryToBone[b] = inverse(app.nodeWorld[boneNodes[b]]) * g;
     m.instanceNodes.clear(); m.geometryToNode.clear();
     m.skinned = true;
-    m.owner = 0;
+    m.owner = owner;
     m.edited = true;
     m.boneBoxMin.clear(); m.boneBoxMax.clear();
     app.renderer.uploadMesh(sc, mi);
@@ -320,8 +322,7 @@ static float twistAbout(const Mat4& rest, const Mat4& cur, const Vec3& axisW) {
 
 static Mat4 blendRot(const Mat4& a, const Mat4& b, float t) { return orthoNormal(lerp(a, b, t)); }
 
-static void applySpineIK(App& app, std::vector<Mat4>& W) {
-    const RigSpineIK& sp = g_spineIK;
+static void applySpineIK(App& app, std::vector<Mat4>& W, const RigSpineIK& sp) {
     const int n = (int)sp.joints.size();
     if (n < 2 || sp.hips < 0 || sp.chest < 0 || sp.hips >= (int)g_ctrlWorld.size() || sp.chest >= (int)g_ctrlWorld.size()) return;
     const Scene& sc = app.scene;
@@ -360,14 +361,21 @@ void rigApply(App& app, std::vector<Mat4>& W) {
     // controls riding on a joint (fingers on the hand, face on the head) - and everything under them - go after the IK
     std::vector<char> late(nC, 0);
     for (int i = 0; i < nC; i++) { const int p = ctrlParent(i); late[i] = ctrlFollowNode(i) >= 0 || (p >= 0 && p < i && late[p]); }
-    const bool spineIK = g_spineIK.joints.size() >= 2;
-    const int spineFirst = spineIK ? g_spineIK.joints[1] : -1;
-    bool spineDone = !spineIK;
+    // IK spines (one per rigged character): applied when the walk reaches their first bending joint
+    std::vector<int> spineAt(nN, -1);
+    std::vector<char> inSpine(nN, 0), spineDone(g_spineIKs.size(), 1);
+    for (size_t s = 0; s < g_spineIKs.size(); s++) {
+        const RigSpineIK& sp = g_spineIKs[s];
+        if (sp.joints.size() < 2 || sp.joints[1] < 0 || sp.joints[1] >= nN) continue;
+        spineDone[s] = 0;
+        spineAt[sp.joints[1]] = (int)s;
+        for (size_t k = 1; k < sp.joints.size(); k++) if (sp.joints[k] >= 0 && sp.joints[k] < nN) inSpine[sp.joints[k]] = 1;
+    }
     for (int n : g_nodeOrder) {
         if (n >= nN) continue;
-        if (!spineDone && n == spineFirst) { applySpineIK(app, W); spineDone = true; }
+        if (spineAt[n] >= 0 && !spineDone[spineAt[n]]) { applySpineIK(app, W, g_spineIKs[spineAt[n]]); spineDone[spineAt[n]] = 1; }
         if (byNode[n] < 0 || late[byNode[n]]) continue;
-        if (spineIK && std::find(g_spineIK.joints.begin() + 1, g_spineIK.joints.end(), n) != g_spineIK.joints.end()) continue;
+        if (inSpine[n]) continue;
         const RigControl& c = g_rig.controls[byNode[n]];
         Mat4 t = g_ctrlWorld[byNode[n]] * c.offset;
         Mat4 nw = W[n];
@@ -376,7 +384,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         else if (c.con == 3) { nw.m[0][3] = t.m[0][3]; nw.m[1][3] = t.m[1][3]; nw.m[2][3] = t.m[2][3]; }
         setNodeWorld(sc, W, n, nw);
     }
-    if (!spineDone) applySpineIK(app, W);
+    for (size_t s = 0; s < g_spineIKs.size(); s++) if (!spineDone[s]) applySpineIK(app, W, g_spineIKs[s]);
     // IK: two bones reach the handle, bending toward the pole; blended with FK by the handle's IK/FK
     auto solveIK = [&](int i) {
         const RigControl& c = g_rig.controls[i];
@@ -807,14 +815,21 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         toGL(cam.view, view); toGL(cam.proj, pr); toGL(g_ctrlWorld[g_rig.sel], m16);
         ImGuizmo::OPERATION op = app.gizmoOp == 0 ? ImGuizmo::TRANSLATE : app.gizmoOp == 1 ? ImGuizmo::ROTATE : ImGuizmo::SCALE;
         ImGuizmo::PushID(4242);
-        if (ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp != 0 ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16)) {
+        // World / Object (toolbar): rotate and move along the world's axes or the control's own; scale is always its own
+        bool changed = ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp == 2 ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16);
+        bool freeBusy = false;
+        if (!changed && app.gizmoOp == 1) {
+            Mat4 w = fromGL(m16);
+            if (freeRotate(app, dl, cam, origin, w, 2, hovered, ImGuizmo::IsUsing() || ImGuizmo::IsOver(), freeBusy)) { toGL(w, m16); changed = true; }
+        }
+        if (changed) {
             Mat4 nw = fromGL(m16);
             Mat4 pw = ctrlParentWorld(g_rig.sel);
             c.local = inverse(pw) * nw;
             rigControlWorlds();
             app.timeJumped = true;
         }
-        const bool busy = ImGuizmo::IsUsing() || ImGuizmo::IsOver();
+        const bool busy = ImGuizmo::IsUsing() || ImGuizmo::IsOver() || freeBusy;
         g_overlayGizmoBusy |= busy;
         ImGuizmo::PopID();
         if (busy) return true;
@@ -859,7 +874,7 @@ static void deleteControl(int i) {
     auto fix = [&](int& r) { if (r == i) r = -1; else if (r > i) r--; };
     for (RigControlX& x : g_rigX) { for (int& f : x.fk) fix(f); for (int& sp : x.spaces) if (sp >= 0) fix(sp); }
     for (RigRibbon& rb : g_ribbons) for (size_t k = 0; k < rb.drivers.size(); k++) fix(rb.drivers[k]);
-    fix(g_spineIK.hips); fix(g_spineIK.mid); fix(g_spineIK.chest);
+    for (RigSpineIK& sp : g_spineIKs) { fix(sp.hips); fix(sp.mid); fix(sp.chest); }
     g_rig.sel = -1;
     rigControlWorlds();
 }
@@ -984,16 +999,24 @@ static int reduceCurve(Curve& c, const std::vector<std::pair<double, float>>& sa
     return removed;
 }
 
-static void bakeClipToRig(App& app) {
+// owner -1: every control over the main clip; otherwise that character's controls over its own clip
+void bakeClipToRig(App& app, int owner) {
     Scene& sc = app.scene;
     if (sc.joints.empty()) { app.message = "There's no skeleton."; return; }
     if (g_rig.controls.empty()) {
+        if (owner > 0) { app.message = "Build that character's rig first (Rig Builder)."; return; }
         computePose(app, sc.timeBegin(), 0.0f);
         autoRig(app);
         if (g_rig.controls.empty()) return;
     }
     const double fps = std::max(1.0, sc.fps);
-    const int f0 = (int)std::lround(sc.timeBegin() * fps), f1 = std::max(f0, (int)std::lround(sc.timeEnd() * fps));
+    double tB = sc.timeBegin(), tE = sc.timeEnd();
+    // an added character loops its own clip on the main clock, starting where the main clip starts
+    if (owner > 0 && owner - 1 < (int)sc.extras.size() && sc.extras[owner - 1].scene) {
+        const Scene& sub = *sc.extras[owner - 1].scene;
+        tE = tB + std::max(0.0, sub.timeEnd() - sub.timeBegin());
+    }
+    const int f0 = (int)std::lround(tB * fps), f1 = std::max(f0, (int)std::lround(tE * fps));
     const int nC = (int)g_rig.controls.size();
     // samples per control channel
     std::vector<std::array<std::vector<std::pair<double, float>>, 9>> smp(nC);
@@ -1036,7 +1059,7 @@ static void bakeClipToRig(App& app) {
                 if (!isPole) continue;
             }
             Mat4 local = (c.parent >= 0 && c.parent < i) ? inverse(want[c.parent]) * want[i] : want[i];
-            float trs[9]; matrixTRS(local, trs);
+            float trs[9]; matrixTRS(local, trs, std::clamp((int)std::lround(rx(i).pad[3]), 0, 5));
             for (int k = 0; k < 9; k++) {
                 float v = trs[k];
                 if (k >= 3 && k < 6 && f > f0) v = unwrapNear(v, last[i][k]);
@@ -1047,8 +1070,10 @@ static void bakeClipToRig(App& app) {
     }
     g_rig.on = wasOn;
     // the keys
-    int keys = 0, removed = 0;
+    int keys = 0, removed = 0, baked = 0;
     for (int i = 0; i < nC; i++) {
+        if (owner >= 0 && ctrlOwner(i) != owner) continue;
+        baked++;
         for (int k = 0; k < 9; k++) {
             if (smp[i][k].empty()) continue;
             const std::string id = "ctrl:" + std::to_string(i) + "." + std::string("tx\0ty\0tz\0rx\0ry\0rz\0sx\0sy\0sz" + k * 3);
@@ -1067,8 +1092,46 @@ static void bakeClipToRig(App& app) {
     app.showGraph = true;
     char b[256];
     snprintf(b, sizeof(b), "Baked %d frames onto %d controls: %d keys%s.\nSelect a control and edit its curves in the Graph Editor.\nFile > Export animation (FBX) bakes the result back onto the skeleton for Unreal.",
-             f1 - f0 + 1, nC, keys, g_bakeReduce ? (" (" + std::to_string(removed) + " unneeded ones removed)").c_str() : "");
+             f1 - f0 + 1, baked, keys, g_bakeReduce ? (" (" + std::to_string(removed) + " unneeded ones removed)").c_str() : "");
     app.message = b;
+}
+
+// Rotate order (Maya's rotateOrder). Keys are converted so the animation looks the same.
+static void setRotOrder(App& app, int i, int order) {
+    const int old = std::clamp((int)std::lround(rx(i).pad[3]), 0, 5);
+    if (old == order) return;
+    const std::string o = "ctrl:" + std::to_string(i);
+    static const char* rn[3] = { "rx", "ry", "rz" };
+    Curve* cv[3] = { nullptr, nullptr, nullptr };
+    std::set<double> times;
+    for (int k = 0; k < 3; k++) {
+        auto it = app.curves.find(o + "." + rn[k]);
+        if (it == app.curves.end()) continue;
+        cv[k] = &it->second;
+        for (const Key& key : it->second.keys) times.insert(key.t);
+    }
+    float cur[9]; matrixTRS(g_rig.controls[i].local, cur, old);
+    std::vector<std::pair<double, std::array<float, 3>>> out;
+    float prev[3] = { 0, 0, 0 };
+    bool first = true;
+    for (double t : times) {
+        float trs[9] = { 0, 0, 0, 0, 0, 0, 1, 1, 1 };
+        for (int k = 0; k < 3; k++) trs[3 + k] = cv[k] ? cv[k]->eval(t) : cur[3 + k];
+        float n[9]; matrixTRS(trsMatrix(trs, old), n, order);
+        std::array<float, 3> e = { n[3], n[4], n[5] };
+        if (!first) for (int k = 0; k < 3; k++) e[k] = unwrapNear(e[k], prev[k]);
+        for (int k = 0; k < 3; k++) prev[k] = e[k];
+        first = false;
+        out.push_back({ t, e });
+    }
+    for (int k = 0; k < 3; k++) {
+        if (out.empty()) break;
+        Curve& c = app.curves[o + "." + rn[k]];
+        for (auto& [t, e] : out) c.setKey(t, e[k]);
+    }
+    rx(i).pad[3] = (float)order;
+    g_keyDirty = true; g_keyApplied.clear(); g_keyAppliedM.clear();
+    app.timeJumped = true;
 }
 
 // Controls / auto-rig part of the toolkit (works without a mesh selected)
@@ -1093,7 +1156,7 @@ static void rigControlsPanel(App& app) {
             lSliderFloat("Rotation tolerance", &g_bakeTolRot, 0.05f, 3.0f, "%.2f deg");
             lSliderFloat("Move tolerance", &g_bakeTolMove, 0.02f, 2.0f, "%.2f cm");
         }
-        if (ImGui::Button("Bake clip to rig", ImVec2(-FLT_MIN, 0))) bakeClipToRig(app);
+        if (ImGui::Button("Bake clip to rig", ImVec2(-FLT_MIN, 0))) bakeClipToRig(app, -1);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the controls' keys with the current clip (whole clip range).");
         ImGui::TextDisabled("Export: File > Export animation (FBX) - what you see.");
         endSection();
@@ -1153,7 +1216,8 @@ static void rigControlsPanel(App& app) {
         if (ImGui::Button("Reset pose")) { rigResetPose(); app.timeJumped = true; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every control back to where the rig was built");
         ImGui::SameLine();
-        if (ImGui::Button("Delete rig")) { g_rig.controls.clear(); rigExtrasClear(); g_rig.sel = -1; app.timeJumped = true; }
+        if (ImGui::Button("Delete all rigs")) { g_rig.controls.clear(); rigExtrasClear(); g_rig.sel = -1; app.timeJumped = true; }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every character's controls go (the joints stay). For one character: Rig Builder > Remove rig.");
         ImGui::BeginChild("##ctrls", ImVec2(0, ImGui::GetFontSize() * 10), ImGuiChildFlags_Borders);
         for (int i = 0; i < (int)g_rig.controls.size(); i++) {
             RigControl& c = g_rig.controls[i];
@@ -1179,6 +1243,11 @@ static void rigControlsPanel(App& app) {
             if (ImGui::SmallButton("Left blue")) sideColor(1, c.color);
             ImGui::SameLine(); if (ImGui::SmallButton("Right red")) sideColor(2, c.color);
             ImGui::SameLine(); if (ImGui::SmallButton("Centre yellow")) sideColor(0, c.color);
+            {
+                int ro = std::clamp((int)std::lround(rx(g_rig.sel).pad[3]), 0, 5);
+                if (lCombo("Rotate order", &ro, kRotOrderNames, 6)) setRotOrder(app, g_rig.sel, ro);
+                helpMarker("Which axis turns first (Maya's Rotate Order). Pick one that keeps the main rotation away from\ngimbal lock - e.g. zxy or yzx for a spine or a head. Existing keys are converted, so the motion stays the same.");
+            }
             if (c.joint >= 0 && c.joint < (int)sc.nodeNames.size()) {
                 const char* cons[] = { "None", "Parent (move + turn)", "Orient (turn)", "Point (move)" };
                 if (c.ikUpper >= 0) ImGui::TextDisabled("IK handle: %s > %s > %s", sc.nodeNames[c.ikUpper].c_str(), sc.nodeNames[c.ikLower].c_str(), sc.nodeNames[c.joint].c_str());
@@ -1234,4 +1303,100 @@ static void riggingDisplay(App& app) {
         lCheckbox("Joints through the mesh", &app.settings.jointsXRay);
         endSection();
     }
+}
+
+// The scene put a new node at atNode and a new joint at atJoint (Scene::addJointNode): every node /
+// joint index at or after them moved up one, so the rig, sockets, ragdoll and snapshots follow.
+void rigNodesInserted(App& app, int atNode, int atJoint) {
+    if (atNode < 0) return;
+    auto n = [&](int& v) { if (v >= atNode) v++; };
+    for (RigControl& c : g_rig.controls) { n(c.joint); n(c.ikUpper); n(c.ikLower); }
+    for (RigControlX& x : g_rigX) {
+        n(x.segA); n(x.segB); n(x.joint2);
+        if (x.kind == 6 && x.sub >= 0) n(x.sub);
+        if (x.kind == 7) { int v = (int)x.pad[1]; n(v); x.pad[1] = (float)v; }
+    }
+    for (RigTwist& t : g_twists) { n(t.node); n(t.start); n(t.end); }
+    for (RigRibbon& r : g_ribbons) for (int& j : r.joints) n(j);
+    for (RigSpineIK& sp : g_spineIKs) for (int& j : sp.joints) n(j);
+    for (Socket& s : g_sockets) n(s.node);
+    if (atJoint >= 0) for (RagdollJoint& r : g_rd.joints) if (r.joint >= atJoint) r.joint++;
+    g_rd.cache.clear();
+    auto insertCol = [&](std::vector<Mat4>& W) {
+        if ((int)W.size() < atNode) return;
+        const int p = atNode < (int)app.scene.nodeParents.size() ? app.scene.nodeParents[atNode] : -1;
+        W.insert(W.begin() + atNode, p >= 0 && p < (int)W.size() ? W[p] : Mat4::identity());
+    };
+    if (!g_rd.startPose.empty()) insertCol(g_rd.startPose);
+    insertCol(app.nodeWorld);
+    if (!app.prevNodeWorld.empty()) insertCol(app.prevNodeWorld);
+    // snapshots keep a pose per node: the new node takes its parent's
+    for (App::Snapshot& s : app.snapshots) {
+        if (!s.data || (int)s.data->world.size() < atNode) continue;
+        auto d = std::make_shared<App::SnapData>(*s.data);
+        insertCol(d->world);
+        s.data = d;
+    }
+    g_bendFrame.clear();
+}
+
+// One character's rig goes: its controls (and their keys), twists, ribbons and spine IK.
+// The other characters' controls keep working: their indices (and keys) are renumbered.
+void rigRemoveOwner(App& app, int owner) {
+    const Scene& sc = app.scene;
+    const int nC = (int)g_rig.controls.size();
+    if ((int)g_rigX.size() < nC) g_rigX.resize(nC);
+    std::vector<int> map(nC, -1);
+    int kept = 0;
+    for (int i = 0; i < nC; i++) if (ctrlOwner(i) != owner) map[i] = kept++;
+    auto ownerOfNode = [&](int node) { return sc.nodeOwner(node); };
+    // ribbons and spines of that character
+    std::vector<int> ribMap(g_ribbons.size(), -1);
+    {
+        std::vector<RigRibbon> keep;
+        for (size_t r = 0; r < g_ribbons.size(); r++) {
+            const RigRibbon& rb = g_ribbons[r];
+            if (!rb.joints.empty() && ownerOfNode(rb.joints[0]) == owner) continue;
+            ribMap[r] = (int)keep.size();
+            keep.push_back(rb);
+        }
+        g_ribbons.swap(keep);
+    }
+    g_twists.erase(std::remove_if(g_twists.begin(), g_twists.end(), [&](const RigTwist& t) { return ownerOfNode(t.node) == owner; }), g_twists.end());
+    g_spineIKs.erase(std::remove_if(g_spineIKs.begin(), g_spineIKs.end(), [&](const RigSpineIK& sp) {
+        return (!sp.joints.empty() && ownerOfNode(sp.joints[0]) == owner) || (sp.hips >= 0 && sp.hips < nC && map[sp.hips] < 0); }), g_spineIKs.end());
+    if (kept == nC) return;
+    auto fix = [&](int& r) { if (r >= 0 && r < nC) r = map[r]; };
+    std::vector<RigControl> cs;
+    std::vector<RigControlX> xs;
+    for (int i = 0; i < nC; i++) {
+        if (map[i] < 0) continue;
+        RigControl c = g_rig.controls[i];
+        RigControlX x = g_rigX[i];
+        fix(c.parent); fix(c.pole);
+        for (int& f : x.fk) fix(f);
+        for (int& s : x.spaces) if (s >= 0) fix(s);
+        if (x.ribbon >= 0) x.ribbon = x.ribbon < (int)ribMap.size() ? ribMap[x.ribbon] : -1;
+        cs.push_back(c); xs.push_back(x);
+    }
+    g_rig.controls.swap(cs);
+    g_rigX.swap(xs);
+    for (RigRibbon& rb : g_ribbons) for (int& d : rb.drivers) fix(d);
+    for (RigSpineIK& sp : g_spineIKs) { fix(sp.hips); fix(sp.mid); fix(sp.chest); }
+    // keys "ctrl:<i>.<attr>": renumbered, the removed character's dropped
+    std::map<std::string, Curve> moved;
+    for (auto it = app.curves.begin(); it != app.curves.end();) {
+        std::string o, a; splitChan(it->first, o, a);
+        if (o.rfind("ctrl:", 0) == 0) {
+            const int i = atoi(o.c_str() + 5);
+            if (i >= 0 && i < nC && map[i] >= 0) moved["ctrl:" + std::to_string(map[i]) + "." + a] = std::move(it->second);
+            it = app.curves.erase(it);
+            continue;
+        }
+        ++it;
+    }
+    for (auto& kv : moved) app.curves[kv.first] = std::move(kv.second);
+    g_rig.sel = -1;
+    g_keyDirty = true; g_keyApplied.clear(); g_keyAppliedM.clear();
+    rigControlWorlds();
 }

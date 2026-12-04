@@ -206,7 +206,7 @@ void graphEditorWindow(App& app) {
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 if (ImGui::DragFloat("##val", &v, trsIndex(a) >= 3 && trsIndex(a) < 6 ? 0.5f : 0.01f, 0, 0, "%.3f")) {
                     Mat4* m = trsIndex(a) >= 0 ? chanMatrix(app, o) : nullptr;
-                    if (m) { float trs[9]; matrixTRS(*m, trs); trs[trsIndex(a)] = v; *m = trsMatrix(trs); }
+                    if (m) { const int ro = chanRotOrder(o); float trs[9]; matrixTRS(*m, trs, ro); trs[trsIndex(a)] = v; *m = trsMatrix(trs, ro); }
                     else if (float* fp = chanFloat(app, o, a)) *fp = v;
                     app.timeJumped = true;
                     if (keyed && app.autoKey) setKey(app, id, app.time);

@@ -4,7 +4,7 @@ SetCompressor /SOLID lzma
 
 !define APP_NAME     "Stager"
 !ifndef APP_VERSION
-  !define APP_VERSION "1.0"
+  !define APP_VERSION "1.1"
 !endif
 !define PUBLISHER    "Ben"
 !define UNINST_KEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\Stager"

@@ -269,9 +269,17 @@ public:
     void selectExtraClip(int k, int clip);
     void removeClip(int clip);   // Outliner > Delete on a clip (the sequencer and selection follow)
     int mainNodeCount() const { return m_mainNodes >= 0 ? m_mainNodes : nodeCount(); }
-    // Rig Builder: a new joint (node) under parentNode at this rest world matrix. Returns its joint
-    // index, or -1 (not with added characters on the stage). Animated clips: it follows its parent.
-    int addJointNode(const std::string& name, int parentNode, const Mat4& restWorld);
+    // Rig Builder: a new joint (node) under parentNode at this rest matrix, for character `owner`
+    // (0 the main one, k + 1 added character k: restWorld is then in that character's own space).
+    // It goes at the end of that character's nodes / joints, so every node index at or after
+    // lastInsertedNode (and joint index at or after lastInsertedJoint) moves up by one.
+    // Returns its joint index, or -1. Animated clips: it follows its parent.
+    int addJointNode(const std::string& name, int parentNode, const Mat4& restWorld, int owner = 0);
+    int lastInsertedNode = -1, lastInsertedJoint = -1;
+    // Nodes that came from the loaded FBX (the rest were added in Stager)
+    int fbxNodeCount() const;
+    // Which character a node belongs to: 0 main, k + 1 added character k, -1 none / out of range
+    int nodeOwner(int node) const;
     // UDIMs: the mesh's vertices with UVs moved into its material's UDIM atlas (false: it uses no UDIM set)
     bool udimVertices(int mi, std::vector<Vertex>& out) const;
     const Mat4& restWorld(int node) const { return m_restWorld[node]; }

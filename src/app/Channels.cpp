@@ -38,6 +38,66 @@ Mat4 trsMatrix(const float trs[9]) {
     return fromGL(g);
 }
 
+// Rotate orders (Maya's rotateOrder): xyz, yzx, zxy, xzy, yxz, zyx - the first letter turns first.
+// xyz is the order everything used before, so it keeps the original (ImGuizmo) maths exactly.
+const char* const kRotOrderNames[6] = { "xyz", "yzx", "zxy", "xzy", "yxz", "zyx" };
+static const int kRotAxes[6][3] = { { 0, 1, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 0, 2, 1 }, { 1, 0, 2 }, { 2, 1, 0 } };
+static Mat4 axisRot(int axis, float deg) {
+    const float a = deg * 3.14159265358979f / 180.0f, c = std::cos(a), s = std::sin(a);
+    Mat4 r = Mat4::identity();
+    const int i = (axis + 1) % 3, j = (axis + 2) % 3;
+    r.m[i][i] = c; r.m[i][j] = -s; r.m[j][i] = s; r.m[j][j] = c;
+    return r;
+}
+static Mat4 eulerMatrix(const float deg[3], int order) {
+    const int* ax = kRotAxes[std::clamp(order, 0, 5)];
+    // column vectors: the first axis applies first, so it's rightmost
+    return axisRot(ax[2], deg[ax[2]]) * axisRot(ax[1], deg[ax[1]]) * axisRot(ax[0], deg[ax[0]]);
+}
+// Angles (degrees) for a rotation built as eulerMatrix(order). Relabels the axes so the order reads
+// x, y, z; an odd relabelling mirrors the frame, which flips the angles' signs.
+static void eulerFromMatrix(const Mat4& R, int order, float out[3]) {
+    const int* ax = kRotAxes[std::clamp(order, 0, 5)];
+    float M[3][3];
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) M[r][c] = R.m[ax[r]][ax[c]];
+    const bool odd = order >= 3;
+    float a1, a2, a3;   // about the first, second, third axis (R = R3 * R2 * R1)
+    const float sy = std::clamp(-M[2][0], -1.0f, 1.0f);
+    a2 = std::asin(sy);
+    if (std::fabs(sy) < 0.99999f) { a1 = std::atan2(M[2][1], M[2][2]); a3 = std::atan2(M[1][0], M[0][0]); }
+    else { a3 = 0.0f; a1 = std::atan2(-M[1][2], M[1][1]); }
+    const float k = 180.0f / 3.14159265358979f * (odd ? -1.0f : 1.0f);
+    out[ax[0]] = a1 * k; out[ax[1]] = a2 * k; out[ax[2]] = a3 * k;
+}
+
+void matrixTRS(const Mat4& m, float trs[9], int order) {
+    if (order <= 0) { matrixTRS(m, trs); return; }
+    trs[0] = m.m[0][3]; trs[1] = m.m[1][3]; trs[2] = m.m[2][3];
+    Mat4 R = Mat4::identity();
+    for (int c = 0; c < 3; c++) {
+        const float len = std::sqrt(m.m[0][c] * m.m[0][c] + m.m[1][c] * m.m[1][c] + m.m[2][c] * m.m[2][c]);
+        trs[6 + c] = len;
+        for (int r = 0; r < 3; r++) R.m[r][c] = len > 1e-12f ? m.m[r][c] / len : (r == c ? 1.0f : 0.0f);
+    }
+    eulerFromMatrix(R, order, trs + 3);
+}
+
+Mat4 trsMatrix(const float trs[9], int order) {
+    if (order <= 0) return trsMatrix(trs);
+    Mat4 m = eulerMatrix(trs + 3, order);
+    for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) m.m[r][c] *= trs[6 + c];
+    m.m[0][3] = trs[0]; m.m[1][3] = trs[1]; m.m[2][3] = trs[2];
+    return m;
+}
+
+// A keyable object's rotate order (rig controls have one; everything else is xyz)
+int chanRotOrder(const std::string& obj) {
+    if (obj.rfind("ctrl:", 0) != 0) return 0;
+    const int i = atoi(obj.c_str() + 5);
+    if (i < 0 || i >= (int)g_rig.controls.size()) return 0;
+    return std::clamp((int)std::lround(rx(i).pad[3]), 0, 5);
+}
+
 float* chanFloat(App& app, const std::string& obj, const std::string& a) {
     RenderSettings& s = app.settings;
     if (obj == "cam" || obj.rfind("ucam:", 0) == 0) {
@@ -81,7 +141,7 @@ float* chanFloat(App& app, const std::string& obj, const std::string& a) {
 
 bool chanGet(App& app, const std::string& id, float& v) {
     std::string obj, a; splitChan(id, obj, a);
-    if (Mat4* m = chanMatrix(app, obj)) { int k = trsIndex(a); if (k >= 0) { float trs[9]; matrixTRS(*m, trs); v = trs[k]; return true; } }
+    if (Mat4* m = chanMatrix(app, obj)) { int k = trsIndex(a); if (k >= 0) { float trs[9]; matrixTRS(*m, trs, chanRotOrder(obj)); v = trs[k]; return true; } }
     if (float* f = chanFloat(app, obj, a)) { v = *f; return true; }
     return false;
 }
@@ -215,10 +275,11 @@ void evalKeys(App& app, double t) {
     }
     for (auto& mo : mats) {
         Mat4* m = chanMatrix(app, mo.first);
+        const int ro = chanRotOrder(mo.first);
         auto ap = g_keyAppliedM.find(mo.first);
         if (sameTime) {
             if (app.autoKey && ap != g_keyAppliedM.end() && std::memcmp(&ap->second, m, sizeof(Mat4)) != 0) {
-                float trs[9]; matrixTRS(*m, trs);
+                float trs[9]; matrixTRS(*m, trs, ro);
                 for (auto& kc : mo.second) {
                     std::string id = mo.first + "." + std::string("tx\0ty\0tz\0rx\0ry\0rz\0sx\0sy\0sz" + kc.first * 3);
                     float v = trs[kc.first];
@@ -230,13 +291,13 @@ void evalKeys(App& app, double t) {
             }
             continue;
         }
-        float trs[9]; matrixTRS(*m, trs);
+        float trs[9]; matrixTRS(*m, trs, ro);
         if (ap != g_keyAppliedM.end()) {
-            float old[9]; matrixTRS(ap->second, old);
+            float old[9]; matrixTRS(ap->second, old, ro);
             for (int k = 3; k < 6; k++) trs[k] = unwrapNear(trs[k], old[k]);
         }
         for (auto& kc : mo.second) trs[kc.first] = kc.second->eval(t);
-        *m = trsMatrix(trs);
+        *m = trsMatrix(trs, ro);
         g_keyAppliedM[mo.first] = *m;
     }
     if (!sameTime) app.timeJumped = true;

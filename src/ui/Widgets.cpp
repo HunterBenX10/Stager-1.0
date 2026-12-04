@@ -515,8 +515,9 @@ void deleteSelectedOne(App& app) {
         app.scene.ops.push_back(op);
         app.timeJumped = true;
     } else if (app.selKind == App::SelExtra && app.selIndex >= 0 && app.selIndex < (int)app.scene.extras.size()) {
-        app.scene.extras[app.selIndex].removed = true;
-        for (Mesh& m : app.scene.meshes) if (m.owner == app.selIndex + 1) m.deleted = true;
+        rbRemoveCharacter(app, app.selIndex + 1);
+    } else if (app.selKind == App::SelCharacter) {
+        rbRemoveCharacter(app, 0);
     } else return;
     app.selKind = App::SelNone; app.selIndex = -1;
 }

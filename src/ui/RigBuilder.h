@@ -32,7 +32,8 @@ struct RigBuilder {
     Vec3 origin = Vec3(0, 0, 0);       // where the template's (0, 0, 0) went (the fit)
     bool bindSkin = true;
     int firstAddedNode = -1;           // joints the builder added (saved with the stage)
-    struct Added { std::string name; int parent = -1; Mat4 world; int opPos = 0; };
+    // world: for an added character, in that character's own space; owner: 0 main, k + 1 added k
+    struct Added { std::string name; int parent = -1; Mat4 world; int opPos = 0; int owner = 0; };
     std::vector<Added> added;
     std::vector<int> retired;          // joints of the old skeleton, set aside when the rig was built
 };
@@ -48,5 +49,9 @@ void g_rbResetAdded();
 void rbWriteOps(App& app, FILE* f, const std::function<std::string(const std::string&)>& ref);
 void rbResetAll();
 bool rbGuideSelected();
+// Outliner > Delete on a whole character: its rig and skeleton go, its meshes are deleted (Undo brings it back)
+void rbRemoveCharacter(App& app, int owner);
+// The Rig Builder works on this character (0 main, k + 1 added k)
+void rbSetTarget(App& app, int owner);
 bool socketOverlay(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered);
 void socketsPanel(App& app);

@@ -371,6 +371,9 @@ static void detailsPanel(App& app) {
         helpMarker("Smooths every mesh (Loop subdivision), like Maya's smooth preview. Each level is 4x the triangles.");
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Show all meshes")) for (Mesh& m : sc.meshes) m.visible = true;
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Remove from the scene")) deleteSelectedOne(app);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Deletes this character (Del): its meshes, skeleton and rig. Props, lights, cameras and the\nother characters stay. Undo (Ctrl+Z) brings it back.");
         break;
     }
     case App::SelExtra: {
@@ -811,11 +814,22 @@ void outlinerWindow(App& app) {
     ImGui::BeginChild("##tree", ImVec2(0, treeH), ImGuiChildFlags_ResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * dpi, 1 * dpi));
 
-    if (!sc.meshes.empty() || !sc.joints.empty()) {
+    // the main character (gone once it's deleted: its meshes and skeleton are set aside)
+    bool mainAlive = false;
+    for (const Mesh& m : sc.meshes) if (m.owner == 0 && !m.deleted && !m.prop) { mainAlive = true; break; }
+    if (!mainAlive) for (const Joint& j : sc.joints) if (j.owner == 0) { mainAlive = true; break; }
+    if (mainAlive) {
         if (outlinerCategory("Character", Icon_character, -1)) {
             std::string charLabel = sc.displayName.empty() ? std::string("Whole character") : sc.displayName;
-            if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together"))
+            bool charRc = false;
+            if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together. Right-click: delete", &charRc))
                 selectItem(app, App::SelCharacter, -1);
+            if (charRc) { selectItem(app, App::SelCharacter, -1); ImGui::OpenPopup("##charctx"); }
+            if (ImGui::BeginPopup("##charctx")) {
+                if (ImGui::MenuItem("Frame", "F")) frameSelected(app);
+                if (ImGui::MenuItem("Delete character", "Del")) deleteSelectedOne(app);
+                ImGui::EndPopup();
+            }
             kindList(app, App::GroupMeshes, (int)sc.meshes.size(), [&](int i, float indent) {
                 Mesh& m = sc.meshes[i];
                 if (m.deleted || m.prop || m.owner > 0) return false;
@@ -872,8 +886,15 @@ void outlinerWindow(App& app) {
         if (!outlinerCategory(cat, Icon_character, -1)) continue;
         char id[32];
         snprintf(id, sizeof(id), "xcr%d", k);
-        if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation"))
+        bool xrc = false;
+        if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation. Right-click: delete", &xrc))
             selectItem(app, App::SelExtra, k);
+        if (xrc) { selectItem(app, App::SelExtra, k); ImGui::OpenPopup("##xcharctx"); }
+        if (ImGui::BeginPopup("##xcharctx")) {
+            if (ImGui::MenuItem("Frame", "F")) frameSelected(app);
+            if (ImGui::MenuItem("Delete character", "Del")) deleteSelectedOne(app);
+            ImGui::EndPopup();
+        }
         for (int i = 0; i < (int)sc.meshes.size(); i++) {
             Mesh& m = sc.meshes[i];
             if (m.owner != k + 1 || m.deleted) continue;

@@ -53,7 +53,7 @@ struct RigRibbon { std::vector<int> joints; std::vector<float> ju; std::vector<M
 struct RigSpineIK { std::vector<int> joints; int hips = -1, mid = -1, chest = -1; std::vector<Mat4> rest; };
 inline std::vector<RigTwist> g_twists;
 inline std::vector<RigRibbon> g_ribbons;
-inline RigSpineIK g_spineIK;
+inline std::vector<RigSpineIK> g_spineIKs;   // one per rigged character
 // Physics edit mode and the ragdoll
 struct PhysEdit { bool editMode = false; int body = -1; };   // body: index into bodyCapsules()
 inline PhysEdit g_pe;
@@ -82,6 +82,15 @@ void attachToSocket(App& app, int mi, int si, int frame);
 void socketMoved(App& app, int si, const Mat4& oldOffset);
 RigControlX& rx(int i);
 void rigExtrasClear();
+// Several characters can carry a Rig Builder rig: each control knows its character (0 main, k + 1 added k)
+int ctrlOwner(int i);
+void setCtrlOwner(int i, int owner);
+// The scene inserted a node at atNode and a joint at atJoint (Scene::addJointNode): rig data follows
+void rigNodesInserted(App& app, int atNode, int atJoint);
+// Removes one character's controls, twists, ribbons and spine IK (keys of the others are kept)
+void rigRemoveOwner(App& app, int owner);
+// Bakes the playing clip onto the rig's controls (owner -1: all of them; else that character's, over its clip)
+void bakeClipToRig(App& app, int owner);
 void pushView(App& app);
 void pullView(App& app);
 void setViewCam(App& app, int i, bool byHand = true);
