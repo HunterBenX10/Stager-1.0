@@ -19,7 +19,7 @@ inline std::map<std::string, std::string> g_prefKV;   // every key=value from st
 inline std::vector<std::string> g_recent;
 inline int g_workspace = 0;
 // Panel layouts change between versions: an older saved layout is rebuilt once
-inline const int kLayoutVersion = 3;
+inline const int kLayoutVersion = 4;
 inline int g_layoutVersion = 0;
 struct App;
 inline App* g_app = nullptr;

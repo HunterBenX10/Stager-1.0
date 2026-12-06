@@ -34,6 +34,7 @@ inline const ImVec4 kSectionBody(0.155f, 0.155f, 0.155f, 1.0f);
 #define IC_CHEVRON "\xEE\x9C\x8D"
 inline int g_ctxStudio = 0;
 inline int g_deleteMaterial = -1;
+inline bool g_showSplash = true;                // the start-up splash (Help > Splash screen)
 inline bool g_layoutWantsTimeline = false;   // the layout being built has a bottom strip for the timeline
 inline bool g_focusSceneTab = false;
 inline const char* g_focusTab = nullptr;       // a settings tab to bring to the front next frame          // after a layout reset: bring the Scene tab to the front

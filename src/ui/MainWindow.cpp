@@ -1,5 +1,6 @@
 // Main menu bar, docking layout and the per-frame UI pass.
 #include "StagerApp.h"
+#include "stb_image.h"
 
 static void aboutWindow(App& app) {
     if (!g_showAbout) return;
@@ -26,6 +27,128 @@ static void aboutWindow(App& app) {
         ImGui::EndGroup();
     }
     ImGui::End();
+}
+
+// ---- Splash screen (like Blender's): banner art, New from a preset, Open recent. Click outside or Esc to close.
+// The banner is splash.png next to Stager.exe (any size; it's drawn at 1000 x 400 proportions), else a plain gradient.
+static ID3D11ShaderResourceView* g_splashArt = nullptr;
+static float g_splashAspect = 2.5f;
+static void splashWindow(App& app) {
+    static int shownAt = -1;
+    if (!g_showSplash) { shownAt = -1; return; }
+    if (shownAt < 0) shownAt = ImGui::GetFrameCount();   // the click that opened it doesn't close it
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        const std::string p = exeDirectory() + "splash.png";
+        int w = 0, h = 0, n = 0;
+        if (unsigned char* px = stbi_load(p.c_str(), &w, &h, &n, 4)) {
+            g_splashArt = app.renderer.createTexture(px, w, h);
+            if (h > 0) g_splashAspect = (float)w / h;
+            stbi_image_free(px);
+        }
+    }
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const float W = 620 * dpi, bannerH = std::round(W / 2.5f);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(W, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6 * dpi);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.13f, 0.13f, 0.14f, 0.98f));
+    const ImGuiWindowFlags fl = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize;
+    if (ImGui::Begin("##splash", nullptr, fl)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 p0 = ImGui::GetCursorScreenPos();
+        ImVec2 p1(p0.x + W, p0.y + bannerH);
+        // banner: the art (cropped to fill), or a gradient with the name
+        if (g_splashArt) {
+            const float a = g_splashAspect, want = W / bannerH;
+            ImVec2 uv0(0, 0), uv1(1, 1);
+            if (a > want) { const float k = want / a; uv0.x = (1 - k) * 0.5f; uv1.x = 1 - uv0.x; }
+            else { const float k = a / want; uv0.y = (1 - k) * 0.5f; uv1.y = 1 - uv0.y; }
+            dl->AddImageRounded((ImTextureID)(intptr_t)g_splashArt, p0, p1, uv0, uv1, IM_COL32_WHITE, 6 * dpi, ImDrawFlags_RoundCornersTop);
+        } else {
+            dl->AddRectFilledMultiColor(p0, p1, IM_COL32(52, 40, 30, 255), IM_COL32(28, 30, 40, 255), IM_COL32(16, 17, 22, 255), IM_COL32(30, 24, 20, 255));
+            const float lg = bannerH * 0.34f;
+            if (g_logo) dl->AddImage((ImTextureID)(intptr_t)g_logo, ImVec2(p0.x + 28 * dpi, p1.y - lg - 26 * dpi), ImVec2(p0.x + 28 * dpi + lg, p1.y - 26 * dpi));
+            if (g_fontBold) ImGui::PushFont(g_fontBold, ImGui::GetFontSize() * 2.6f);
+            const float tx = p0.x + 28 * dpi + (g_logo ? lg + 14 * dpi : 0);
+            dl->AddText(ImVec2(tx, p1.y - lg - 26 * dpi + lg * 0.08f), IM_COL32(240, 240, 240, 255), "Stager");
+            if (g_fontBold) ImGui::PopFont();
+        }
+        // version, bottom right of the banner
+        {
+            char v[32]; snprintf(v, sizeof(v), "%s beta", kVersion);
+            ImVec2 ts = ImGui::CalcTextSize(v);
+            dl->AddText(ImVec2(p1.x - ts.x - 12 * dpi, p1.y - ts.y - 8 * dpi), IM_COL32(255, 255, 255, 170), v);
+        }
+        // close (x), top right
+        {
+            const float r = 11 * dpi;
+            ImVec2 c(p1.x - r - 8 * dpi, p0.y + r + 8 * dpi);
+            ImGui::SetCursorScreenPos(ImVec2(c.x - r, c.y - r));
+            if (ImGui::InvisibleButton("##splashclose", ImVec2(r * 2, r * 2))) g_showSplash = false;
+            const bool hot = ImGui::IsItemHovered();
+            dl->AddCircleFilled(c, r, hot ? IM_COL32(220, 60, 50, 230) : IM_COL32(0, 0, 0, 120));
+            const float k = r * 0.38f;
+            dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), IM_COL32_WHITE, 1.6f * dpi);
+            dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), IM_COL32_WHITE, 1.6f * dpi);
+        }
+        // two columns: New | Open recent
+        ImGui::SetCursorScreenPos(ImVec2(p0.x, p1.y));
+        ImGui::Dummy(ImVec2(W, 10 * dpi));
+        const float pad = 22 * dpi, colW = (W - pad * 3) * 0.5f;
+        auto heading = [&](const char* t) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.62f, 0.62f, 0.64f, 1));
+            ImGui::TextUnformatted(t);
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
+        };
+        auto row = [&](const char* icon, const char* label, const char* tip) {
+            std::string l = std::string(g_icons && icon ? icon : "") + (g_icons && icon ? "   " : "") + label;
+            bool hit = ImGui::Selectable(l.c_str(), false, 0, ImVec2(colW, 0));
+            if (tip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", tip);
+            return hit;
+        };
+        bool close = false;
+        ImGui::SetCursorPosX(pad);
+        ImGui::BeginGroup();
+        heading("New");
+        if (row(IC_ADD, "Empty Stage", nullptr)) { guardUnsaved(app, [&app] { newScene(app); }); close = true; }
+        for (int i = 0; i < kStagePresetCount; i++)
+            if (row(IC_PICTURE, kStagePresetNames[i], nullptr)) { const int k = i; guardUnsaved(app, [&app, k] { newFromPreset(app, k); }); close = true; }
+        ImGui::EndGroup();
+        ImGui::SameLine(pad * 2 + colW);
+        ImGui::BeginGroup();
+        heading("Open Recent");
+        int shown = 0;
+        for (const std::string& r : g_recent) {
+            if (shown++ >= 6) break;
+            ImGui::PushID(shown);
+            if (row(IC_FOLDER, nameOf(r).c_str(), r.c_str())) {
+                if (fileExists(r)) { const std::string pick = r; guardUnsaved(app, [&app, pick] { openAny(app, pick); }); }
+                else app.message = "That file isn't there any more:\n" + r;
+                close = true;
+            }
+            ImGui::PopID();
+        }
+        if (g_recent.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]); ImGui::TextUnformatted("-"); ImGui::PopStyleColor(); }
+        ImGui::Spacing();
+        if (row(IC_FOLDER, "Open...", nullptr)) { guardUnsaved(app, [&app] { openSceneDialog(app); }); close = true; }
+        if (row(IC_ADD, "Import FBX / OBJ...", nullptr)) { importDialog(app); close = true; }
+        ImGui::EndGroup();
+        ImGui::Dummy(ImVec2(W, 16 * dpi));
+        // click outside or Esc: close, like Blender
+        const bool inside = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByPopup);
+        if (!inside && ImGui::GetFrameCount() > shownAt + 1 && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))) close = true;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) close = true;
+        if (close) g_showSplash = false;
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(3);
 }
 
 static bool g_showShortcuts = false;
@@ -184,19 +307,29 @@ void drawUI(App& app) {
                 }
             }
             ImGui::Separator();
+            if (ImGui::MenuItem("Splash screen")) g_showSplash = true;
             if (ImGui::MenuItem("About Stager")) g_showAbout = true;
             ImGui::EndMenu();
         }
-        // workspace switcher, Premiere-style: a dropdown pinned to the right end of the menu bar
+        // workspace switcher, Premiere-style: pinned to the right end of the menu bar, in the bar's own colour,
+        // set off by a divider line
         {
             const float dpi = ImGui::GetStyle().FontScaleDpi;
             float w = 0;
             for (int o = 0; o < kWorkspaceCount; o++) w = std::max(w, ImGui::CalcTextSize(kWorkspaces[kWorkspaceOrder[o]]).x);
-            w += ImGui::GetFontSize() * 3.0f;
-            ImGui::SameLine(ImGui::GetWindowWidth() - w - 10 * dpi);
+            w += ImGui::GetFontSize() * 3.2f;
+            const float x = ImGui::GetWindowContentRegionMax().x - w - 4 * dpi;
+            ImGui::SameLine(x);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 wp = ImGui::GetWindowPos();
+            const float barH = ImGui::GetFrameHeight();
+            dl->AddLine(ImVec2(wp.x + x - 8 * dpi, wp.y + 5 * dpi), ImVec2(wp.x + x - 8 * dpi, wp.y + barH - 5 * dpi), IM_COL32(255, 255, 255, 45), 1.0f);
+            const ImVec4 bar = ImGui::GetStyle().Colors[ImGuiCol_MenuBarBg];
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, bar);
+            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(1, 1, 1, 0.08f));
+            ImGui::PushStyleColor(ImGuiCol_Button, bar);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, 1, 1, 0.08f));
             ImGui::SetNextItemWidth(w);
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.20f, 0.20f, 0.22f, 1));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.26f, 0.26f, 0.29f, 1));
             std::string cur = std::string(g_icons ? IC_LAYERS "  " : "") + kWorkspaces[std::clamp(g_workspace, 0, 7)];
             if (ImGui::BeginCombo("##workspace", cur.c_str())) {
                 for (int o = 0; o < kWorkspaceCount; o++) {
@@ -207,7 +340,7 @@ void drawUI(App& app) {
                 if (ImGui::Selectable("Reset layout")) setWorkspace(app, g_workspace);
                 ImGui::EndCombo();
             }
-            ImGui::PopStyleColor(2);
+            ImGui::PopStyleColor(4);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Workspace");
         }
         ImGui::EndMainMenuBar();
@@ -288,6 +421,7 @@ void drawUI(App& app) {
     renderWindow(app);
     timelineWindow(app);
     aboutWindow(app);
+    splashWindow(app);
     shortcutsWindow();
     prefsWindow(app);
     importAskPopup(app);

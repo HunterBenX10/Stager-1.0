@@ -132,6 +132,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         app.scene.makeDefault(); sceneLoaded(app); app.playing = false;
         openAny(app, toUtf8(argv[1]));
         app.showStartCard = false;
+        g_showSplash = false;
     } else {
         // an empty stage (File > New from preset has the sample character, an animation stage, a still life)
         newScene(app);

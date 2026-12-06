@@ -38,6 +38,33 @@ void toolbarModelExtras(App& app, float s) {
     if (iconButton("##redo", Icon_redo, false, "Redo (Ctrl+Y)", s)) redo(app);
 }
 
+// Gizmo axes as an icon, like the tools beside it: a globe (World) or a cube (Object)
+static void axesToggle(App& app, float s) {
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const float b = s + 6 * dpi;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    if (ImGui::InvisibleButton("##gax", ImVec2(b, b))) app.gizmoLocal = !app.gizmoLocal;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (ImGui::IsItemHovered()) dl->AddRectFilled(p, ImVec2(p.x + b, p.y + b), IM_COL32(255, 255, 255, 26), 3.0f * dpi);
+    const ImU32 col = IM_COL32(215, 215, 215, 255);
+    const ImVec2 c(p.x + b * 0.5f, p.y + b * 0.5f);
+    const float r = s * 0.38f, w = 1.5f * dpi;
+    if (!app.gizmoLocal) {
+        dl->AddCircle(c, r, col, 24, w);
+        dl->AddEllipse(c, ImVec2(r * 0.42f, r), col, 0.0f, 20, w);
+        dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), col, w);
+    } else {
+        const float k = r * 0.95f;
+        ImVec2 top(c.x, c.y - k), tl(c.x - k * 0.87f, c.y - k * 0.5f), tr(c.x + k * 0.87f, c.y - k * 0.5f), mid(c.x, c.y);
+        ImVec2 bl(c.x - k * 0.87f, c.y + k * 0.5f), br(c.x + k * 0.87f, c.y + k * 0.5f), bot(c.x, c.y + k);
+        const ImVec2 outline[6] = { top, tr, br, bot, bl, tl };
+        dl->AddPolyline(outline, 6, col, ImDrawFlags_Closed, w);
+        dl->AddLine(tl, mid, col, w); dl->AddLine(tr, mid, col, w); dl->AddLine(mid, bot, col, w);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        ImGui::SetTooltip("%s axes (click: %s)", app.gizmoLocal ? "Object" : "World", app.gizmoLocal ? "World" : "Object");
+}
+
 void mainToolbar(App& app) {
     if (g_workspace == 1 || g_workspace == 3) return;
     const float dpi = ImGui::GetStyle().FontScaleDpi;
@@ -57,10 +84,7 @@ void mainToolbar(App& app) {
         if (iconButton("##scl", Icon_scale, app.gizmoOp == 2, "Scale (R)|Drag a handle to scale along one axis, or the centre to scale evenly.", s)) app.gizmoOp = 2;
         ImGui::SameLine();
         // gizmo axes: the world's or the object's own (Maya's World / Object axis orientation)
-        if (ImGui::Button(app.gizmoLocal ? "Object##gax" : "World##gax", ImVec2(ImGui::CalcTextSize("Object").x + 14 * dpi, s))) app.gizmoLocal = !app.gizmoLocal;
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-            ImGui::SetTooltip("Gizmo axes: %s. Click to switch.\nWorld: move / rotate along the world's X, Y, Z. Object: along the selection's own axes.\n"
-                              "Rotate: the outer ring turns around the view; drag inside the rings to rotate freely (trackball).", app.gizmoLocal ? "Object" : "World");
+        axesToggle(app, s);
         toolbarSeparator();
         if (iconButton("##piv", Icon_pivot, app.pivotMode, "Edit pivot (D)|While on, the gizmo moves the pivot instead of the object - like holding D in Maya. Toggle here or hold D.", s)) app.pivotMode = !app.pivotMode;
         ImGui::SameLine();

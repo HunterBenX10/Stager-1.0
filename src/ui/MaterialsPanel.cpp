@@ -582,6 +582,7 @@ static void deleteMaterial(App& app, int mi) {
 
 void materialsWindow(App& app) {
     if (!app.showMaterials) return;
+    if (g_focusTab && std::strcmp(g_focusTab, "###materials") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
     if (!ImGui::Begin(IL(IC_COLOR, "Materials###materials"), &app.showMaterials)) { ImGui::End(); return; }
     Scene& sc = app.scene;
     const float dpi = ImGui::GetStyle().FontScaleDpi;

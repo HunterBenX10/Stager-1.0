@@ -881,6 +881,7 @@ static void deleteControl(int i) {
 
 void riggingWindow(App& app) {
     if (!app.showRigging) return;
+    if (g_focusTab && std::strcmp(g_focusTab, "###rigging") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
     if (!ImGui::Begin(IL(IC_PEOPLE, "Rigging Toolkit###rigging"), &app.showRigging)) { ImGui::End(); return; }
     rigBuilderPanel(app);
     socketsPanel(app);

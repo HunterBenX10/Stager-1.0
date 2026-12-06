@@ -727,7 +727,7 @@ void viewportWindow(App& app) {
             dl->AddText(p, IM_COL32(255, 210, 120, 235), status.c_str());
         }
     }
-    if (!app.job.active) emptyStage(app, origin);
+    (void)&emptyStage;   // the splash screen (MainWindow) took over from the empty-stage card
     // lights moving with the camera / model: say so where you're looking, with the way to stop it
     {
         const RenderSettings& rs = app.settings;

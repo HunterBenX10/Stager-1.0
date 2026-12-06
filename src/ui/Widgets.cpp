@@ -78,12 +78,12 @@ void buildDefaultLayout(ImGuiID dock) {
     // the bottom strip only when there's something to put in it (Stage: an animated scene)
     const bool wantBottom = g_layoutWantsTimeline || animate;
     ImGuiID bottom = wantBottom ? ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, animate ? 0.36f : 0.11f, nullptr, &center) : 0;
-    // left: Scene first, then the settings pages as tabs behind it (Marmoset's Scene / Tool Settings / History)
+    // left: the Scene. Right: the job's panel first (Materials / Modeling / Rigging), then Lighting and Render as tabs
     ImGui::DockBuilderDockWindow("###outliner", left);
-    for (const char* id : { "###render", "###lights", "###physics", "###visuals" }) ImGui::DockBuilderDockWindow(id, left);
     if (model) { ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###materials", right); }
     else if (rig) ImGui::DockBuilderDockWindow("###rigging", right);
     else if (right) ImGui::DockBuilderDockWindow("###materials", right);
+    for (const char* id : { "###lights", "###render", "###physics", "###visuals" }) ImGui::DockBuilderDockWindow(id, right ? right : left);
     if (texture) {
         ImGuiID uv = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.50f, nullptr, &center);
         ImGui::DockBuilderDockWindow("###uveditor", uv);
@@ -101,6 +101,7 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderDockWindow("###viewport", center);
     ImGui::DockBuilderFinish(dock);
     g_focusSceneTab = true;   // Scene is the tab that shows
+    g_focusTab = model ? "###modeling" : rig ? "###rigging" : right ? "###materials" : nullptr;   // and the job's panel on the right
 }
 
 // Each workspace shows only the panels for that job (Window menu brings any back).
