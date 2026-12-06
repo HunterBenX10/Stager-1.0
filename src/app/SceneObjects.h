@@ -2,6 +2,8 @@
 // Lights, colliders and other objects added to the scene.
 
 void textureSlot(App& app, Material& m, const char* label, int slot, bool srgb, const char* tip);
+void mapSlot(App& app, Material& m, const char* label, int& t, int offBit, bool srgb, bool oneValue, uint8_t* channel, const char* tip, bool normalMap = false);
+int detectNormalMap(App& app, Material& m, int tex, bool detail);
 void iconImage(int id, float size);
 int lightIcon(int t);
 bool sceneIcons(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool allowClick);

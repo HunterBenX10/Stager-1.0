@@ -158,6 +158,7 @@ struct App {
     std::vector<uint64_t> thumbKeys;
     std::string envPath;            // HDRI file
     bool showVisuals = true;
+    bool viewChannels[3] = { true, true, true };   // R / G / B shown in the viewport (viewport only)
     bool rtWarned = false;          // the ray tracing warning was shown
     bool jointsInRenders = false;
 

@@ -172,6 +172,22 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         popStay();
         ImGui::EndPopup();
     }
+    // colour channels shown in the viewport (renders are never affected)
+    {
+        static const char* names[3] = { "R", "G", "B" };
+        static const ImVec4 cols[3] = { ImVec4(0.78f, 0.22f, 0.22f, 1), ImVec4(0.25f, 0.62f, 0.25f, 1), ImVec4(0.25f, 0.42f, 0.85f, 1) };
+        for (int c = 0; c < 3; c++) {
+            ImGui::SameLine(0, c ? 2 * dpi : 8 * dpi);
+            ImGui::PushID(c);
+            const bool on = app.viewChannels[c];
+            ImGui::PushStyleColor(ImGuiCol_Button, on ? cols[c] : ImVec4(0.2f, 0.2f, 0.2f, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1, 1, 1, 1) : ImVec4(0.55f, 0.55f, 0.55f, 1));
+            if (ImGui::Button(names[c], ImVec2(ImGui::GetFrameHeight(), 0))) app.viewChannels[c] = !app.viewChannels[c];
+            ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s channel in the viewport (click: on / off). Renders always have all three.", c == 0 ? "Red" : c == 1 ? "Green" : "Blue");
+            ImGui::PopID();
+        }
+    }
     ImGui::EndGroup();
     ImGui::PopStyleVar(3);
 }
@@ -424,7 +440,9 @@ void viewportWindow(App& app) {
         }
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (app.viewportRT.colorSRV) dl->AddImage((ImTextureID)(intptr_t)app.viewportRT.colorSRV, origin, vpMax);
+    if (app.viewportRT.colorSRV)
+        dl->AddImage((ImTextureID)(intptr_t)app.viewportRT.colorSRV, origin, vpMax, ImVec2(0, 0), ImVec2(1, 1),
+                     IM_COL32(app.viewChannels[0] ? 255 : 0, app.viewChannels[1] ? 255 : 0, app.viewChannels[2] ? 255 : 0, 255));
 
     // Gizmo on the selected object
     CameraView cam = buildCamera(app, (float)app.viewportW / app.viewportH);
@@ -725,6 +743,34 @@ void viewportWindow(App& app) {
         }
     }
     if (!app.job.active) emptyStage(app, origin);
+    // lights moving with the camera / model: say so where you're looking, with the way to stop it
+    {
+        const RenderSettings& rs = app.settings;
+        bool own = rs.key.follow || rs.fill.follow || rs.rim.follow;
+        for (int i = 0; i < rs.lightCount; i++) own |= rs.lights[i].follow;
+        const char* what = rs.lightsFollowCamera ? "Lights move with the camera" : rs.lightsFollowModel ? "Lights move with the model" : own ? "Some lights turn with the model" : nullptr;
+        if (what && !app.job.active) {
+            const float dpi = ImGui::GetStyle().FontScaleDpi;
+            char label[96]; snprintf(label, sizeof(label), "%s   x##lightsfollow", what);
+            const ImVec2 ts = ImGui::CalcTextSize(label, nullptr, true);
+            const ImVec2 sz(ts.x + 16 * dpi, ImGui::GetFrameHeight());
+            ImGui::SetCursorScreenPos(ImVec2(vpMax.x - sz.x - 12 * dpi, vpMax.y - sz.y - 12 * dpi));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+            ImGui::BeginChild("##lightschip", sz, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.30f, 0.08f, 0.9f));
+            if (ImGui::Button(label, sz)) {
+                RenderSettings& w = app.settings;
+                w.lightsFollowCamera = w.lightsFollowModel = false;
+                w.key.follow = w.fill.follow = w.rim.follow = false;
+                for (int i = 0; i < w.lightCount; i++) w.lights[i].follow = false;
+                showToast(app, "Lights stay put now (Stage > Lighting & sky > Lights move with)");
+            }
+            ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to keep every light still in the world.\nThe setting: Stage > Lighting & sky > Lights move with.");
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+        }
+    }
     if (ImGui::GetTime() < app.toastUntil && !app.toast.empty()) {
         ImVec2 ts = ImGui::CalcTextSize(app.toast.c_str());
         ImVec2 p(origin.x + (app.viewportW - ts.x) * 0.5f, vpMax.y - ts.y - 40);

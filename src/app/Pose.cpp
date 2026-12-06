@@ -431,6 +431,8 @@ void sceneLoaded(App& app) {
     cancelEyedropper();
     app.playStart = app.playEnd = -1;
     app.renderer.uploadScene(app.scene);
+    // normal maps: OpenGL or DirectX, read from each map (a saved stage's own setting is restored after this)
+    for (Material& m : app.scene.materials) if (m.tex[TexNormal] >= 0) detectNormalMap(app, m, m.tex[TexNormal], false);
     // The demo's ball becomes a normal collider that follows the ball mesh (move it with the gizmo).
     app.colliders.clear();
     app.userCameras.clear();

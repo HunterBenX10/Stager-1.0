@@ -232,6 +232,23 @@ static void visitState(App& app, Archive& ar) {
             ar.vec(app.cuts, [&](App::Cut& c) { ar.pod(c.frame); ar.pod(c.cam); });
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
+    // Material modules (1.1): tiling, map switches, detail normals, parallax
+    {
+        uint32_t tag = ar.load ? 0u : 0x3254414Du;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x3254414Du) {
+            uint32_t n = (uint32_t)app.scene.materials.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) {
+                Material tmp; Material& m = i < app.scene.materials.size() ? app.scene.materials[i] : tmp;
+                ar.pod(m.uvScale); ar.pod(m.uvOffset); ar.pod(m.uvRotation); ar.pod(m.texOff); ar.pod(m.texInvert); ar.pod(m.glossMap);
+                ar.pod(m.normalConvention); ar.pod(m.texChannel);
+                ar.pod(m.detailOn); ar.pod(m.texDetail); ar.pod(m.texDetailMask); ar.pod(m.detailMaskChannel); ar.pod(m.detailScale);
+                ar.pod(m.detailStrength); ar.pod(m.detailFlipY);
+                ar.pod(m.displacement); ar.pod(m.texHeight); ar.pod(m.heightChannel); ar.pod(m.pomDepth); ar.pod(m.pomDepthCenter);
+                ar.pod(m.pomContrast); ar.pod(m.pomContrastCenter); ar.pod(m.pomOffset); ar.pod(m.pomQuality);
+            }
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
     rbVisit(app, ar);
 }
 

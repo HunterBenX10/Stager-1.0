@@ -80,6 +80,47 @@ static bool matSection(const char* label, bool defaultOpen = false) {
 
 static void matSectionEnd() { ImGui::Unindent(4.0f); ImGui::Spacing(); }
 
+// A material module, Marmoset-style: a bar with its name on the left and what it's set to on the right
+// ("Surface: Normals", "Displacement: Parallax"). Click the bar to fold it.
+static bool matModule(const char* title, const char* mode, bool active, bool defaultOpen = false) {
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.27f, 0.28f, 0.31f, 1));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.33f, 0.34f, 0.38f, 1));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.36f, 0.37f, 0.41f, 1));
+    char id[96]; snprintf(id, sizeof(id), "%s##mod", title);
+    bool open = ImGui::CollapsingHeader(id, defaultOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+    ImGui::PopStyleColor(3);
+    if (mode && *mode) {
+        ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        ImVec2 ts = ImGui::CalcTextSize(mode);
+        ImGui::GetWindowDrawList()->AddText(ImVec2(b.x - ts.x - 10, a.y + (b.y - a.y - ts.y) * 0.5f),
+                                            active ? IM_COL32(255, 175, 70, 255) : IM_COL32(150, 150, 150, 255), mode);
+    }
+    if (open) ImGui::Indent(4.0f);
+    return open;
+}
+
+// Two linked values (U / V), with a lock that keeps them equal
+static bool lPair(const char* label, float* v, float lo, float hi, const char* fmt, bool* lock) {
+    leftLabel(label);
+    ImGui::PushID(label);
+    const float lockW = lock ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x : 0.0f;
+    const float w = (ImGui::GetContentRegionAvail().x - lockW - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    bool ch = false;
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::DragFloat("##u", &v[0], 0.01f, lo, hi, fmt)) { ch = true; if (lock && *lock) v[1] = v[0]; }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::DragFloat("##v", &v[1], 0.01f, lo, hi, fmt)) { ch = true; if (lock && *lock) v[0] = v[1]; }
+    if (lock) {
+        ImGui::SameLine();
+        if (ImGui::Button(*lock ? "=##lk" : "~##lk", ImVec2(ImGui::GetFrameHeight(), 0))) { *lock = !*lock; if (*lock) v[1] = v[0]; }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip(*lock ? "U and V together (click to set them apart)" : "U and V apart (click to link)");
+    }
+    ImGui::PopID();
+    g_labelPending = false;
+    return ch;
+}
+
 static void materialEditor(App& app, Material& m) {
     {
         leftLabel("Preset");
@@ -89,188 +130,263 @@ static void materialEditor(App& app, Material& m) {
             ImGui::EndCombo();
         }
         g_labelPending = false;
-        helpMarker("Presets set the shading model too: Hair (realistic) and Stylized hair switch to their own hair shaders;\nevery other preset uses the standard one.");
     }
-    // Marmoset-style: the main groups always show (Surface, Texture Maps), the rest fold away.
     const bool hairModel = m.shading == 1, stylized = m.shading == 2;
     auto notFor = [&](bool off, const char* why) {
         if (off) { ImGui::BeginDisabled(); }
         return [off, why]() { if (off) { ImGui::EndDisabled(); ImGui::TextDisabled("%s", why); } };
     };
+    auto onOff = [](float v) { return v > 0.0f ? "On" : "Off"; };
+
+    // ---- Texture: tiling for every map
     {
-        const char* models[] = { "Standard (PBR)", "Hair (realistic)", "Hair (stylized)" };
-        int sm = std::clamp(m.shading, 0, 2);
-        if (lCombo("Shading model", &sm, models, 3)) m.shading = sm;
-        helpMarker("Every material has the same settings. The hair models read the strands from the UVs;\nwhat a model doesn't use is greyed out.");
-    }
-    matMainHeading("Surface");
-    lColor3("Base colour", m.baseColor);
-    textureSlot(app, m, "Base colour map", TexBase, true, "Albedo / diffuse colour (sRGB).");
-    if (m.texture >= 0) lCheckbox("Use maps", &m.useTexture);
-    lSliderFloat("Roughness", &m.roughness, 0.04f, 1.0f);
-    helpMarker("0 = sharp mirror-like highlight, 1 = broad chalky sheen. For hair: how wide the shine is.");
-    { auto done = notFor(m.shading != 0, "(metal: Standard model only)"); lSliderFloat("Metallic", &m.metallic, 0.0f, 1.0f); done(); }
-    lSliderFloat("Specular", &m.specular, 0.0f, 2.0f);
-    helpMarker("How strong the highlight and reflections are (hair: the shine).");
-
-    matMainHeading("Texture Maps");
-    textureSlot(app, m, "Normal map", TexNormal, false, "Tangent-space normal map (the purple-blue one).");
-    if (m.tex[TexNormal] >= 0) {
-        lSliderFloat("Normal strength", &m.normalStrength, 0.0f, 2.0f);
-        leftLabel("Flip");
-        bool fx = m.normalFlip & 1, fz = (m.normalFlip & 2) != 0;
-        if (ImGui::Checkbox("X##nfx", &fx)) m.normalFlip = (uint8_t)((m.normalFlip & ~1) | (fx ? 1 : 0));
-        ImGui::SameLine(); ImGui::Checkbox("Y (DirectX)##nfy", &m.normalFlipY);
-        ImGui::SameLine(); if (ImGui::Checkbox("Z##nfz", &fz)) m.normalFlip = (uint8_t)((m.normalFlip & ~2) | (fz ? 2 : 0));
-        g_labelPending = false;
-        helpMarker("Flip a channel of the normal map: Y for DirectX-style maps (Unreal, some Substance exports), X / Z for maps baked with other axes.");
-    }
-    textureSlot(app, m, "Packed ORM", TexORM, false, "AO in red, roughness in green, metallic in blue (Unreal / glTF style).");
-    textureSlot(app, m, "Roughness map", TexRoughness, false, "Greyscale roughness (white = rough).");
-    { auto done = notFor(m.shading != 0, ""); textureSlot(app, m, "Metallic map", TexMetallic, false, "Greyscale metal mask (white = metal)."); if (m.shading != 0) ImGui::EndDisabled(); (void)done; }
-    textureSlot(app, m, "AO map", TexAO, false, "Ambient occlusion (dark in creases).");
-    if (m.tex[TexAO] >= 0 || m.tex[TexORM] >= 0) lSliderFloat("AO strength", &m.aoStrength, 0.0f, 1.0f);
-
-    if (hairModel && matSection("Hair strands", true)) {
-        const char* dirs[] = { "Along U", "Along V" };
-        lCombo("Strand direction", &m.hairDirection, dirs, 2);
-        helpMarker("Which way the hair runs on the card's UVs (V for most hair cards: root at the top, tips at the bottom).");
-        lSliderFloat("Anisotropy direction", &m.anisoAngle, -90.0f, 90.0f, "%.0f deg");
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.anisoAngle = 0;
-        helpMarker("Turns the stretched highlight on the surface: 0 runs along the strands, +-90 runs across them. Right-click: reset.");
-        lSliderFloat("Highlight shift", &m.hairShift, -0.5f, 0.5f);
-        helpMarker("Moves the white highlight up or down the strand.");
-        lSliderFloat("Second highlight", &m.hairSecondary, 0.0f, 2.0f);
-        lSliderFloat("Second shift", &m.hairShift2, -0.5f, 0.5f);
-        helpMarker("The wider, coloured highlight from light passing through the hair.");
-        matSectionEnd();
-    }
-    if (stylized) {
-        if (matSection("Clumps", true)) {
-            const char* dirs[] = { "Along U", "Along V" };
-            lCombo("Strand direction", &m.hairDirection, dirs, 2);
-            lSliderFloat("Anisotropy direction", &m.anisoAngle, -90.0f, 90.0f, "%.0f deg");
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.anisoAngle = 0;
-            lSliderFloat("Clumps", &m.shStrands, 1.0f, 24.0f, "%.0f");
-            helpMarker("How many clumps across each card. Each one gets its own rounded shape, shade and tip.");
-            lSliderFloat("Roundness", &m.shGroove, 0.0f, 1.5f);
-            lSliderFloat("Colour variation", &m.shColorVariation, 0.0f, 0.4f);
+        const bool tiled = m.uvScale[0] != 1 || m.uvScale[1] != 1 || m.uvOffset[0] != 0 || m.uvOffset[1] != 0 || m.uvRotation != 0;
+        char mode[48]; snprintf(mode, sizeof(mode), tiled ? "%.3gx%.3g" : "1x1", m.uvScale[0], m.uvScale[1]);
+        if (matModule("Texture", mode, tiled)) {
+            static bool lockScale = true;
+            lPair("Tiling", m.uvScale, -1000.0f, 1000.0f, "%.3f", &lockScale);
+            helpMarker("How many times the maps repeat across the UVs (U, V). Every map of this material uses it; detail normals tile on top.");
+            lPair("Offset", m.uvOffset, -100.0f, 100.0f, "%.3f", nullptr);
+            lSliderFloat("Rotation", &m.uvRotation, -180.0f, 180.0f, "%.0f deg");
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+            if (ImGui::SmallButton("Reset##uv")) { m.uvScale[0] = m.uvScale[1] = 1; m.uvOffset[0] = m.uvOffset[1] = 0; m.uvRotation = 0; }
             matSectionEnd();
         }
-        if (matSection("Shine band")) {
-            lColor3("Shine colour", m.shShineColor);
-            lSliderFloat("Shine strength", &m.shShine, 0.0f, 3.0f);
-            lSliderFloat("Shine crispness", &m.shShineSharp, 0.0f, 1.0f);
-            helpMarker("0 = soft glossy highlight, 1 = crisp toon band.");
-            lSliderFloat("Shine position", &m.hairShift, -0.5f, 0.5f);
-            matSectionEnd();
-        }
-        if (matSection("Tips")) {
-            lSliderFloat("Cut length", &m.shCut, 0.0f, 1.0f);
-            helpMarker("How far up the card the tips are cut into points (hair cards). Leave at 0 on a sculpted hair mesh.");
-            lSliderFloat("Cut variation", &m.shCutVariation, 0.0f, 1.0f);
-            lSliderFloat("Pointiness", &m.shCutPointy, 0.1f, 4.0f);
-            lCheckbox("Flip (tips at the other end)", &m.shFlipV);
-            lCheckbox("Show strand map", &m.shDebug);
-            matSectionEnd();
-        }
-        if (matSection("Colour gradient")) {
-            lCheckbox("Gradient", &m.shGradient);
-            if (m.shGradient) {
-                lColor3("Root colour", m.shRootColor);
-                lColor3("Tip colour", m.shTipColor);
-                lSliderFloat("Position", &m.shGradientPos, 0.0f, 1.0f);
-                lSliderFloat("Blend", &m.shGradientSoft, 0.0f, 1.0f);
+    }
+    // ---- Surface: normals (+ detail normals)
+    {
+        const bool hasN = m.tex[TexNormal] >= 0;
+        if (matModule("Surface", m.detailOn ? "Normals + Detail" : "Normals", hasN || m.detailOn, true)) {
+            textureSlot(app, m, "Normal map", TexNormal, false, "Tangent-space normal map. Its convention (OpenGL / DirectX) is read from the map when you load it.");
+            if (hasN) {
+                const char* conv[] = { "OpenGL (Y+)", "DirectX (Y-)", "Custom flips" };
+                int c = (m.normalConvention == 2 || (m.normalFlip & 3)) ? 2 : (m.normalFlipY ? 1 : 0);
+                if (lCombo("Convention", &c, conv, 3)) {
+                    m.normalConvention = c;
+                    if (c < 2) { m.normalFlipY = c == 1; m.normalFlip = 0; }
+                }
+                helpMarker("OpenGL (Maya, Blender, Marmoset, Substance's OpenGL preset) or DirectX (Unreal, 3ds Max).\nRead from the map when it's loaded; Detect reads it again.");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Detect")) {
+                    const int d = detectNormalMap(app, m, m.tex[TexNormal], false);
+                    showToast(app, d == 1 ? "DirectX (Y-) normal map" : d == 0 ? "OpenGL (Y+) normal map" : "Couldn't tell from this map - pick the convention by eye");
+                }
+                if (m.normalConvention == 2) {
+                    leftLabel("Flip");
+                    bool fx = m.normalFlip & 1, fz = (m.normalFlip & 2) != 0;
+                    if (ImGui::Checkbox("X##nfx", &fx)) m.normalFlip = (uint8_t)((m.normalFlip & ~1) | (fx ? 1 : 0));
+                    ImGui::SameLine(); ImGui::Checkbox("Y##nfy", &m.normalFlipY);
+                    ImGui::SameLine(); if (ImGui::Checkbox("Z##nfz", &fz)) m.normalFlip = (uint8_t)((m.normalFlip & ~2) | (fz ? 2 : 0));
+                    g_labelPending = false;
+                }
+                lSliderFloat("Strength", &m.normalStrength, 0.0f, 2.0f);
+            }
+            ImGui::Spacing();
+            ImGui::Checkbox("Detail normals", &m.detailOn);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("A small tiling normal map on top: skin pores, fabric weave, scratches.");
+            if (m.detailOn) {
+                mapSlot(app, m, "Detail map", m.texDetail, TexExtraDetail, false, false, nullptr, "A tiling normal map (pores, weave, scratches).", true);
+                static bool lockD = true;
+                lPair("Detail tiling", m.detailScale, 0.01f, 1000.0f, "%.2f", &lockD);
+                lSliderFloat("Detail weight", &m.detailStrength, 0.0f, 2.0f);
+                lCheckbox("Detail flip Y (DirectX)", &m.detailFlipY);
+                mapSlot(app, m, "Detail mask", m.texDetailMask, TexExtraDetailMask, false, true, &m.detailMaskChannel, "Where the detail shows (white). None: everywhere.");
             }
             matSectionEnd();
         }
     }
-    if (matSection("Coat")) {
-        auto done = notFor(m.shading != 0, "(Standard model only)");
-        lSliderFloat("Coat", &m.coat, 0.0f, 1.0f);
-        if (m.coat > 0) lSliderFloat("Coat roughness", &m.coatRoughness, 0.02f, 1.0f);
-        done();
+    // ---- Displacement: parallax
+    {
+        const char* modes[] = { "None", "Parallax" };
+        const int dm = std::clamp(m.displacement, 0, 1);
+        if (matModule("Displacement", modes[dm], dm > 0 && m.texHeight >= 0)) {
+            int d = dm;
+            if (lCombo("Mode", &d, modes, 2)) m.displacement = d;
+            helpMarker("Parallax: the height map shifts the texture per pixel so bumps look deep without more polygons\n(stones, bricks, the iris of an eye). It doesn't change the silhouette.");
+            if (m.displacement == 1) {
+                mapSlot(app, m, "Height map", m.texHeight, TexExtraHeight, false, true, &m.heightChannel, "Greyscale height (white = high).");
+                lSliderFloat("Depth", &m.pomDepth, 0.0f, 0.3f, "%.3f");
+                helpMarker("How deep the bumps go, in UV units (0.05 = 5% of the texture).");
+                lSliderFloat("Depth Center", &m.pomDepthCenter, 0.0f, 1.0f, "%.2f");
+                helpMarker("The height that stays at the surface: 0 = everything sinks in, 1 = everything stands out.");
+                lSliderFloat("Contrast", &m.pomContrast, 0.0f, 4.0f, "%.2f");
+                lSliderFloat("Contrast Center", &m.pomContrastCenter, 0.0f, 1.0f, "%.2f");
+                lSliderFloat("Offset", &m.pomOffset, -1.0f, 1.0f, "%.2f");
+                const char* q[] = { "Low", "Medium", "High", "Very high" };
+                lCombo("Quality", &m.pomQuality, q, 4);
+                helpMarker("Steps through the height map: higher is smoother at grazing angles and slower.");
+            }
+            matSectionEnd();
+        }
+    }
+    // ---- Microsurface: roughness / gloss
+    if (matModule("Microsurface", m.glossMap ? "Gloss" : "Roughness", m.tex[TexRoughness] >= 0)) {
+        int g = m.glossMap ? 1 : 0;
+        const char* gm[] = { "Roughness", "Gloss" };
+        if (lCombo("Mode", &g, gm, 2)) m.glossMap = g == 1;
+        helpMarker("Roughness: white = rough. Gloss: white = shiny (the map is read inverted).");
+        lSliderFloat("Roughness", &m.roughness, 0.04f, 1.0f);
+        textureSlot(app, m, m.glossMap ? "Gloss map" : "Roughness map", TexRoughness, false, "Greyscale microsurface map.");
         matSectionEnd();
     }
-    if (matSection("Subsurface scattering", m.subsurface > 0)) {
+    // ---- Albedo
+    if (matModule("Albedo", m.texture >= 0 ? "Map" : "Colour", true, true)) {
+        lColor3("Colour", m.baseColor);
+        textureSlot(app, m, "Albedo map", TexBase, true, "Base colour / diffuse (sRGB).");
+        matSectionEnd();
+    }
+    // ---- Diffusion: subsurface, translucency
+    if (matModule("Diffusion", m.subsurface > 0 ? "Subsurface" : m.translucency > 0 ? "Translucency" : "Lambertian", m.subsurface > 0 || m.translucency > 0)) {
         auto done = notFor(stylized, "(not used by stylized hair)");
+        subHeading("Subsurface scattering");
         lSliderFloat("Scatter", &m.subsurface, 0.0f, 1.0f);
-        helpMarker("Light spreading under the surface: skin, wax, marble, hair. Softens the light-to-shadow edge\nand tints it with the scatter colour, for every light.");
+        helpMarker("Light spreading under the surface: skin, wax, marble. Softens and tints the light-to-shadow edge.");
         lColor3("Scatter colour", m.subsurfaceColor);
         lSliderFloat("Scatter depth", &m.subsurfaceRadius, 0.0f, 1.0f);
-        helpMarker("How far the light spreads: small = a crisp edge with a hint of colour, large = waxy and soft.");
-        textureSlot(app, m, "Scatter map", TexSubsurface, true, "Where and in what colour light scatters (multiplies the scatter colour; black = none).");
-        done();
-        matSectionEnd();
-    }
-    if (matSection("Translucency", m.translucency > 0)) {
-        auto done = notFor(stylized, "(not used by stylized hair)");
+        textureSlot(app, m, "Scatter map", TexSubsurface, true, "Where and in what colour light scatters (black = none).");
+        subHeading("Translucency");
         lSliderFloat("Translucency", &m.translucency, 0.0f, 1.0f);
-        helpMarker("Light passing right through thin parts: ears, fingers, leaves, cloth, back-lit hair.");
+        helpMarker("Light passing through thin parts: ears, fingers, leaves, cloth, back-lit hair.");
         lColor3("Translucency colour", m.translucencyColor);
         float cm = m.translucencyDepth * 100.0f;
         if (lSliderFloat("Translucency depth", &cm, 0.2f, 30.0f, "%.1f cm", ImGuiSliderFlags_Logarithmic)) m.translucencyDepth = cm / 100.0f;
-        helpMarker("How thick a part can be and still glow through. Ears ~1-2 cm, a hand ~3 cm, a leaf 0.3 cm.");
-        textureSlot(app, m, "Translucency map", TexTranslucency, false, "Where light passes through (white) - a thickness / transmission mask.");
+        textureSlot(app, m, "Translucency map", TexTranslucency, false, "Where light passes through (white).");
         done();
         matSectionEnd();
     }
-    if (matSection("Fuzz", m.sheen > 0)) {
-        lSliderFloat("Fuzz", &m.sheen, 0.0f, 1.0f);
-        helpMarker("Soft glow at grazing angles from tiny fibres: velvet, cotton, wool, peach fuzz, hair.");
-        lColor3("Fuzz colour", m.sheenColor);
-        lSliderFloat("Fuzz roughness", &m.sheenRoughness, 0.05f, 1.0f);
-        textureSlot(app, m, "Fuzz map", TexSheen, false, "Where the fuzz is (white = fuzzy).");
+    // ---- Reflectivity: metalness
+    if (matModule("Reflectivity", "Metalness", m.metallic > 0 || m.tex[TexMetallic] >= 0)) {
+        auto done = notFor(m.shading != 0, "(Standard reflection only)");
+        lSliderFloat("Metalness", &m.metallic, 0.0f, 1.0f);
+        textureSlot(app, m, "Metalness map", TexMetallic, false, "Greyscale metal mask (white = metal).");
+        done();
+        lSliderFloat("Specular", &m.specular, 0.0f, 2.0f);
+        helpMarker("How strong the highlight and reflections are (hair: the shine).");
         matSectionEnd();
     }
-    if (matSection("Iridescence (thin film)", m.thinFilm > 0)) {
-        auto done = notFor(m.shading != 0, "(Standard model only)");
-        lSliderFloat("Iridescence", &m.thinFilm, 0.0f, 1.0f);
-        helpMarker("Rainbow colours that shift with the angle: soap bubbles, oil slicks, beetle shells, anodised metal.");
-        lSliderFloat("Film thickness", &m.thinFilmThickness, 100.0f, 1200.0f, "%.0f nm");
+    // ---- Reflection: the shading model (standard GGX, or the hair models with their settings right here)
+    {
+        const char* models[] = { "GGX", "Hair", "Stylized hair" };
+        const int sm0 = std::clamp(m.shading, 0, 2);
+        if (matModule("Reflection", models[sm0], sm0 > 0, sm0 > 0)) {
+            int sm = sm0;
+            if (lCombo("Model", &sm, models, 3)) m.shading = sm;
+            helpMarker("GGX: the standard model. Hair: stretched highlights along the strands (realistic hair cards).\nStylized hair: procedural clumps, a banded shine and cut tips.");
+            if (hairModel || stylized) {
+                const char* dirs[] = { "Along U", "Along V" };
+                lCombo("Strand direction", &m.hairDirection, dirs, 2);
+                lSliderFloat("Anisotropy direction", &m.anisoAngle, -90.0f, 90.0f, "%.0f deg");
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.anisoAngle = 0;
+            }
+            if (hairModel) {
+                lSliderFloat("Highlight shift", &m.hairShift, -0.5f, 0.5f);
+                lSliderFloat("Second highlight", &m.hairSecondary, 0.0f, 2.0f);
+                lSliderFloat("Second shift", &m.hairShift2, -0.5f, 0.5f);
+                helpMarker("The wider, coloured highlight from light passing through the hair.");
+            }
+            if (stylized) {
+                subHeading("Clumps");
+                lSliderFloat("Clumps", &m.shStrands, 1.0f, 24.0f, "%.0f");
+                lSliderFloat("Roundness", &m.shGroove, 0.0f, 1.5f);
+                lSliderFloat("Colour variation", &m.shColorVariation, 0.0f, 0.4f);
+                subHeading("Shine band");
+                lColor3("Shine colour", m.shShineColor);
+                lSliderFloat("Shine strength", &m.shShine, 0.0f, 3.0f);
+                lSliderFloat("Shine crispness", &m.shShineSharp, 0.0f, 1.0f);
+                lSliderFloat("Shine position", &m.hairShift, -0.5f, 0.5f);
+                subHeading("Tips");
+                lSliderFloat("Cut length", &m.shCut, 0.0f, 1.0f);
+                lSliderFloat("Cut variation", &m.shCutVariation, 0.0f, 1.0f);
+                lSliderFloat("Pointiness", &m.shCutPointy, 0.1f, 4.0f);
+                lCheckbox("Flip (tips at the other end)", &m.shFlipV);
+                lCheckbox("Show strand map", &m.shDebug);
+                subHeading("Colour gradient");
+                lCheckbox("Gradient", &m.shGradient);
+                if (m.shGradient) {
+                    lColor3("Root colour", m.shRootColor);
+                    lColor3("Tip colour", m.shTipColor);
+                    lSliderFloat("Position", &m.shGradientPos, 0.0f, 1.0f);
+                    lSliderFloat("Blend", &m.shGradientSoft, 0.0f, 1.0f);
+                }
+            }
+            matSectionEnd();
+        }
+    }
+    // ---- Occlusion
+    if (matModule("Occlusion", (m.tex[TexAO] >= 0 || m.tex[TexORM] >= 0) ? "Map" : "Off", m.tex[TexAO] >= 0 || m.tex[TexORM] >= 0)) {
+        textureSlot(app, m, "Occlusion map", TexAO, false, "Ambient occlusion (dark in creases).");
+        lSliderFloat("Occlusion", &m.aoStrength, 0.0f, 1.0f);
+        textureSlot(app, m, "Packed ORM", TexORM, false, "Occlusion (R), roughness (G), metalness (B) in one map - Unreal / glTF style.");
+        matSectionEnd();
+    }
+    // ---- Clearcoat
+    if (matModule("Clearcoat", onOff(m.coat), m.coat > 0)) {
+        auto done = notFor(m.shading != 0, "(GGX reflection only)");
+        lSliderFloat("Clearcoat", &m.coat, 0.0f, 1.0f);
+        lSliderFloat("Clearcoat roughness", &m.coatRoughness, 0.02f, 1.0f);
+        done();
+        matSectionEnd();
+    }
+    // ---- Sheen (fuzz)
+    if (matModule("Sheen", onOff(m.sheen), m.sheen > 0)) {
+        lSliderFloat("Sheen", &m.sheen, 0.0f, 1.0f);
+        helpMarker("Soft glow at grazing angles from tiny fibres: velvet, cotton, peach fuzz on skin.");
+        lColor3("Sheen colour", m.sheenColor);
+        lSliderFloat("Sheen roughness", &m.sheenRoughness, 0.05f, 1.0f);
+        textureSlot(app, m, "Sheen map", TexSheen, false, "Where the sheen is (white).");
+        matSectionEnd();
+    }
+    // ---- Thin film (iridescence)
+    if (matModule("Thin film", onOff(m.thinFilm), m.thinFilm > 0)) {
+        auto done = notFor(m.shading != 0, "(GGX reflection only)");
+        lSliderFloat("Thin film", &m.thinFilm, 0.0f, 1.0f);
+        helpMarker("Rainbow colours that shift with the angle: soap bubbles, oil, beetle shells, anodised metal, a wet eye.");
+        lSliderFloat("Thickness", &m.thinFilmThickness, 100.0f, 1200.0f, "%.0f nm");
         lSliderFloat("Film IOR", &m.thinFilmIOR, 1.05f, 2.5f);
         done();
         matSectionEnd();
     }
-    if (matSection("Fresnel", m.fresnel > 0)) {
-        lSliderFloat("Fresnel", &m.fresnel, 0.0f, 2.0f);
-        helpMarker("A glow on the edges that turn away from the camera: stylized shine, velvet, a soft rim on hair.");
-        lColor3("Fresnel colour", m.fresnelColor);
-        lSliderFloat("Fresnel falloff", &m.fresnelPower, 0.5f, 8.0f);
-        matSectionEnd();
-    }
-    if (matSection("Emission", m.emissiveStrength > 0)) {
-        textureSlot(app, m, "Emissive map", TexEmissive, true, "Glowing parts (screens, lights, eyes).");
+    // ---- Emission
+    if (matModule("Emission", onOff(m.emissiveStrength), m.emissiveStrength > 0)) {
         lSliderFloat("Emission", &m.emissiveStrength, 0.0f, 10.0f);
         lColor3("Emission colour", m.emissive);
+        textureSlot(app, m, "Emissive map", TexEmissive, true, "Glowing parts (screens, lights, eyes).");
         lCheckbox("Lights nearby objects", &m.emitLight);
-        helpMarker("In real time the glow becomes a light at the object's centre. Ray traced lights from the whole surface.");
         matSectionEnd();
     }
-    if (matSection("Refraction (glass)", m.transmission > 0)) {
+    // ---- Transmission (refraction: glass, the cornea of an eye)
+    if (matModule("Transmission", m.transmission > 0 ? "Refraction" : "Off", m.transmission > 0)) {
         lSliderFloat("Transmission", &m.transmission, 0.0f, 1.0f);
-        helpMarker("Light goes through and bends, like glass, water, gems or a visor. 0 = solid.\nRay traced: real refraction, reflection and caustic-like light. Real time: what's behind is bent and tinted.");
+        helpMarker("Light goes through and bends: glass, water, gems, an eye's cornea. Ray traced: real refraction.");
         lSliderFloat("IOR", &m.ior, 1.0f, 2.6f, "%.2f");
-        helpMarker("How much it bends light: water 1.33, glass 1.5, plastic 1.45, crystal 2.0, diamond 2.42.");
+        helpMarker("Water 1.33, cornea 1.376, glass 1.5, diamond 2.42.");
         lSliderFloat("Dispersion", &m.dispersion, 0.0f, 1.0f);
-        helpMarker("Splits light into rainbow colours at the edges (prisms, diamonds). 0 = none.");
         lColor3("Tint", m.glassTint);
-        helpMarker("The colour light picks up passing through (white = clear). Roughness frosts the glass.");
         matSectionEnd();
     }
-    if (matSection("Transparency", m.opacity < 0.999f || m.alphaCutout || m.doubleSided)) {
-        lSliderFloat("Opacity", &m.opacity, 0.0f, 1.0f);
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.opacity = 1.0f;
-        helpMarker("See-through without a map: glass, visors, ghosts. 1 = solid. Right-click: solid.");
-        lCheckbox("Alpha cutout", &m.alphaCutout);
-        helpMarker("For hair cards, lashes, leaves: see-through where the alpha / opacity map is dark.");
-        if (m.alphaCutout || m.opacity < 0.999f || stylized) textureSlot(app, m, "Opacity map", TexOpacity, false, "Alpha map (white = solid). Without one, cut-outs use the base colour map's alpha.");
-        if (m.alphaCutout || stylized) {
-            lSliderFloat("Threshold", &m.alphaThreshold, 0.05f, 0.95f);
-            lCheckbox("Soft edges (alpha to coverage)", &m.alphaToCoverage);
-            helpMarker("Uses anti-aliasing to soften cut edges - much nicer hair. Needs Anti-aliasing 2x or more.");
+    // ---- Transparency
+    {
+        const char* tm = m.alphaCutout ? "Cutout" : m.opacity < 0.999f ? "Fade" : "Off";
+        if (matModule("Transparency", tm, m.alphaCutout || m.opacity < 0.999f || m.doubleSided)) {
+            lSliderFloat("Opacity", &m.opacity, 0.0f, 1.0f);
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.opacity = 1.0f;
+            lCheckbox("Cutout", &m.alphaCutout);
+            helpMarker("For hair cards, lashes, leaves: see-through where the opacity map (or the albedo's alpha) is dark.");
+            if (m.alphaCutout || m.opacity < 0.999f || stylized) textureSlot(app, m, "Opacity map", TexOpacity, false, "White = solid. Without one, cutouts use the albedo map's alpha.");
+            if (m.alphaCutout || stylized) {
+                lSliderFloat("Threshold", &m.alphaThreshold, 0.05f, 0.95f);
+                lCheckbox("Soft edges", &m.alphaToCoverage);
+                helpMarker("Alpha to coverage: anti-aliased cut edges (much nicer hair). Needs Anti-aliasing 2x or more.");
+            }
+            lCheckbox("Double sided", &m.doubleSided);
+            matSectionEnd();
         }
-        lCheckbox("Double sided", &m.doubleSided);
+    }
+    // ---- Fresnel glow (stylized rim)
+    if (matModule("Fresnel glow", onOff(m.fresnel), m.fresnel > 0)) {
+        lSliderFloat("Glow", &m.fresnel, 0.0f, 2.0f);
+        lColor3("Glow colour", m.fresnelColor);
+        lSliderFloat("Falloff", &m.fresnelPower, 0.5f, 8.0f);
         matSectionEnd();
     }
 

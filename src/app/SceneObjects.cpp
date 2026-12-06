@@ -6,73 +6,124 @@
 // Lights (look)
 
 // Materials
-void textureSlot(App& app, Material& m, const char* label, int slot, bool srgb, const char* tip) {
+// Normal map convention from the image (or its name); sets the material's flip. Returns 0 / 1, or -1 if unclear.
+int detectNormalMap(App& app, Material& m, int tex, bool detail) {
+    if (tex < 0 || tex >= (int)app.scene.textures.size()) return -1;
+    const int c = detectNormalConvention(app.scene.textures[tex]);
+    if (c < 0) return -1;
+    if (detail) m.detailFlipY = c == 1;
+    else { m.normalConvention = c; m.normalFlipY = c == 1; m.normalFlip &= ~1; }
+    return c;
+}
+
+// One map, Marmoset-style: thumbnail, on / off, the file (click to pick), channel + invert for
+// single-value maps, remove. offBit: its bit in Material::texOff / texInvert.
+void mapSlot(App& app, Material& m, const char* label, int& t, int offBit, bool srgb, bool oneValue, uint8_t* channel, const char* tip, bool normalMap) {
     Scene& sc = app.scene;
-    int& t = slot == TexBase ? m.texture : m.tex[slot];
-    leftLabel(label);
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
     ImGui::PushID(label);
-    bool has = t >= 0 && t < (int)sc.textures.size();
-    // single-value maps can read any channel (packed textures, or e.g. roughness in an alpha)
-    const bool oneValue = slot == TexRoughness || slot == TexMetallic || slot == TexAO || slot == TexOpacity || slot == TexTranslucency || slot == TexSheen;
-    const float chanW = (has && oneValue) ? ImGui::GetFontSize() * 2.6f + ImGui::GetStyle().ItemSpacing.x : 0.0f;
-    float clearW = has ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x : 0.0f;
-    std::string name = has ? sc.textures[t].name : std::string("None - click to pick");
+    const bool has = t >= 0 && t < (int)sc.textures.size();
+    const float th = ImGui::GetFrameHeight() * 1.6f;
+    // thumbnail (click: pick / replace)
+    ImVec2 p0 = ImGui::GetCursorPos();
+    bool pick = false;
+    if (has && app.renderer.textureSRV(t)) {
+        ImGui::Image((ImTextureID)(intptr_t)app.renderer.textureSRV(t), ImVec2(th, th));
+        pick |= ImGui::IsItemClicked();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && ImGui::BeginTooltip()) {
+            ImGui::Image((ImTextureID)(intptr_t)app.renderer.textureSRV(t), ImVec2(160 * dpi, 160 * dpi));
+            ImGui::TextDisabled("%s  %dx%d", sc.textures[t].name.c_str(), sc.textures[t].width, sc.textures[t].height);
+            ImGui::EndTooltip();
+        }
+    } else {
+        ImVec2 sp = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddRect(sp, ImVec2(sp.x + th, sp.y + th), IM_COL32(110, 110, 110, 160), 3.0f);
+        pick |= ImGui::InvisibleButton("##thumb", ImVec2(th, th));
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
+    }
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    // row 1: on / off + label + file name
+    bool on = !(m.texOff & (1u << offBit));
+    if (has) { if (ImGui::Checkbox("##on", &on)) { if (on) m.texOff &= ~(1u << offBit); else m.texOff |= 1u << offBit; } ImGui::SameLine(); }
+    if (has && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Use this map (off keeps it here, unused)");
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, kLabelText);
+    ImGui::TextUnformatted(label);
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    std::string name = has ? sc.textures[t].name : std::string("None");
+    const float clearW = has ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x : 0.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
-    if (!has) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-    bool click = ImGui::Button((name + "##pick").c_str(), ImVec2(std::max(40.0f, ImGui::GetContentRegionAvail().x - clearW - chanW), 0));
-    if (!has) ImGui::PopStyleColor();
+    if (!has || !on) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+    pick |= ImGui::Button((name + "##pick").c_str(), ImVec2(std::max(30.0f, ImGui::GetContentRegionAvail().x - clearW), 0));
+    if (!has || !on) ImGui::PopStyleColor();
     ImGui::PopStyleVar();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("%s\n\n%s", has ? (sc.textures[t].path.empty() ? sc.textures[t].name.c_str() : sc.textures[t].path.c_str()) : "Click to load an image (PNG, JPG, TGA, BMP, PSD) or reuse one already loaded.", tip);
-    if (click) ImGui::OpenPopup("##texpick");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s\n\n%s", has ? (sc.textures[t].path.empty() ? sc.textures[t].name.c_str() : sc.textures[t].path.c_str()) : "Click to load an image or reuse one already loaded.", tip);
+    if (has) {
+        ImGui::SameLine();
+        if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0))) t = -1;
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Remove this map");
+    }
+    // row 2: channel + invert (single-value maps)
+    if (t >= 0 && oneValue && channel) {
+        static const char* ch[] = { "R", "G", "B", "A" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Channel");
+        for (int k = 0; k < 4; k++) {
+            ImGui::SameLine(0, k ? 2 * dpi : 6 * dpi);
+            const bool cur = (*channel & 3) == k;
+            if (cur) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
+            if (ImGui::SmallButton(ch[k])) *channel = (uint8_t)k;
+            if (cur) ImGui::PopStyleColor();
+        }
+        ImGui::SameLine(0, 10 * dpi);
+        bool inv = (m.texInvert >> offBit) & 1u;
+        if (ImGui::Checkbox("Invert", &inv)) { if (inv) m.texInvert |= 1u << offBit; else m.texInvert &= ~(1u << offBit); }
+    }
+    ImGui::EndGroup();
+    (void)p0;
+    if (pick) ImGui::OpenPopup("##texpick");
     if (ImGui::BeginPopup("##texpick")) {
+        int chosen = -1;
         if (ImGui::MenuItem("Load an image...")) {
             std::string p = openImageDialog(app.hwnd);
             if (!p.empty()) {
                 std::string err;
                 int idx = sc.addTextureFromFile(p, srgb, err);
-                if (idx < 0) app.message = err;
-                else {
-                    t = idx;
-                    if (slot == TexBase) m.tex[TexBase] = idx;
-                    m.useTexture = true;
-                    app.renderer.uploadNewTextures(sc);
-                }
+                if (idx < 0) app.message = err; else { chosen = idx; app.renderer.uploadNewTextures(sc); }
             }
         }
         if (!sc.textures.empty()) {
             ImGui::Separator();
-            ImGui::TextDisabled("Already loaded (use another channel of the same image):");
             for (int i = 0; i < (int)sc.textures.size(); i++) {
                 ImGui::PushID(i);
-                if (ImGui::MenuItem(sc.textures[i].name.c_str(), nullptr, t == i)) {
-                    t = i;
-                    if (slot == TexBase) m.tex[TexBase] = i;
-                    m.useTexture = true;
-                }
+                if (ImGui::MenuItem(sc.textures[i].name.c_str(), nullptr, t == i)) chosen = i;
                 ImGui::PopID();
+            }
+        }
+        if (chosen >= 0) {
+            t = chosen;
+            m.useTexture = true;
+            m.texOff &= ~(1u << offBit);
+            if (normalMap) {
+                const int c = detectNormalMap(app, m, chosen, offBit == TexExtraDetail);
+                showToast(app, c == 1 ? "Normal map: DirectX (Y-) - read from the map" : c == 0 ? "Normal map: OpenGL (Y+) - read from the map"
+                                      : "Normal map: couldn't tell OpenGL from DirectX - check the Convention");
             }
         }
         ImGui::EndPopup();
     }
-    if (has && oneValue) {
-        ImGui::SameLine();
-        static const char* ch[] = { "R", "G", "B", "A" };
-        int c = m.texChannel[slot] & 3;
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 2.6f);
-        if (ImGui::BeginCombo("##ch", ch[c], ImGuiComboFlags_NoArrowButton)) {
-            for (int k = 0; k < 4; k++) if (ImGui::Selectable(ch[k], c == k)) m.texChannel[slot] = (uint8_t)k;
-            ImGui::EndCombo();
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Which channel of the image to read: red, green, blue or alpha.");
-    }
-    if (has) {
-        ImGui::SameLine();
-        if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0))) { t = -1; if (slot == TexBase) m.tex[TexBase] = -1; }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Remove this map");
-    }
     ImGui::PopID();
     g_labelPending = false;
+}
+
+void textureSlot(App& app, Material& m, const char* label, int slot, bool srgb, const char* tip) {
+    int& t = slot == TexBase ? m.texture : m.tex[slot];
+    const bool oneValue = slot == TexRoughness || slot == TexMetallic || slot == TexAO || slot == TexOpacity || slot == TexTranslucency || slot == TexSheen;
+    const int before = t;
+    mapSlot(app, m, label, t, slot, srgb, oneValue, &m.texChannel[slot], tip, slot == TexNormal);
+    if (slot == TexBase && t != before) m.tex[TexBase] = t;
 }
 
 // Timeline

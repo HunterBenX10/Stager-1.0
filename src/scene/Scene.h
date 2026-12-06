@@ -115,7 +115,41 @@ struct Material {
     float ior = 1.5f;                 // index of refraction: water 1.33, glass 1.5, diamond 2.42
     float dispersion = 0.0f;          // 0 none, 1 strong rainbow fringes
     float glassTint[3] = { 1.0f, 1.0f, 1.0f };   // the colour light picks up passing through
+    // --- Marmoset-style modules (Stager 1.1) ---
+    // Texture: tiling / offset / rotation of the UVs every map reads (Marmoset's Texture tiling)
+    float uvScale[2] = { 1.0f, 1.0f };
+    float uvOffset[2] = { 0.0f, 0.0f };
+    float uvRotation = 0.0f;          // degrees
+    // Maps can be switched off without removing them (bit = TexSlot; extra maps: bits 16+)
+    uint32_t texOff = 0;
+    uint32_t texInvert = 0;           // single-value maps read 1 - value (e.g. a gloss map as roughness)
+    bool glossMap = false;            // Microsurface: the map is gloss (white = sharp), not roughness
+    int normalConvention = 0;         // 0 OpenGL (Y+), 1 DirectX (Y-), 2 custom flips; detected from the map
+    // Detail normals: a tiling normal map blended on top (pores, fabric weave, scratches)
+    bool detailOn = false;
+    int texDetail = -1;
+    int texDetailMask = -1;           // where the detail shows (white); none = everywhere
+    uint8_t detailMaskChannel = 0;
+    float detailScale[2] = { 8.0f, 8.0f };
+    float detailStrength = 1.0f;
+    bool detailFlipY = false;
+    // Displacement: parallax (occlusion) mapping from a height map, like Marmoset's Parallax
+    int displacement = 0;             // 0 none, 1 parallax
+    int texHeight = -1;
+    uint8_t heightChannel = 0;
+    float pomDepth = 0.05f;           // in UV units at scale 1
+    float pomDepthCenter = 0.5f;      // the height that stays where the surface is
+    float pomContrast = 1.0f;
+    float pomContrastCenter = 0.5f;
+    float pomOffset = 0.0f;
+    int pomQuality = 2;               // 0 low .. 3 very high (march steps)
 };
+enum { TexExtraDetail = 16, TexExtraDetailMask = 17, TexExtraHeight = 18 };   // texOff / texInvert bits of the extra maps
+
+// Normal map convention from the image: 0 OpenGL (Y+), 1 DirectX (Y-), -1 can't tell.
+// The file name decides when it says ("_dx", "directx", "_gl", "opengl"); otherwise the map is read:
+// with the right green sign the slopes it encodes add up to a surface (no curl), with the wrong one they don't.
+int detectNormalConvention(const struct TextureData& t);
 
 struct MeshPart {
     uint32_t indexStart = 0, indexCount = 0;

@@ -1,6 +1,16 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Materials work like Marmoset Toolbag's:** the editor is a stack of modules, each a bar that shows what it's set to - Texture, Surface, Displacement, Microsurface, Albedo, Diffusion, Reflectivity, Reflection, Occlusion, Clearcoat, Sheen, Thin film, Emission, Transmission, Transparency.
+  - **Maps:** each has a thumbnail (hover for a bigger preview), an on / off box that keeps the map but stops using it, and - for single-value maps - channel buttons (R G B A) and Invert.
+  - **Texture tiling:** tiling (U / V, linked or apart), offset and rotation for every map of the material, in real time and ray traced.
+  - **Detail normals:** a tiling normal map blended on top of the normal map (reoriented normal mapping), with its own tiling, weight, flip and a mask map.
+  - **Parallax:** Displacement > Parallax with a height map, Depth, Depth Center, Contrast, Contrast Center, Offset and Quality, like Toolbag's. Parallax occlusion mapping works on any UVs (mirrored or tiled).
+  - **Normal map convention:** OpenGL (Y+) / DirectX (Y-) / custom flips. Stager reads which one a map is when it's loaded - from its name if it says, otherwise from the map itself - and Detect reads it again.
+  - **Microsurface: Roughness or Gloss** (a gloss map is read inverted).
+  - **Reflection** picks the model - GGX, Hair or Stylized hair - and the hair settings sit right under it. Thin film, Sheen and Clearcoat are modules of their own.
+- **R / G / B buttons in the viewport's header** turn colour channels on and off in the viewport (renders are never affected).
+- **Lights that move:** Stage > Lighting & sky starts with *Lights move with: Nothing / Camera / Model*, says when single lights turn with the model (with *Keep them still*), and the viewport shows a button while any light moves - click it to keep every light still. Each light's switch is now called *Turns with the model*.
 - **A cleaner layout, like Marmoset Toolbag:**
   - **Workspace tabs** next to the menus: Stage, Model, Texture, Rig, Animate. Rendering, Lighting and Physics are no longer separate workspaces.
   - **The Scene panel** (was the Outliner) has the tree on top and the selected item's **Properties** below. **Stage** rows at the top of the tree - Render, Lighting & sky, Viewport, Physics - show those settings in the Properties, so they no longer need panels of their own (Window > Settings as panels still opens them). The right column is Materials (Model: the Modeling Toolkit, Rig: the Rigging Toolkit).

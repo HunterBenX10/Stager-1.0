@@ -78,6 +78,11 @@ cbuffer DrawCB : register(b1)
     uint4 gTexChan;
     float4 gGlass;
     float4 gGlassCol;
+    float4 gUVXf;      // material UVs: scale u, scale v, offset u, offset v
+    float4 gUVRot;     // cos, sin of the UV rotation; detail normal tiling u, v
+    float4 gPom;       // parallax: depth, depth centre, contrast, contrast centre
+    float4 gPom2;      // parallax: offset, march steps; detail strength; -
+    uint4  gTexFlags2; // x: 1 height map, 2 detail normal, 4 detail mask, 8 detail flip Y; y: invert bits (TexChan slots); z: height channel | detail mask channel << 2
 };
 Texture2D gBehind : register(t19);
 
@@ -134,11 +139,23 @@ Texture2D gOpacityTex : register(t9);
 Texture2D gScatterTex : register(t13);
 Texture2D gTransTex : register(t14);
 Texture2D gSheenTex : register(t15);
+Texture2D gHeightTex : register(t16);
+Texture2D gDetailTex : register(t17);
+Texture2D gDetailMaskTex : register(t20);
 // One value from a map, from the channel picked in the material (R, G, B or alpha)
 float TexChan(float4 t, uint slot)
 {
     uint c = (gTexChan.x >> (slot * 2)) & 3u;
-    return c == 0 ? t.r : (c == 1 ? t.g : (c == 2 ? t.b : t.a));
+    float v = c == 0 ? t.r : (c == 1 ? t.g : (c == 2 ? t.b : t.a));
+    return ((gTexFlags2.y >> slot) & 1u) ? 1.0 - v : v;   // inverted (a gloss map read as roughness...)
+}
+float Chan4(float4 t, uint c) { return c == 0 ? t.r : (c == 1 ? t.g : (c == 2 ? t.b : t.a)); }
+// The material's UVs: tiling, rotation, offset (Marmoset's Texture tiling). Hair card coordinates stay raw.
+float2 MatUV(float2 uv)
+{
+    float2 p = uv * gUVXf.xy;
+    p = float2(p.x * gUVRot.x - p.y * gUVRot.y, p.x * gUVRot.y + p.y * gUVRot.x);
+    return p + gUVXf.zw;
 }
 // Per-pixel multipliers from the scatter / translucency / fuzz maps (set at the top of PSMain)
 static float3 g_sssTint = 1.0;
@@ -150,6 +167,49 @@ Texture2D gPostTex : register(t12);
 SamplerState gLinear : register(s0);
 SamplerComparisonState gShadowSampler : register(s1);
 SamplerState gClamp : register(s2);
+// Parallax occlusion mapping from the height map (Marmoset's Parallax): marches the view ray through
+// the height field and returns where it lands. The surface's UV gradients come from screen-space
+// derivatives, so it works whatever the tangents, mirroring or tiling.
+float ParallaxHeight(float2 uv, float2 dx, float2 dy)
+{
+    float h = Chan4(gHeightTex.SampleGrad(gLinear, uv, dx, dy), gTexFlags2.z & 3u);
+    h = (h - gPom.w) * gPom.z + gPom.w + gPom2.x;   // contrast around its centre, then offset
+    return saturate(h);
+}
+float2 ParallaxUV(float2 uv, float3 wpos, float3 N, float2 dx, float2 dy, float3 dpx, float3 dpy)
+{
+    float3 V = normalize(gCameraPos.xyz - wpos);
+    float vn = dot(V, N);
+    if (vn < 0.02) return uv;
+    // gradients of u and v over the surface (exact, from the pixel footprint)
+    float3 p2 = cross(dpy, N), p1 = cross(N, dpx);
+    float det = dot(dpx, p2);
+    if (abs(det) < 1e-20) return uv;
+    float3 Gu = (p2 * dx.x + p1 * dy.x) / det, Gv = (p2 * dx.y + p1 * dy.y) / det;
+    float worldPerUV = 2.0 / max(length(Gu) + length(Gv), 1e-6);
+    float3 Vlat = (V - N * vn) / max(vn, 0.08);
+    float2 P = float2(dot(Gu, Vlat), dot(Gv, Vlat)) * gPom.x * worldPerUV;   // UV shift for the whole depth
+    int steps = clamp((int)lerp(gPom2.y, gPom2.y * 0.3, saturate(vn)), 4, 128);
+    float layer = 1.0 / steps;
+    float L = 1.0;
+    float2 cur = uv - P * (gPom.y - L);
+    float h = ParallaxHeight(cur, dx, dy);
+    if (h >= L) return cur;
+    float2 prevUV = cur; float prevD = h - L;
+    [loop] for (int k = 0; k < 128; k++) {
+        if (k >= steps) break;
+        L -= layer;
+        cur = uv - P * (gPom.y - L);
+        h = ParallaxHeight(cur, dx, dy);
+        float d = h - L;
+        if (d >= 0.0) {
+            float w = d / max(d - prevD, 1e-5);
+            return lerp(cur, prevUV, w);
+        }
+        prevUV = cur; prevD = d;
+    }
+    return cur;
+}
 
 static const float PI = 3.14159265;
 
@@ -515,13 +575,19 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
 {
     bool texOn = gExtra.z > 0.5;
     uint flags = texOn ? gTexFlags.x : (gTexFlags.x & 128);
-    float4 tex = gMaterial.z > 0.5 ? gBaseTex.Sample(gLinear, i.uv) : float4(1, 1, 1, 1);
+    uint flags2 = texOn ? gTexFlags2.x : 0u;
+    // the material's UVs (tiling / offset / rotation), then parallax moves them over the height map
+    float2 muv = MatUV(i.uv);
+    float2 muvDx = ddx(muv), muvDy = ddy(muv);
+    float3 wpDx = ddx(i.worldPos), wpDy = ddy(i.worldPos);
+    if ((flags2 & 1u) && front) muv = ParallaxUV(muv, i.worldPos, normalize(i.nrm), muvDx, muvDy, wpDx, wpDy);
+    float4 tex = gMaterial.z > 0.5 ? gBaseTex.SampleGrad(gLinear, muv, muvDx, muvDy) : float4(1, 1, 1, 1);
     if (gMaterial.z > 1.5) tex.rgb = float3(1, 1, 1);
     float alpha = gBaseColor.a * tex.a;
-    if (flags & 128) alpha = gBaseColor.a * TexChan(gOpacityTex.Sample(gLinear, i.uv), 3);
-    if (gTexChan.y & 1u) g_sssTint = SrgbToLinear(gScatterTex.Sample(gLinear, i.uv).rgb);
-    if (gTexChan.y & 2u) g_transMul = TexChan(gTransTex.Sample(gLinear, i.uv), 4);
-    if (gTexChan.y & 4u) g_sheenMul = TexChan(gSheenTex.Sample(gLinear, i.uv), 5);
+    if (flags & 128) alpha = gBaseColor.a * TexChan(gOpacityTex.SampleGrad(gLinear, muv, muvDx, muvDy), 3);
+    if (gTexChan.y & 1u) g_sssTint = SrgbToLinear(gScatterTex.SampleGrad(gLinear, muv, muvDx, muvDy).rgb);
+    if (gTexChan.y & 2u) g_transMul = TexChan(gTransTex.SampleGrad(gLinear, muv, muvDx, muvDy), 4);
+    if (gTexChan.y & 4u) g_sheenMul = TexChan(gSheenTex.SampleGrad(gLinear, muv, muvDx, muvDy), 5);
     bool sHair = gSubsurface.w > 1.5;
     if (sHair && gTipCol.w > 0.5) {
         float dt, dx, ds;
@@ -546,12 +612,12 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     float metal = gMaterial.y;
     float ao = 1.0;
     if (flags & 2) {
-        float3 orm = gOrmTex.Sample(gLinear, i.uv).rgb;
+        float3 orm = gOrmTex.SampleGrad(gLinear, muv, muvDx, muvDy).rgb;
         ao = orm.r; rough *= orm.g; metal *= orm.b;
     }
-    if (flags & 4) rough *= TexChan(gRoughTex.Sample(gLinear, i.uv), 0);
-    if (flags & 8) metal *= TexChan(gMetalTex.Sample(gLinear, i.uv), 1);
-    if (flags & 16) ao *= TexChan(gAoTex.Sample(gLinear, i.uv), 2);
+    if (flags & 4) rough *= TexChan(gRoughTex.SampleGrad(gLinear, muv, muvDx, muvDy), 0);
+    if (flags & 8) metal *= TexChan(gMetalTex.SampleGrad(gLinear, muv, muvDx, muvDy), 1);
+    if (flags & 16) ao *= TexChan(gAoTex.SampleGrad(gLinear, muv, muvDx, muvDy), 2);
     ao = lerp(1.0, ao, gMaterial2.z);
     rough = clamp(rough + gExtra.x, 0.04, 1.0);
     metal = saturate(metal);
@@ -562,12 +628,27 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     bool hasT = dot(Tg, Tg) > 1e-10;
     Tg = hasT ? normalize(Tg) : normalize(cross(N, abs(N.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
     float3 Bt = cross(N, Tg) * (i.tan.w < 0 ? -1.0 : 1.0);
-    if ((flags & 1) && hasT) {
-        float3 nt = gNormalTex.Sample(gLinear, i.uv).xyz * 2.0 - 1.0;
-        if (flags & 64) nt.y = -nt.y;
-        if (flags & 256) nt.x = -nt.x;
-        if (flags & 512) nt.z = -nt.z;
-        nt.xy *= gMaterial2.y;
+    if (((flags & 1) || (flags2 & 2u)) && hasT) {
+        float3 nt = float3(0, 0, 1);
+        if (flags & 1) {
+            nt = gNormalTex.SampleGrad(gLinear, muv, muvDx, muvDy).xyz * 2.0 - 1.0;
+            if (flags & 64) nt.y = -nt.y;
+            if (flags & 256) nt.x = -nt.x;
+            if (flags & 512) nt.z = -nt.z;
+            nt.xy *= gMaterial2.y;
+            nt = normalize(float3(nt.xy, max(nt.z, 0.05)));
+        }
+        // detail normals (pores, weave, scratches): a tiling map blended on top (reoriented normal mapping)
+        if (flags2 & 2u) {
+            float2 duv = muv * gUVRot.zw;
+            float3 nd = gDetailTex.SampleGrad(gLinear, duv, muvDx * gUVRot.zw, muvDy * gUVRot.zw).xyz * 2.0 - 1.0;
+            if (flags2 & 8u) nd.y = -nd.y;
+            float w = gPom2.z;
+            if (flags2 & 4u) w *= Chan4(gDetailMaskTex.SampleGrad(gLinear, muv, muvDx, muvDy), (gTexFlags2.z >> 2) & 3u);
+            nd = normalize(float3(nd.xy * w, max(nd.z, 0.05)));
+            float3 t = nt + float3(0, 0, 1), u = nd * float3(-1, -1, 1);
+            nt = normalize(t * dot(t, u) / max(t.z, 1e-4) - u);
+        }
         N = normalize(Tg * nt.x + Bt * nt.y + N * max(nt.z, 0.05));
     }
     float shSeed = 0;
@@ -751,7 +832,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     }
     if (gEmissive.w > 0) {
         float3 e = SrgbToLinear(gEmissive.rgb);
-        if (flags & 32) e *= gEmissiveTex.Sample(gLinear, i.uv).rgb;
+        if (flags & 32) e *= gEmissiveTex.SampleGrad(gLinear, muv, muvDx, muvDy).rgb;
         color += e * gEmissive.w;
     }
 
@@ -802,8 +883,8 @@ void PSShadow(ShadowOut i)
 {
     if (gMaterial.w > 0.5) {
         float a = gBaseColor.a;
-        if (gTexFlags.x & 128) a *= TexChan(gOpacityTex.Sample(gLinear, i.uv), 3);
-        else if (gMaterial.z > 0.5) a *= gBaseTex.Sample(gLinear, i.uv).a;
+        if (gTexFlags.x & 128) a *= TexChan(gOpacityTex.Sample(gLinear, MatUV(i.uv)), 3);
+        else if (gMaterial.z > 0.5) a *= gBaseTex.Sample(gLinear, MatUV(i.uv)).a;
         if (gSubsurface.w > 1.5) a = min(a, SHairCut(i.uv));
         clip(a - gCoat.w);
     }
@@ -1392,6 +1473,13 @@ float3 ConeSample(float3 dir, float tanR, float u1, float u2)
 // textures
 float4 SampleBase(int slice, float2 uv, float lod) { return gBaseArr.SampleLevel(gLinear, float3(uv, slice), lod); }
 float4 SampleData(int slice, float2 uv, float lod) { return gDataArr.SampleLevel(gLinear, float3(uv, slice), lod); }
+// the material's tiling / rotation / offset (as in the real-time view)
+float2 MatUV(Mat m, float2 uv)
+{
+    float2 p = uv * m.trans2.yz;
+    float c = cos(m.trans2.w), s = sin(m.trans2.w);
+    return float2(p.x * c - p.y * s, p.x * s + p.y * c) + float2(m.film.w, m.glassCol.w);
+}
 
 float Hash11(float x) { return frac(sin(x * 127.1 + 11.7) * 43758.5453); }
 void SHairCoords(Mat m, float2 uv, out float tip, out float x, out float seed)
@@ -1417,8 +1505,8 @@ float AlphaAt(Mat m, float2 uv)
 {
     float a = m.base.a;
     if (m.extra.y > 1.5) a = min(a, SHairCut(m, uv));
-    if (m.texB.w >= 0) a *= SampleData(m.texB.w, uv, 1).r;
-    else if (m.texA.x >= 0) a *= SampleBase(m.texA.x, uv, 1).a;
+    if (m.texB.w >= 0) a *= SampleData(m.texB.w, MatUV(m, uv), 1).r;
+    else if (m.texA.x >= 0) a *= SampleBase(m.texA.x, MatUV(m, uv), 1).a;
     return a;
 }
 
@@ -1666,6 +1754,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
     Mat m = gMats[tr.mat];
     float w = 1 - h.u - h.v;
     float2 uv = at.uv0 * w + at.uv1 * h.u + at.uv2 * h.v;
+    float2 muv = MatUV(m, uv);
     float3 Ng = normalize(cross(tr.e1, tr.e2));
     float3 N = normalize(at.n0 * w + at.n1 * h.u + at.n2 * h.v);
     bool back = dot(Ng, d) > 0;
@@ -1674,14 +1763,14 @@ Surface GetSurface(Hit h, float3 d, float lod)
     bool tex = gOpts.z > 0.5;
     s.P = tr.v0 + tr.e1 * h.u + tr.e2 * h.v;
     s.albedo = m.base.rgb;
-    if (tex && m.texA.x >= 0) s.albedo *= SampleBase(m.texA.x, uv, lod).rgb;
+    if (tex && m.texA.x >= 0) s.albedo *= SampleBase(m.texA.x, muv, lod).rgb;
     s.rough = m.params.x; s.metal = m.params.y; s.spec = m.params.z;
     float ao = 1;
     if (tex) {
-        if (m.texA.z >= 0) { float3 orm = SampleData(m.texA.z, uv, lod).rgb; ao = orm.r; s.rough *= orm.g; s.metal *= orm.b; }
-        if (m.texA.w >= 0) s.rough *= SampleData(m.texA.w, uv, lod).r;
-        if (m.texB.x >= 0) s.metal *= SampleData(m.texB.x, uv, lod).r;
-        if (m.texB.y >= 0) ao *= SampleData(m.texB.y, uv, lod).r;
+        if (m.texA.z >= 0) { float3 orm = SampleData(m.texA.z, muv, lod).rgb; ao = orm.r; s.rough *= orm.g; s.metal *= orm.b; }
+        if (m.texA.w >= 0) { float r = SampleData(m.texA.w, muv, lod).r; s.rough *= (m.flags.x & 128) ? 1.0 - r : r; }
+        if (m.texB.x >= 0) s.metal *= SampleData(m.texB.x, muv, lod).r;
+        if (m.texB.y >= 0) ao *= SampleData(m.texB.y, muv, lod).r;
     }
     s.albedo *= lerp(1.0, ao, m.extra.z * 0.5);
     if (gClay.w >= 0) { s.albedo = gClay.rgb; s.rough = gClay.w; s.metal = 0; s.spec = 0.6; }
@@ -1692,7 +1781,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
     float3 B = cross(N, T) * (at.tan.w < 0 ? -1.0 : 1.0);
     if (tex && m.texA.y >= 0)
     {
-        float3 nt = SampleData(m.texA.y, uv, lod).xyz * 2.0 - 1.0;
+        float3 nt = SampleData(m.texA.y, muv, lod).xyz * 2.0 - 1.0;
         if (m.flags.x & 2) nt.y = -nt.y;
         if (m.flags.x & 16) nt.x = -nt.x;
         if (m.flags.x & 32) nt.z = -nt.z;
@@ -1714,7 +1803,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
         if (m.sh2.w > 0.5)
         {
             float g = smoothstep(m.sh1.w - m.sh2.x * 0.5, m.sh1.w + m.sh2.x * 0.5 + 1e-3, tip);
-            float3 tc = tex && m.texA.x >= 0 ? SampleBase(m.texA.x, uv, lod).rgb : float3(1, 1, 1);
+            float3 tc = tex && m.texA.x >= 0 ? SampleBase(m.texA.x, muv, lod).rgb : float3(1, 1, 1);
             s.albedo = lerp(m.tipCol.rgb, m.rootCol.rgb, g) * tc;
         }
         s.albedo *= 1.0 + (seed - 0.5) * 2.0 * m.sh2.z;
@@ -1725,7 +1814,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
     if (m.fresCol.w != 0) s.T = normalize(s.T * cos(m.fresCol.w) + ((m.flags.x & 4) ? T : B) * sin(m.fresCol.w));
     s.hairP = m.hair;
     s.emissive = m.emissive.rgb;
-    if (tex && m.texB.z >= 0) s.emissive *= SampleBase(m.texB.z, uv, lod).rgb;
+    if (tex && m.texB.z >= 0) s.emissive *= SampleBase(m.texB.z, muv, lod).rgb;
     if (gClay.w >= 0) s.emissive = 0;
     s.coat = gClay.w >= 0 ? 0 : m.emissive.w;
     s.coatRough = clamp(m.extra.w, 0.02, 1.0);

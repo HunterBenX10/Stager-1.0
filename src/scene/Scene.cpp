@@ -2522,3 +2522,37 @@ bool Scene::applySubdivision(int meshIndex) {
     for (const Mesh& mm : meshes) totalTriangles += (int)(mm.indices.size() / 3);
     return true;
 }
+
+int detectNormalConvention(const TextureData& t) {
+    std::string n = t.name + " " + t.path;
+    for (char& c : n) c = (char)std::tolower((unsigned char)c);
+    auto has = [&](const char* k) { return n.find(k) != std::string::npos; };
+    if (has("directx") || has("_dx.") || has("_dx_") || has("-dx.") || has("_dx ") || has("normaldx") || has("normal_dx")) return 1;
+    if (has("opengl") || has("_gl.") || has("_gl_") || has("-gl.") || has("_gl ") || has("normalgl") || has("normal_gl")) return 0;
+    const int W = t.width, H = t.height;
+    if (W < 8 || H < 8 || t.rgba.size() < (size_t)W * H * 4) return -1;
+    // slopes of the surface the map encodes: x = -nx / nz, rows (downwards) = +ny / nz for OpenGL
+    const int step = std::max(1, std::max(W, H) / 512);
+    auto slope = [&](int x, int y, float& sx, float& sy) {
+        const uint8_t* p = &t.rgba[((size_t)y * W + x) * 4];
+        const float nx = p[0] / 127.5f - 1.0f, ny = p[1] / 127.5f - 1.0f, nz = p[2] / 127.5f - 1.0f;
+        if (nz < 0.2f) return false;
+        sx = -nx / nz; sy = ny / nz;
+        return true;
+    };
+    double curlGL = 0, curlDX = 0;
+    long used = 0;
+    for (int y = step; y < H - step; y += step)
+        for (int x = step; x < W - step; x += step) {
+            float ax, ay, bx, by, cx, cy, dx, dy;
+            if (!slope(x, y - step, ax, ay) || !slope(x, y + step, bx, by) || !slope(x - step, y, cx, cy) || !slope(x + step, y, dx, dy)) continue;
+            const double dSxdRow = (bx - ax), dSydCol = (dy - cy);
+            curlGL += std::fabs(dSxdRow - dSydCol);
+            curlDX += std::fabs(dSxdRow + dSydCol);
+            used++;
+        }
+    if (used < 64) return -1;
+    if (curlGL < curlDX * 0.9) return 0;
+    if (curlDX < curlGL * 0.9) return 1;
+    return -1;
+}

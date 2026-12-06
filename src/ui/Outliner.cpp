@@ -493,7 +493,8 @@ static void detailsPanel(App& app) {
         if (lCombo("Type", &l.type, types, 4) && l.type == LightArea && l.radius < 0.1f) l.radius = 0.5f;
         helpMarker("Sun: parallel light from far away. Spot: a cone. Point: a bulb shining every way.\nArea: a soft panel (like a softbox) shining one way - its Size makes the light and shadows softer.");
         lCheckbox("On", &l.enabled);
-        lCheckbox("Follow the model", &l.follow);
+        lCheckbox("Turns with the model", &l.follow);
+        helpMarker("This light moves and turns with the character. All lights at once: Stage > Lighting & sky > Lights move with.");
         helpMarker("This light turns with the character even when the other lights stay fixed.");
         lColor3("Colour", l.color);
         lSliderFloat("Intensity", &l.intensity, 0.0f, l.type == LightDirectional ? 10.0f : 200.0f, "%.2f");
@@ -527,7 +528,8 @@ static void detailsPanel(App& app) {
         LightSettings* ls[3] = { &app.settings.key, &app.settings.fill, &app.settings.rim };
         const char* tips[3] = { "The main light and the only one with real-time shadows.", "Softer light that lifts the dark side.", "Light from behind that outlines the silhouette." };
         lCheckbox("On", &ls[app.selIndex]->enabled);
-        lCheckbox("Follow the model", &ls[app.selIndex]->follow);
+        lCheckbox("Turns with the model", &ls[app.selIndex]->follow);
+        helpMarker("This light turns with the character. All lights at once: Stage > Lighting & sky > Lights move with.");
         helpMarker("This light turns with the character (turntable, rotating it) even when the other lights stay fixed.\n"
                    "To make every light follow, use Lighting > Lights move > Follow the model.");
         lightUI(selectionName(app), tips[app.selIndex], *ls[app.selIndex]);

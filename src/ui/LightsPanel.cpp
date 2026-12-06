@@ -19,10 +19,32 @@ void lightsPanel(App& app) {
             ImGui::EndCombo();
         }
         helpMarker("A lighting setup: the key / fill / rim lights, sky and background. Pick one, then change anything below.\nIt doesn't change the renderer (real-time / ray traced / stylized).");
+        // Where the lights live - one switch for the whole rig, as buttons so it's plain to see
         int follow = s.lightsFollowCamera ? 1 : s.lightsFollowModel ? 2 : 0;
-        const char* fl[] = { "Fixed in the world", "Follow the camera", "Follow the model" };
-        if (lCombo("Lights move", &follow, fl, 3)) { s.lightsFollowCamera = follow == 1; s.lightsFollowModel = follow == 2; }
-        helpMarker("Fixed: lights stay put like a real studio.\nFollow the camera: the side you look at stays lit.\nFollow the model: the setup turns with the character.\nTip: Shift + left-drag in the viewport turns the key light.");
+        leftLabel("Lights move with");
+        const char* fl[] = { "Nothing", "Camera", "Model" };
+        const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+        for (int k = 0; k < 3; k++) {
+            if (k) ImGui::SameLine();
+            const bool cur = follow == k;
+            if (cur) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
+            if (ImGui::Button(fl[k], ImVec2(bw, 0))) { s.lightsFollowCamera = k == 1; s.lightsFollowModel = k == 2; }
+            if (cur) ImGui::PopStyleColor();
+        }
+        g_labelPending = false;
+        helpMarker("Nothing: the lights stay put, like a real studio (the default).\nCamera: the side you look at stays lit.\nModel: the whole setup turns with the character (its rotation and the turntable).\nTip: Shift + left-drag in the viewport turns the key light.");
+        // single lights set to follow the model on their own
+        int own = (s.key.follow ? 1 : 0) + (s.fill.follow ? 1 : 0) + (s.rim.follow ? 1 : 0);
+        for (int i = 0; i < s.lightCount; i++) own += s.lights[i].follow ? 1 : 0;
+        if (own > 0) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.3f, 1), "%d light%s turn%s with the model", own, own == 1 ? "" : "s", own == 1 ? "s" : "");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Keep them still")) {
+                s.key.follow = s.fill.follow = s.rim.follow = false;
+                for (int i = 0; i < s.lightCount; i++) s.lights[i].follow = false;
+            }
+        }
     }
 
     // 2. Lights: one row each - on/off, name (click to edit on the left), brightness

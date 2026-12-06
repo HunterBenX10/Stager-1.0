@@ -43,6 +43,11 @@ struct DrawCB {
     uint32_t texChan[4];
     float glass[4];
     float glassCol[4];
+    float uvXf[4];
+    float uvRot[4];
+    float pom[4];
+    float pom2[4];
+    uint32_t texFlags2[4];
 };
 struct GridVertex { float pos[3]; float col[4]; };
 
@@ -470,7 +475,9 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
     const Pass pass = (Pass)passI;
     const float accent[3] = { 1.0f, 0.62f, 0.15f };
     auto texOk = [&](int t) { return t >= 0 && t < (int)m_textures.size() && m_textures[t]; };
-    bool hasTex = mat.useTexture && texOk(mat.texture);
+    // a map switched off in the material editor counts as no map
+    auto mapOn = [&](int t, int bit) { return texOk(t) && !(mat.texOff & (1u << bit)); };
+    bool hasTex = mat.useTexture && mapOn(mat.texture, TexBase);
     float texMode = hasTex ? 1.0f : 0.0f;
     if (hasTex && !s.textures) texMode = mat.alphaCutout ? 2.0f : 0.0f;
     ID3D11ShaderResourceView* extra[7] = { m_whiteTex, m_whiteTex, m_whiteTex, m_whiteTex, m_whiteTex, m_whiteTex, m_whiteTex };
@@ -479,7 +486,7 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
     uint32_t texFlags = 0;
     if (mat.useTexture)
         for (int k = 0; k < 7; k++)
-            if (texOk(mat.tex[slots[k]])) { extra[k] = m_textures[mat.tex[slots[k]]]; texFlags |= bits[k]; }
+            if (mapOn(mat.tex[slots[k]], slots[k])) { extra[k] = m_textures[mat.tex[slots[k]]]; texFlags |= bits[k]; }
     if (!mat.alphaCutout && mat.opacity >= 0.999f) texFlags &= ~128u;
     if (mat.normalFlipY) texFlags |= 64;
     if (mat.normalFlip & 1) texFlags |= 256;
@@ -492,12 +499,29 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         const int slots2[3] = { TexSubsurface, TexTranslucency, TexSheen };
         if (mat.useTexture && !s.clay)
             for (int k = 0; k < 3; k++)
-                if (texOk(mat.tex[slots2[k]])) { extra2[k] = m_textures[mat.tex[slots2[k]]]; mapFlags |= 1u << k; }
+                if (mapOn(mat.tex[slots2[k]], slots2[k])) { extra2[k] = m_textures[mat.tex[slots2[k]]]; mapFlags |= 1u << k; }
     }
     uint32_t chan = 0;
     {
         const int chSlots[6] = { TexRoughness, TexMetallic, TexAO, TexOpacity, TexTranslucency, TexSheen };
         for (int k = 0; k < 6; k++) chan |= (uint32_t)(mat.texChannel[chSlots[k]] & 3) << (k * 2);
+    }
+    // parallax height map (t16), detail normal map (t17) and its mask (t20); inverted single-value maps
+    ID3D11ShaderResourceView* extra3[2] = { m_whiteTex, m_whiteTex };
+    ID3D11ShaderResourceView* detailMask = m_whiteTex;
+    uint32_t flags2 = 0, invert = 0;
+    if (mat.useTexture && !s.clay) {
+        if (mat.displacement == 1 && mapOn(mat.texHeight, TexExtraHeight) && mat.pomDepth > 0.0f) { extra3[0] = m_textures[mat.texHeight]; flags2 |= 1; }
+        if (mat.detailOn && mapOn(mat.texDetail, TexExtraDetail)) {
+            extra3[1] = m_textures[mat.texDetail]; flags2 |= 2;
+            if (mapOn(mat.texDetailMask, TexExtraDetailMask)) { detailMask = m_textures[mat.texDetailMask]; flags2 |= 4; }
+            if (mat.detailFlipY) flags2 |= 8;
+        }
+    }
+    {
+        const int chSlots[6] = { TexRoughness, TexMetallic, TexAO, TexOpacity, TexTranslucency, TexSheen };
+        for (int k = 0; k < 6; k++) if (mat.texInvert & (1u << chSlots[k])) invert |= 1u << k;
+        if (mat.glossMap) invert ^= 1u;   // a gloss map reads as 1 - roughness
     }
     const bool cut = mat.alphaCutout || mat.shading == 2;
     float alphaMode = cut ? ((mat.alphaToCoverage && pass == Pass::Main) ? 2.0f : 1.0f) : 0.0f;
@@ -559,11 +583,24 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         cb->texChan[0] = chan; cb->texChan[1] = mapFlags; cb->texChan[2] = cb->texChan[3] = 0;
         set4(cb->glass, (s.clay || pass != Pass::Transparent) ? 0.0f : std::clamp(mat.transmission, 0.0f, 1.0f), std::max(1.0f, mat.ior), mat.dispersion, mat.roughness);
         set4(cb->glassCol, mat.glassTint[0], mat.glassTint[1], mat.glassTint[2], 0);
+        const float rot = mat.uvRotation * kPi / 180.0f;
+        set4(cb->uvXf, mat.uvScale[0], mat.uvScale[1], mat.uvOffset[0], mat.uvOffset[1]);
+        set4(cb->uvRot, std::cos(rot), std::sin(rot), mat.detailScale[0], mat.detailScale[1]);
+        set4(cb->pom, mat.pomDepth, mat.pomDepthCenter, mat.pomContrast, mat.pomContrastCenter);
+        static const float steps[4] = { 8, 16, 32, 64 };
+        set4(cb->pom2, mat.pomOffset, steps[std::clamp(mat.pomQuality, 0, 3)], mat.detailStrength, 0);
+        cb->texFlags2[0] = checker ? 0u : flags2;
+        cb->texFlags2[1] = invert;
+        cb->texFlags2[2] = (uint32_t)(mat.heightChannel & 3) | ((uint32_t)(mat.detailMaskChannel & 3) << 2);
+        cb->texFlags2[3] = 0;
         m_ctx->Unmap(m_drawCB, 0);
     }
     ID3D11ShaderResourceView* srv = checker ? m_checker : hasTex ? m_textures[mat.texture] : m_whiteTex;
     m_ctx->PSSetShaderResources(0, 1, &srv);
-    if (pass == Pass::Main || pass == Pass::Transparent) { m_ctx->PSSetShaderResources(3, 7, extra); m_ctx->PSSetShaderResources(13, 3, extra2); }
+    if (pass == Pass::Main || pass == Pass::Transparent) {
+        m_ctx->PSSetShaderResources(3, 7, extra); m_ctx->PSSetShaderResources(13, 3, extra2);
+        m_ctx->PSSetShaderResources(16, 2, extra3); m_ctx->PSSetShaderResources(20, 1, &detailMask);
+    }
     if (pass == Pass::Shadow) m_ctx->PSSetShaderResources(9, 1, &extra[6]);
     if (pass == Pass::Main) {
         m_ctx->RSSetState((!s.backfaceCulling || mat.doubleSided || cut || (m_curMesh && m_curMesh->twoSided)) ? m_rsNone : m_rsBack);

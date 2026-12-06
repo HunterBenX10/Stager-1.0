@@ -336,14 +336,16 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         for (int c = 0; c < 3; c++) g.sss[c] = srgbToLinear(m.subsurfaceColor[c]);
         g.sss[3] = m.subsurface;
         bool use = m.useTexture;
-        g.texA[0] = use ? slice(m.texture) : -1;
-        g.texA[1] = use ? slice(m.tex[TexNormal]) : -1;
-        g.texA[2] = use ? slice(m.tex[TexORM]) : -1;
-        g.texA[3] = use ? slice(m.tex[TexRoughness]) : -1;
-        g.texB[0] = use ? slice(m.tex[TexMetallic]) : -1;
-        g.texB[1] = use ? slice(m.tex[TexAO]) : -1;
-        g.texB[2] = use ? slice(m.tex[TexEmissive]) : -1;
-        g.texB[3] = (use && m.alphaCutout) ? slice(m.tex[TexOpacity]) : -1;
+        // maps switched off in the material editor are left out
+        auto on = [&](int t, int bit) { return (use && !(m.texOff & (1u << bit))) ? slice(t) : -1; };
+        g.texA[0] = on(m.texture, TexBase);
+        g.texA[1] = on(m.tex[TexNormal], TexNormal);
+        g.texA[2] = on(m.tex[TexORM], TexORM);
+        g.texA[3] = on(m.tex[TexRoughness], TexRoughness);
+        g.texB[0] = on(m.tex[TexMetallic], TexMetallic);
+        g.texB[1] = on(m.tex[TexAO], TexAO);
+        g.texB[2] = on(m.tex[TexEmissive], TexEmissive);
+        g.texB[3] = m.alphaCutout ? on(m.tex[TexOpacity], TexOpacity) : -1;
         // the base map must be a colour (sRGB) texture and data maps linear; otherwise skip them
         auto isSrgb = [&](int t) { return t >= 0 && t < (int)scene.textures.size() && scene.textures[t].srgb; };
         if (g.texA[0] >= 0 && !isSrgb(m.texture)) g.texA[0] = -1;
@@ -374,9 +376,13 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         set4(g.sheen, srgbToLinear(m.sheenColor[0]) * m.sheen, srgbToLinear(m.sheenColor[1]) * m.sheen, srgbToLinear(m.sheenColor[2]) * m.sheen, m.sheenRoughness);
         set4(g.film, m.thinFilm, m.thinFilmThickness, m.thinFilmIOR, 0);
         set4(g.trans, srgbToLinear(m.translucencyColor[0]), srgbToLinear(m.translucencyColor[1]), srgbToLinear(m.translucencyColor[2]), m.translucency * (1.0f - m.metallic));
-        set4(g.trans2, std::max(0.001f, m.translucencyDepth), 0, 0, 0);
+        // UV tiling: scale in trans2.yz, rotation in trans2.w, offset in film.w / glassCol.w
+        set4(g.trans2, std::max(0.001f, m.translucencyDepth), m.uvScale[0], m.uvScale[1], m.uvRotation * 3.14159265f / 180.0f);
+        g.film[3] = m.uvOffset[0];
         set4(g.glass, std::clamp(m.transmission, 0.0f, 1.0f), std::clamp(m.ior, 1.0f, 3.0f), std::clamp(m.dispersion, 0.0f, 1.0f), 0);
-        set4(g.glassCol, srgbToLinear(m.glassTint[0]), srgbToLinear(m.glassTint[1]), srgbToLinear(m.glassTint[2]), 0);
+        set4(g.glassCol, srgbToLinear(m.glassTint[0]), srgbToLinear(m.glassTint[1]), srgbToLinear(m.glassTint[2]), m.uvOffset[1]);
+        // a gloss map (or a roughness map marked Invert) reads as 1 - value
+        if (m.glossMap != ((m.texInvert >> TexRoughness) & 1u)) g.flags[0] |= 128u;
     }
     ensureSBuf(m_rtMats, mats.size(), sizeof(RtMat));
     if (m_rtMats.buf) {
