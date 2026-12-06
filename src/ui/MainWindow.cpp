@@ -32,6 +32,8 @@ static void aboutWindow(App& app) {
 // ---- Splash screen (like Blender's): banner art, New from a preset, Open recent. Click outside or Esc to close.
 // The banner is splash.png next to Stager.exe (any size; it's drawn at 1000 x 400 proportions), else a plain gradient.
 static ID3D11ShaderResourceView* g_splashArt = nullptr;
+static ID3D11ShaderResourceView* g_bannerLogo = nullptr;
+static float g_bannerLogoAspect = 0.8f;
 static float g_splashAspect = 2.5f;
 static void splashWindow(App& app) {
     static int shownAt = -1;
@@ -51,6 +53,14 @@ static void splashWindow(App& app) {
             g_splashArt = app.renderer.createTexture(px, w, h);
             if (h > 0) g_splashAspect = (float)w / h;
             stbi_image_free(px);
+        }
+        std::string_view lp = loadResource(IDR_LOGO_BANNER);
+        if (!lp.empty()) {
+            if (unsigned char* lx = stbi_load_from_memory((const stbi_uc*)lp.data(), (int)lp.size(), &w, &h, &n, 4)) {
+                g_bannerLogo = app.renderer.createTexture(lx, w, h);
+                if (h > 0) g_bannerLogoAspect = (float)w / h;
+                stbi_image_free(lx);
+            }
         }
     }
     const float dpi = ImGui::GetStyle().FontScaleDpi;
@@ -82,24 +92,25 @@ static void splashWindow(App& app) {
             dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + fadeW, p1.y), IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 150));
             dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y - bannerH * 0.35f), p1, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 120), IM_COL32(0, 0, 0, 120));
             ImFont* tf = g_fontTitle ? g_fontTitle : g_fontBold;
-            const float size = bannerH * 0.20f;
-            const ImVec2 at(p0.x + 26 * dpi, p1.y - size - 40 * dpi);
-            if (tf) ImGui::PushFont(tf, size);
-            // slightly opened letter spacing, drawn letter by letter, with a soft shadow
-            const char* name = "STAGER";
-            const float track = size * 0.02f;
-            float x = at.x;
-            for (const char* c = name; *c; c++) {
-                char one[2] = { *c, 0 };
-                dl->AddText(ImVec2(x + 2 * dpi, at.y + 2 * dpi), IM_COL32(0, 0, 0, 140), one);
-                dl->AddText(ImVec2(x, at.y), IM_COL32(246, 244, 240, 255), one);
-                x += ImGui::CalcTextSize(one).x + track;
+            // Poppins' line height is 1.4 em: caps start 0.33 em below the top and sit on the baseline at 1.05 em
+            const float em = bannerH * 0.20f, size = em * 1.40f;
+            const float x0 = p0.x + 26 * dpi, top = p1.y - em - 28 * dpi;
+            const float capTop = top + 0.33f * em, base = top + 1.05f * em, capH = base - capTop;
+            float tx = x0;
+            if (g_bannerLogo) {
+                const float lh = capH * 1.25f, lw = lh * g_bannerLogoAspect;
+                dl->AddImage((ImTextureID)(intptr_t)g_bannerLogo, ImVec2(x0, base - lh), ImVec2(x0 + lw, base));
+                tx = x0 + lw + 12 * dpi;
             }
+            if (tf) ImGui::PushFont(tf, size);
+            // a soft shadow (a few faint copies around a small offset), then the name
+            for (int k = 0; k < 8; k++) {
+                const float ang = k * 0.785398f, rr = 2.2f * dpi;
+                dl->AddText(ImVec2(tx + 1 * dpi + std::cos(ang) * rr, top + 2 * dpi + std::sin(ang) * rr), IM_COL32(0, 0, 0, 22), "STAGER");
+            }
+            dl->AddText(ImVec2(tx + 1 * dpi, top + 2 * dpi), IM_COL32(0, 0, 0, 40), "STAGER");
+            dl->AddText(ImVec2(tx, top), IM_COL32(246, 244, 240, 255), "STAGER");
             if (tf) ImGui::PopFont();
-            // an accent line and the tagline along the bottom
-            const float ly = p1.y - 26 * dpi;
-            dl->AddRectFilled(ImVec2(at.x, ly), ImVec2(at.x + 36 * dpi, ly + 3 * dpi), IM_COL32(255, 158, 28, 255), 1.5f * dpi);
-            dl->AddText(ImVec2(at.x + 44 * dpi, ly - ImGui::GetFontSize() * 0.5f + 1.5f * dpi), IM_COL32(230, 230, 230, 200), "Character & animation showcase");
         }
         // version, bottom right of the banner
         {
