@@ -352,7 +352,7 @@ void iconTip(const char* tip) {
 }
 
 // A small pill button; highlighted when "on".
-static bool toolButton(const char* label, bool on, const char* tip) {
+bool toolButton(const char* label, bool on, const char* tip) {
     const ImVec4 accent = ImGui::GetStyle().Colors[ImGuiCol_SliderGrab];
     if (on) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(accent.x, accent.y, accent.z, 0.85f));

@@ -1012,7 +1012,7 @@ void outlinerWindow(App& app) {
             }
         }
     }
-    if (outlinerCategory("Lights", Icon_light, 3 + app.settings.lightCount + 1)) {
+    if (outlinerCategory("Lights", Icon_light, (app.settings.key.removed ? 0 : 1) + (app.settings.fill.removed ? 0 : 1) + (app.settings.rim.removed ? 0 : 1) + app.settings.lightCount + 1)) {
         const char* names[3] = { "Key light", "Fill light", "Rim light" };
         for (int i = 0; i < 3; i++) {
             char id[16];

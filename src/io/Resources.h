@@ -3,6 +3,8 @@
 #define IDR_ICONS_PNG   201
 #define IDR_LOGO_PNG    202
 #define IDR_WEB_VIEWER  203
+#define IDR_SPLASH_PNG  204   // the splash screen's banner (splash.png next to the exe replaces it)
+#define IDR_FONT_TITLE  205   // Bebas Neue (SIL Open Font License, assets/BebasNeue-OFL.txt): the banner title
 
 #ifndef RC_INVOKED
 #include <string_view>

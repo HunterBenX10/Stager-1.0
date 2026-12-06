@@ -96,6 +96,7 @@ void subHeading(const char* text);
 void lightUI(const char* name, const char* tip, LightSettings& l);
 void iconTip(const char* tip);
 bool toolDropdown(const char* label, const char* popupId, const char* tip);
+bool toolButton(const char* label, bool on, const char* tip);
 void setActiveOrbit(App& app);
 void pickFileCamera(App& app, int i);
 void frameJoint(App& app, int j);

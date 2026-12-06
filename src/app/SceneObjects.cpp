@@ -208,7 +208,7 @@ bool sceneIcons(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, 
     {
         const LightSettings* ls[3] = { &app.settings.key, &app.settings.fill, &app.settings.rim };
         for (int i = 0; i < 3; i++) {
-            if (ls[i]->intensity <= 0.0f) continue;
+            if (ls[i]->intensity <= 0.0f || ls[i]->removed) continue;
             items.push_back({ sunHandlePos(app, yawPitchDir(ls[i]->yaw, ls[i]->pitch) * -1.0f), Icon_sun, App::SelStudioLight, i, 0.45f });
         }
     }

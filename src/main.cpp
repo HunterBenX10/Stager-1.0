@@ -94,6 +94,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         };
         if (!regular.empty()) { io.Fonts->AddFontFromFileTTF(regular.c_str(), 17.0f); addIcons(); g_icons = !icons.empty(); }
         if (!bold.empty()) { g_fontBold = io.Fonts->AddFontFromFileTTF(bold.c_str(), 17.0f); addIcons(); }
+        {
+            std::string_view ttf = loadResource(IDR_FONT_TITLE);
+            if (!ttf.empty()) {
+                ImFontConfig cfg;
+                cfg.FontDataOwnedByAtlas = false;   // the bytes live in the exe
+                g_fontTitle = io.Fonts->AddFontFromMemoryTTF((void*)ttf.data(), (int)ttf.size(), 48.0f, &cfg);
+            }
+        }
         ImGui::GetStyle().FontSizeBase = 17.0f;
     }
     ImGui_ImplWin32_Init(hwnd);

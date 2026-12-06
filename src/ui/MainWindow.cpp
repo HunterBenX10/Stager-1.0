@@ -42,7 +42,12 @@ static void splashWindow(App& app) {
         tried = true;
         const std::string p = exeDirectory() + "splash.png";
         int w = 0, h = 0, n = 0;
-        if (unsigned char* px = stbi_load(p.c_str(), &w, &h, &n, 4)) {
+        unsigned char* px = stbi_load(p.c_str(), &w, &h, &n, 4);
+        if (!px) {   // the built-in banner
+            std::string_view png = loadResource(IDR_SPLASH_PNG);
+            if (!png.empty()) px = stbi_load_from_memory((const stbi_uc*)png.data(), (int)png.size(), &w, &h, &n, 4);
+        }
+        if (px) {
             g_splashArt = app.renderer.createTexture(px, w, h);
             if (h > 0) g_splashAspect = (float)w / h;
             stbi_image_free(px);
@@ -62,7 +67,7 @@ static void splashWindow(App& app) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 p0 = ImGui::GetCursorScreenPos();
         ImVec2 p1(p0.x + W, p0.y + bannerH);
-        // banner: the art (cropped to fill), or a gradient with the name
+        // banner: the art (cropped to fill), or a gradient; the name on a soft dark fade at the left
         if (g_splashArt) {
             const float a = g_splashAspect, want = W / bannerH;
             ImVec2 uv0(0, 0), uv1(1, 1);
@@ -71,12 +76,30 @@ static void splashWindow(App& app) {
             dl->AddImageRounded((ImTextureID)(intptr_t)g_splashArt, p0, p1, uv0, uv1, IM_COL32_WHITE, 6 * dpi, ImDrawFlags_RoundCornersTop);
         } else {
             dl->AddRectFilledMultiColor(p0, p1, IM_COL32(52, 40, 30, 255), IM_COL32(28, 30, 40, 255), IM_COL32(16, 17, 22, 255), IM_COL32(30, 24, 20, 255));
-            const float lg = bannerH * 0.34f;
-            if (g_logo) dl->AddImage((ImTextureID)(intptr_t)g_logo, ImVec2(p0.x + 28 * dpi, p1.y - lg - 26 * dpi), ImVec2(p0.x + 28 * dpi + lg, p1.y - 26 * dpi));
-            if (g_fontBold) ImGui::PushFont(g_fontBold, ImGui::GetFontSize() * 2.6f);
-            const float tx = p0.x + 28 * dpi + (g_logo ? lg + 14 * dpi : 0);
-            dl->AddText(ImVec2(tx, p1.y - lg - 26 * dpi + lg * 0.08f), IM_COL32(240, 240, 240, 255), "Stager");
-            if (g_fontBold) ImGui::PopFont();
+        }
+        {
+            const float fadeW = W * 0.42f;
+            dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + fadeW, p1.y), IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 150));
+            dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y - bannerH * 0.35f), p1, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 120), IM_COL32(0, 0, 0, 120));
+            ImFont* tf = g_fontTitle ? g_fontTitle : g_fontBold;
+            const float size = bannerH * 0.30f;
+            const ImVec2 at(p0.x + 26 * dpi, p1.y - size - 30 * dpi);
+            if (tf) ImGui::PushFont(tf, size);
+            // wide letter spacing, drawn letter by letter, with a soft shadow
+            const char* name = "STAGER";
+            const float track = size * 0.06f;
+            float x = at.x;
+            for (const char* c = name; *c; c++) {
+                char one[2] = { *c, 0 };
+                dl->AddText(ImVec2(x + 2 * dpi, at.y + 2 * dpi), IM_COL32(0, 0, 0, 140), one);
+                dl->AddText(ImVec2(x, at.y), IM_COL32(246, 244, 240, 255), one);
+                x += ImGui::CalcTextSize(one).x + track;
+            }
+            if (tf) ImGui::PopFont();
+            // an accent line and the tagline under the name
+            const float ly = at.y + size + 4 * dpi;
+            dl->AddRectFilled(ImVec2(at.x, ly), ImVec2(at.x + 36 * dpi, ly + 3 * dpi), IM_COL32(255, 158, 28, 255), 1.5f * dpi);
+            dl->AddText(ImVec2(at.x + 44 * dpi, ly - ImGui::GetFontSize() * 0.5f + 1.5f * dpi), IM_COL32(230, 230, 230, 200), "Character & animation showcase");
         }
         // version, bottom right of the banner
         {
