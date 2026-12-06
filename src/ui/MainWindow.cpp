@@ -88,6 +88,15 @@ static void splashWindow(App& app) {
             dl->AddRectFilledMultiColor(p0, p1, IM_COL32(52, 40, 30, 255), IM_COL32(28, 30, 40, 255), IM_COL32(16, 17, 22, 255), IM_COL32(30, 24, 20, 255));
         }
         {
+            // vignette: every edge darkens towards the border (the corners get both)
+            {
+                const float ex = W * 0.22f, ey = bannerH * 0.30f;
+                const ImU32 dark = IM_COL32(0, 0, 0, 120), clear = IM_COL32(0, 0, 0, 0);
+                dl->AddRectFilledMultiColor(p0, ImVec2(p1.x, p0.y + ey), dark, dark, clear, clear);
+                dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y - ey), p1, clear, clear, dark, dark);
+                dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + ex, p1.y), dark, clear, clear, dark);
+                dl->AddRectFilledMultiColor(ImVec2(p1.x - ex, p0.y), p1, clear, dark, dark, clear);
+            }
             const float fadeW = W * 0.42f;
             dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + fadeW, p1.y), IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 150));
             dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y - bannerH * 0.35f), p1, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 120), IM_COL32(0, 0, 0, 120));
@@ -99,7 +108,8 @@ static void splashWindow(App& app) {
             float tx = x0;
             if (g_bannerLogo) {
                 const float lh = capH * 1.25f, lw = lh * g_bannerLogoAspect;
-                dl->AddImage((ImTextureID)(intptr_t)g_bannerLogo, ImVec2(x0, base - lh), ImVec2(x0 + lw, base));
+                const float drop = capH * 0.14f;   // sits a little below the baseline, so it reads as standing beside the name
+                dl->AddImage((ImTextureID)(intptr_t)g_bannerLogo, ImVec2(x0, base - lh + drop), ImVec2(x0 + lw, base + drop));
                 tx = x0 + lw + 12 * dpi;
             }
             if (tf) ImGui::PushFont(tf, size);
