@@ -13,6 +13,8 @@
 #include <cstring>
 #include <numeric>
 
+#include "Displace.h"
+
 template <typename T> static void safeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
 namespace {
@@ -23,7 +25,7 @@ struct RtCB {
     Vec4 lightPos[8], lightDir[8], lightCol[8], lightPar[8];
 };
 struct RtTri { float v0[3]; uint32_t mat; float e1[3]; uint32_t pad0; float e2[3]; float pad1; };
-struct RtAttr { float n0[3], n1[3], n2[3]; float uv0[2], uv1[2], uv2[2]; float tan[4]; float pad; };
+struct RtAttr { float n0[3], n1[3], n2[3]; float uv0[2], uv1[2], uv2[2]; float tan[4]; float pad; float rp0[3], rp1[3], rp2[3]; float pad2[3]; };   // rp: rest-pose corners (triplanar)
 struct RtMat {
     float base[4]; float params[4]; float emissive[4]; float sss[4];
     int32_t texA[4]; int32_t texB[4]; float extra[4]; uint32_t flags[4]; float hair[4];
@@ -31,8 +33,13 @@ struct RtMat {
     float sheen[4], film[4];
     float trans[4], trans2[4];
     float glass[4], glassCol[4];
+    float tp[4];          // triplanar: on, repeats per meter, sharpness, space (0 object, 1 world)
+    float udim[4];        // UDIM atlas columns, rows
+    uint32_t flags2[4];   // x: UDIM maps (bit = slot), y: 1 anisotropic 2 glint 4 fluorescent 8 direction map 16 swap, z: direction map slice
+    float aniso[4];       // anisotropy, direction (radians)
+    float glint[4];       // intensity, density, cells per UV unit, facet tilt
 };
-static_assert(sizeof(RtNode) == 32 && sizeof(RtTri) == 48 && sizeof(RtAttr) == 80 && sizeof(RtMat) == 352, "GPU layouts");
+static_assert(sizeof(RtNode) == 32 && sizeof(RtTri) == 48 && sizeof(RtAttr) == 128 && sizeof(RtMat) == 432, "GPU layouts");
 
 uint64_t fnv(uint64_t h, const void* data, size_t n) {
     const uint8_t* p = (const uint8_t*)data;
@@ -183,6 +190,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
             geo = fnv(geo, info, sizeof(info));
             geo = fnv(geo, &m.userXform, sizeof(Mat4));
             if (ii < m_drawCloth.size() && m_drawCloth[ii][mi]) geo = fnv(geo, m_drawCloth[ii][mi]->data(), m_drawCloth[ii][mi]->size() * sizeof(Vertex));
+            if (mi < m_meshes.size()) geo = fnv(geo, &m_meshes[mi].dispKey, sizeof(uint64_t));
         }
     bool geometryChanged = geo != m_rtGeoHash;
     if (geometryChanged) {
@@ -196,15 +204,19 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
                 const Mesh& mesh = scene.meshes[mi];
                 if (!mesh.visible) continue;
                 const std::vector<Vertex>* cloth = ii < m_drawCloth.size() ? m_drawCloth[ii][mi] : nullptr;
-                const std::vector<Vertex>& verts = cloth ? *cloth : mesh.vertices;
-                if (verts.size() != mesh.vertices.size()) continue;
-                std::vector<Vertex> udimV;
-                const bool udim = scene.udimVertices((int)mi, udimV);
+                // the displaced copy (Height / Vector displacement) unless cloth moves the mesh
+                const GpuMesh& gm = m_meshes[mi];
+                const bool disp = !cloth && gm.dvb && !gm.dverts.empty() && gm.partStart.size() == mesh.parts.size();
+                const std::vector<Vertex>& verts = cloth ? *cloth : disp ? gm.dverts : mesh.vertices;
+                const std::vector<uint32_t>& indices = disp ? gm.dindices : mesh.indices;
+                const std::vector<Vertex>& rest = disp ? gm.dverts : mesh.vertices;
+                if (!disp && verts.size() != mesh.vertices.size()) continue;
                 // material of every triangle
-                std::vector<uint32_t> triMat(mesh.indices.size() / 3, 0);
-                for (const MeshPart& part : mesh.parts)
-                    for (uint32_t t = part.indexStart / 3; t < (part.indexStart + part.indexCount) / 3 && t < triMat.size(); t++)
-                        triMat[t] = (uint32_t)part.material;
+                std::vector<uint32_t> triMat(indices.size() / 3, 0);
+                for (size_t pi = 0; pi < mesh.parts.size(); pi++) {
+                    const uint32_t st = disp ? gm.partStart[pi] : mesh.parts[pi].indexStart, ct = disp ? gm.partCount[pi] : mesh.parts[pi].indexCount;
+                    for (uint32_t t = st / 3; t < (st + ct) / 3 && t < triMat.size(); t++) triMat[t] = (uint32_t)mesh.parts[pi].material;
+                }
                 for (uint32_t base : m_drawBases[ii][mi]) {
                     P.resize(verts.size()); N.resize(verts.size()); T.resize(verts.size());
                     for (size_t v = 0; v < verts.size(); v++) {
@@ -236,8 +248,8 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
                         Vec3 t = xf(vx.tan, 0.0f);
                         T[v] = { t.x, t.y, t.z, vx.tan[3] };
                     }
-                    for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
-                        uint32_t a = mesh.indices[t], b = mesh.indices[t + 1], c = mesh.indices[t + 2];
+                    for (size_t t = 0; t + 2 < indices.size(); t += 3) {
+                        uint32_t a = indices[t], b = indices[t + 1], c = indices[t + 2];
                         RtTri tr = {};
                         Vec3 e1 = P[b] - P[a], e2 = P[c] - P[a];
                         tr.v0[0] = P[a].x; tr.v0[1] = P[a].y; tr.v0[2] = P[a].z;
@@ -249,10 +261,10 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
                         const Vec3* ns[3] = { &N[a], &N[b], &N[c] };
                         float* dst[3] = { at.n0, at.n1, at.n2 };
                         for (int k = 0; k < 3; k++) { dst[k][0] = ns[k]->x; dst[k][1] = ns[k]->y; dst[k][2] = ns[k]->z; }
-                        const std::vector<Vertex>& uvs = udim ? udimV : verts;
-                        at.uv0[0] = uvs[a].uv[0]; at.uv0[1] = uvs[a].uv[1];
-                        at.uv1[0] = uvs[b].uv[0]; at.uv1[1] = uvs[b].uv[1];
-                        at.uv2[0] = uvs[c].uv[0]; at.uv2[1] = uvs[c].uv[1];
+                        at.uv0[0] = verts[a].uv[0]; at.uv0[1] = verts[a].uv[1];
+                        at.uv1[0] = verts[b].uv[0]; at.uv1[1] = verts[b].uv[1];
+                        at.uv2[0] = verts[c].uv[0]; at.uv2[1] = verts[c].uv[1];
+                        for (int k = 0; k < 3; k++) { at.rp0[k] = rest[a].pos[k]; at.rp1[k] = rest[b].pos[k]; at.rp2[k] = rest[c].pos[k]; }
                         Vec4 ta = { T[a].x + T[b].x + T[c].x, T[a].y + T[b].y + T[c].y, T[a].z + T[b].z + T[c].z, T[a].w };
                         at.tan[0] = ta.x; at.tan[1] = ta.y; at.tan[2] = ta.z; at.tan[3] = ta.w;
                         attrs.push_back(at);
@@ -384,6 +396,33 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         // a gloss map (or a roughness map marked Invert) reads as 1 - value
         if (m.glossMap != ((m.texInvert >> TexRoughness) & 1u)) g.flags[0] |= 128u;
         if (m.diffusionMode == 2) g.flags[0] |= 256u;   // unlit
+        // texture module (UDIM per map, triplanar) and reflection extras
+        {
+            uint32_t mask = 0; int cols = 0, rows = 0;
+            auto udimOf = [&](int t, int bit) {
+                if (t < 0 || t >= (int)scene.textures.size() || scene.textures[t].udimCols <= 0) return;
+                mask |= 1u << bit; cols = std::max(cols, scene.textures[t].udimCols); rows = std::max(rows, scene.textures[t].udimRows);
+            };
+            udimOf(m.texture, TexBase);
+            for (int k = 1; k < TexSlotCount; k++) udimOf(m.tex[k], k);
+            udimOf(m.texAnisoDir, TexExtraAniso);
+            g.flags2[0] = mask;
+            g.udim[0] = (float)std::max(cols, 1); g.udim[1] = (float)std::max(rows, 1);
+            g.tp[0] = m.texMode == 2 ? 1.0f : 0.0f; g.tp[1] = m.triplanarScale; g.tp[2] = m.triplanarSharpness; g.tp[3] = m.triplanarSpace == 1 ? 1.0f : 0.0f;
+            uint32_t lobe = 0;
+            int dirSlice = -1;
+            if (m.shading == 0 && m.reflectionLobe == 1) {
+                lobe |= 1;
+                dirSlice = on(m.texAnisoDir, TexExtraAniso);
+                if (dirSlice >= 0 && isSrgb(m.texAnisoDir)) dirSlice = -1;
+                if (dirSlice >= 0) { lobe |= 8; if (m.anisoSwapXY) lobe |= 16; }
+            }
+            if (m.shading == 0 && m.reflectionLobe == 2) lobe |= 2;
+            if (m.emissionMode == 3) lobe |= 4;
+            g.flags2[1] = lobe; g.flags2[2] = (uint32_t)dirSlice; g.flags2[3] = 0;
+            g.aniso[0] = std::clamp(m.anisotropy, -1.0f, 1.0f); g.aniso[1] = m.anisoAngle * 3.14159265f / 180.0f;
+            g.glint[0] = m.glintIntensity; g.glint[1] = std::clamp(m.glintDensity, 0.0f, 1.0f); g.glint[2] = std::max(1.0f, m.glintScale); g.glint[3] = m.glintRoughness;
+        }
     }
     ensureSBuf(m_rtMats, mats.size(), sizeof(RtMat));
     if (m_rtMats.buf) {

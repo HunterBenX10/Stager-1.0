@@ -269,8 +269,21 @@ public:
 
 private:
     struct GpuMesh { ID3D11Buffer* vb = nullptr; ID3D11Buffer* ib = nullptr; ID3D11Buffer* wib = nullptr; UINT wireCount = 0;
-                     ID3D11Buffer* smear = nullptr; ID3D11ShaderResourceView* smearSRV = nullptr; UINT smearCount = 0; };   // smear: painted mask (where it can smear)
+                     ID3D11Buffer* smear = nullptr; ID3D11ShaderResourceView* smearSRV = nullptr; UINT smearCount = 0;   // smear: painted mask (where it can smear)
+                     // Height / Vector displacement: the subdivided, displaced copy (drawn instead when there's no cloth)
+                     ID3D11Buffer* dvb = nullptr; ID3D11Buffer* dib = nullptr;
+                     std::vector<Vertex> dverts; std::vector<uint32_t> dindices;
+                     std::vector<uint32_t> partStart, partCount;
+                     uint64_t dispKey = 0; double dispTime = 0; };
     void createWireBuffer(const Mesh& mesh, GpuMesh& g);
+    void releaseDisplaced(GpuMesh& g);
+    void rebuildDisplaced(const Scene& scene, int mi, GpuMesh& g, uint64_t key);
+public:
+    // Rebuilds the displaced meshes whose materials changed (call once a frame before drawing)
+    void updateDisplacement(const Scene& scene);
+    size_t displacedTriangles(int mi) const { return mi >= 0 && mi < (int)m_meshes.size() ? m_meshes[mi].dindices.size() / 3 : 0; }
+private:
+    std::vector<int> m_texUdim;   // per texture: UDIM columns | rows << 8 (0: not an atlas)
 
     ID3D11Device* m_device = nullptr;
     ID3D11DeviceContext* m_ctx = nullptr;

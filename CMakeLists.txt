@@ -28,6 +28,7 @@ add_executable(Stager WIN32
   src/io/WebViewer.cpp
   src/io/stb_impl.cpp
   src/main.cpp
+  src/render/Displace.cpp
   src/render/RayTrace.cpp
   src/render/Renderer.cpp
   src/scene/Physics.cpp

@@ -262,6 +262,22 @@ static void visitState(App& app, Archive& ar) {
             }
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
+    // Triplanar, anisotropic / glint, height and vector displacement (1.1)
+    {
+        uint32_t tag = ar.load ? 0u : 0x3454414Du;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x3454414Du) {
+            uint32_t n = (uint32_t)app.scene.materials.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) {
+                Material tmp; Material& m = i < app.scene.materials.size() ? app.scene.materials[i] : tmp;
+                ar.pod(m.texMode); ar.pod(m.triplanarSpace); ar.pod(m.triplanarScale); ar.pod(m.triplanarSharpness);
+                ar.pod(m.reflectionLobe); ar.pod(m.anisotropy); ar.pod(m.texAnisoDir); ar.pod(m.anisoSwapXY);
+                ar.pod(m.glintIntensity); ar.pod(m.glintDensity); ar.pod(m.glintScale); ar.pod(m.glintRoughness);
+                ar.pod(m.dispScale); ar.pod(m.dispMid); ar.pod(m.dispSubdiv); ar.pod(m.dispSmooth); ar.pod(m.dispRecalcNormals);
+                ar.pod(m.texVector); ar.pod(m.vectorSpace);
+            }
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
     rbVisit(app, ar);
 }
 

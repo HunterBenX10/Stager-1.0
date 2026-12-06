@@ -134,7 +134,7 @@ struct Material {
     float detailStrength = 1.0f;
     bool detailFlipY = false;
     // Displacement: parallax (occlusion) mapping from a height map, like Marmoset's Parallax
-    int displacement = 0;             // 0 none, 1 parallax
+    int displacement = 0;             // 0 none, 1 parallax, 2 height, 3 vector
     int texHeight = -1;
     uint8_t heightChannel = 0;
     float pomDepth = 0.05f;           // in UV units at scale 1
@@ -154,8 +154,30 @@ struct Material {
     int emissionMode = 0;             // 0 None, 1 Emissive, 2 Heat
     float heatKelvin = 1800.0f;
     int transparencyMode = 0;         // 0 None, 1 Cutout, 2 Dither, 3 Fade
+    // Texture module: 0 UV, 1 UDIM (tile sets load as one atlas), 2 Triplanar (no UVs needed)
+    int texMode = 0;
+    int triplanarSpace = 0;           // 0 object (sticks to the model, also when it's skinned), 1 world
+    float triplanarScale = 1.0f;      // repeats per meter
+    float triplanarSharpness = 4.0f;  // how hard the three projections blend at the corners
+    // Reflection lobe of the GGX model: 0 GGX, 1 Anisotropic, 2 Glint (sparkles)
+    int reflectionLobe = 0;
+    float anisotropy = 0.6f;          // -1..1: stretched across / along the direction
+    int texAnisoDir = -1;             // direction map (RG = a 2D direction in tangent space)
+    bool anisoSwapXY = false;
+    float glintIntensity = 1.0f;
+    float glintDensity = 0.35f;       // how many cells hold a sparkle (0..1)
+    float glintScale = 120.0f;        // sparkle cells per UV unit
+    float glintRoughness = 0.12f;     // how much the sparkles' facets tilt (more = more of them light up)
+    // Height / Vector displacement: the mesh is subdivided and moved (real geometry: silhouette, shadows, ray tracing)
+    float dispScale = 0.5f;           // cm at full white (height) / at a vector length of 1
+    float dispMid = 0.5f;             // the height that stays on the surface
+    int dispSubdiv = 4;               // each triangle is split into dispSubdiv^2
+    bool dispSmooth = true;           // Phong tessellation: rounds the new triangles first
+    bool dispRecalcNormals = false;   // shade with the displaced shape's own normals
+    int texVector = -1;               // vector displacement map
+    int vectorSpace = 0;              // 0 tangent, 1 object
 };
-enum { TexExtraDetail = 16, TexExtraDetailMask = 17, TexExtraHeight = 18 };   // texOff / texInvert bits of the extra maps
+enum { TexExtraDetail = 16, TexExtraDetailMask = 17, TexExtraHeight = 18, TexExtraAniso = 19, TexExtraVector = 20 };   // texOff / texInvert bits of the extra maps
 
 // Normal map convention from the image: 0 OpenGL (Y+), 1 DirectX (Y-), -1 can't tell.
 // The file name decides when it says ("_dx", "directx", "_gl", "opengl"); otherwise the map is read:

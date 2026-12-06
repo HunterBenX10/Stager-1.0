@@ -57,7 +57,7 @@ void addGlowLights(App& app, RenderSettings& s) {
         const Material* em = nullptr;
         for (const MeshPart& p : m.parts) {
             const Material& mt = sc.materials[p.material];
-            if (mt.emitLight && mt.emissiveStrength > 0.01f && (!em || mt.emissiveStrength > em->emissiveStrength)) em = &mt;
+            if (mt.emitLight && mt.emissionMode != 3 && mt.emissiveStrength > 0.01f && (!em || mt.emissiveStrength > em->emissiveStrength)) em = &mt;
         }
         if (!em) continue;
         float col[3] = { em->emissive[0], em->emissive[1], em->emissive[2] };

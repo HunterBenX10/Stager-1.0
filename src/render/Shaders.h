@@ -83,6 +83,11 @@ cbuffer DrawCB : register(b1)
     float4 gPom;       // parallax: depth, depth centre, contrast, contrast centre
     float4 gPom2;      // parallax: offset, march steps; detail strength; -
     uint4  gTexFlags2; // x: 1 height map, 2 detail normal, 4 detail mask, 8 detail flip Y; y: invert bits (TexChan slots); z: height channel | detail mask channel << 2
+    float4 gTP;        // triplanar: on, repeats per meter, blend sharpness, space (0 object, 1 world)
+    float4 gUdim;      // UDIM atlas: columns, rows
+    uint4  gTexFlags3; // x: maps that are UDIM atlases (bit = slot); y: 1 anisotropic, 2 glint, 4 fluorescent, 8 direction map, 16 swap X/Y
+    float4 gAniso;     // anisotropy, direction (radians)
+    float4 gGlint;     // intensity, density, cells per UV unit, facet tilt
 };
 Texture2D gBehind : register(t19);
 
@@ -142,6 +147,7 @@ Texture2D gSheenTex : register(t15);
 Texture2D gHeightTex : register(t16);
 Texture2D gDetailTex : register(t17);
 Texture2D gDetailMaskTex : register(t20);
+Texture2D gAnisoTex : register(t21);
 // One value from a map, from the channel picked in the material (R, G, B or alpha)
 float TexChan(float4 t, uint slot)
 {
@@ -161,12 +167,102 @@ float2 MatUV(float2 uv)
 static float3 g_sssTint = 1.0;
 static float g_transMul = 1.0;
 static float g_sheenMul = 1.0;
+
 Texture2D gEnvTex : register(t10);
 StructuredBuffer<float4> gAccumBuf : register(t11);
 Texture2D gPostTex : register(t12);
 SamplerState gLinear : register(s0);
 SamplerComparisonState gShadowSampler : register(s1);
 SamplerState gClamp : register(s2);
+
+// Map sampling for the Texture module: UV (tiling), UDIM atlases (per map) or Triplanar (three projections).
+// Set up once at the top of PSMain; every map of the material goes through MS().
+static float2 g_muv, g_dx, g_dy;
+static bool g_tpOn = false;
+static float3 g_tpW = float3(0, 0, 1);
+static float2 g_tpUV[3], g_tpDx[3], g_tpDy[3];
+float2 UdimUV(float2 uv)
+{
+    float vm = 1.0 - uv.y;
+    float2 t = clamp(floor(float2(uv.x, vm)), 0.0, gUdim.xy - 1.0);
+    float2 f = clamp(float2(uv.x, vm) - t, 0.001, 0.999);
+    return float2((t.x + f.x) / gUdim.x, 1.0 - (t.y + f.y) / gUdim.y);
+}
+float4 MS(Texture2D t, uint slot)
+{
+    if (g_tpOn) {
+        float4 r = 0;
+        [unroll] for (int k = 0; k < 3; k++) r += t.SampleGrad(gLinear, g_tpUV[k], g_tpDx[k], g_tpDy[k]) * g_tpW[k];
+        return r;
+    }
+    if ((gTexFlags3.x >> slot) & 1u) {
+        float2 sc = 1.0 / max(gUdim.xy, 1.0);
+        return t.SampleGrad(gLinear, UdimUV(g_muv), g_dx * sc, g_dy * sc);
+    }
+    return t.SampleGrad(gLinear, g_muv, g_dx, g_dy);
+}
+void SetupTriplanar(float3 P, float3 Nn)
+{
+    float k = max(gTP.y, 1e-4);
+    float3 w = pow(abs(Nn), max(gTP.z, 1.0));
+    g_tpW = w / (w.x + w.y + w.z + 1e-8);
+    g_tpUV[0] = float2(P.z, -P.y) * k; g_tpUV[1] = float2(P.x, -P.z) * k; g_tpUV[2] = float2(P.x, -P.y) * k;
+    [unroll] for (int i = 0; i < 3; i++) { g_tpDx[i] = ddx(g_tpUV[i]); g_tpDy[i] = ddy(g_tpUV[i]); }
+}
+// A normal map in triplanar: each projection's tangent normal swizzled onto its axis (whiteout blend, Golus)
+float3 UnpackNrm(float4 c, uint flags, float strength)
+{
+    float3 nt = c.xyz * 2.0 - 1.0;
+    if (flags & 64) nt.y = -nt.y;
+    if (flags & 256) nt.x = -nt.x;
+    if (flags & 512) nt.z = -nt.z;
+    nt.xy *= strength;
+    return nt;
+}
+float3 TriplanarNormal(Texture2D t, uint flags, float strength, float3 Nn, bool detail, float detailW, float2 detailScale)
+{
+    float3 tn[3];
+    [unroll] for (int k = 0; k < 3; k++) {
+        float2 sc = detail ? detailScale : float2(1, 1);
+        tn[k] = UnpackNrm(t.SampleGrad(gLinear, g_tpUV[k] * sc, g_tpDx[k] * sc, g_tpDy[k] * sc), detail ? (gTexFlags2.x & 8u ? 64u : 0u) : flags, detail ? detailW : strength);
+    }
+    float3 x = float3(tn[0].xy + Nn.zy, abs(tn[0].z) * Nn.x);
+    float3 y = float3(tn[1].xy + Nn.xz, abs(tn[1].z) * Nn.y);
+    float3 z = float3(tn[2].xy + Nn.xy, abs(tn[2].z) * Nn.z);
+    return normalize(x.zyx * g_tpW.x + y.xzy * g_tpW.y + z.xyz * g_tpW.z);
+}
+
+// Anisotropic GGX (Burley) and glints, for DirectLight. Set per pixel in PSMain.
+static bool g_anisoOn = false;
+static float g_anisoAmt = 0;
+static float3 g_aT = float3(1, 0, 0), g_aB = float3(0, 1, 0);
+static bool g_glintOn = false;
+static float2 g_glintUV = 0;
+static float g_glintFoot = 0;
+static float3 g_gT = float3(1, 0, 0), g_gB = float3(0, 1, 0);
+float2 Hash22(float2 p)
+{
+    float3 q = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return frac((q.xx + q.yz) * q.zy);
+}
+// Sparkles: a grid of cells over the UVs; some hold a tiny tilted mirror facet that flashes when the
+// light reflects off it towards the eye. Fades out when the cells get smaller than a pixel.
+float GlintTerm(float3 N, float3 H)
+{
+    float2 cell = floor(g_glintUV), f = frac(g_glintUV);
+    float2 h1 = Hash22(cell), h2 = Hash22(cell + 17.31), h3 = Hash22(cell + 5.17);
+    if (h1.x > gGlint.y) return 0;
+    float2 c = 0.25 + 0.5 * h2;
+    float r = 0.10 + 0.10 * h1.y;
+    float pixel = max(g_glintFoot, 1e-3);
+    float dot2 = saturate((r - length(f - c)) / pixel + 0.5);
+    float fade = saturate(1.6 - g_glintFoot);
+    float2 tilt = (h3 * 2.0 - 1.0) * gGlint.w;
+    float3 mn = normalize(N + g_gT * tilt.x + g_gB * tilt.y);
+    float flash = smoothstep(0.9955, 0.9995, saturate(dot(mn, H)));
+    return gGlint.x * dot2 * fade * flash * 25.0;
+}
 // Parallax occlusion mapping from the height map (Marmoset's Parallax): marches the view ray through
 // the height field and returns where it lands. The surface's UV gradients come from screen-space
 // derivatives, so it works whatever the tangents, mirroring or tiling.
@@ -283,6 +379,11 @@ struct VSOut
     float3 nrm      : TEXCOORD1;
     float2 uv       : TEXCOORD2;
     float4 tan      : TEXCOORD3;
+    float3 objPos   : TEXCOORD4;   // rest (bind) pose position: triplanar maps stick to a moving model
+    float3 objNrm   : TEXCOORD5;
+    float3 oX       : TEXCOORD6;   // the rest space's axes in the world (object-space triplanar normals)
+    float3 oY       : TEXCOORD7;
+    float3 oZ       : TEXCOORD8;
 };
 
 VSOut VSMain(VSIn v)
@@ -290,6 +391,15 @@ VSOut VSMain(VSIn v)
     VSOut o;
     float3 wp, wn, wt;
     SkinT(v, wp, wn, wt);
+    {
+        float3x4 m = BoneMatrix(v.bones.x) * v.weights.x;
+        if (v.weights.y > 0) m += BoneMatrix(v.bones.y) * v.weights.y;
+        if (v.weights.z > 0) m += BoneMatrix(v.bones.z) * v.weights.z;
+        if (v.weights.w > 0) m += BoneMatrix(v.bones.w) * v.weights.w;
+        o.oX = mul((float3x3)m, float3(1, 0, 0)); o.oY = mul((float3x3)m, float3(0, 1, 0)); o.oZ = mul((float3x3)m, float3(0, 0, 1));
+    }
+    o.objPos = v.pos;
+    o.objNrm = v.nrm;
     wp += SmearOffset(v.pos, v.weights, v.bones, wp, wn) * (gInfo.y ? gSmearMask[v.vid] : 1.0);
     o.pos = mul(gViewProj, float4(wp, 1.0));
     o.worldPos = wp;
@@ -489,7 +599,20 @@ float3 DirectLight(float3 N, float3 V, float3 L, float3 radiance, float3 albedo,
     float NdotH = saturate(dot(N, H));
     float a = rough * rough;
     float3 F = F_Schlick(f0, saturate(dot(V, H)));
-    float3 spec = D_GGX(NdotH, a) * G_Smith(NdotV, NdotL, rough) * F / (4.0 * NdotV * NdotL + 1e-4) * specScale;
+    float3 spec;
+    if (g_anisoOn) {
+        // Burley's anisotropic GGX with the height-correlated Smith visibility
+        float an = abs(g_anisoAmt), aspect = sqrt(1.0 - 0.9 * an);
+        float ax = max(a / aspect, 0.002), ay = max(a * aspect, 0.002);
+        float3 T = g_anisoAmt >= 0 ? g_aT : g_aB, B = g_anisoAmt >= 0 ? g_aB : g_aT;
+        float th = dot(T, H) / ax, bh = dot(B, H) / ay;
+        float dd = th * th + bh * bh + NdotH * NdotH;
+        float D = 1.0 / (PI * ax * ay * dd * dd);
+        float lv = NdotL * sqrt(ax * ax * dot(T, V) * dot(T, V) + ay * ay * dot(B, V) * dot(B, V) + NdotV * NdotV);
+        float ll = NdotV * sqrt(ax * ax * dot(T, L) * dot(T, L) + ay * ay * dot(B, L) * dot(B, L) + NdotL * NdotL);
+        spec = D * (0.5 / (lv + ll + 1e-5)) * F * specScale;
+    } else spec = D_GGX(NdotH, a) * G_Smith(NdotV, NdotL, rough) * F / (4.0 * NdotV * NdotL + 1e-4) * specScale;
+    if (g_glintOn) spec += GlintTerm(N, H) * lerp(float3(1, 1, 1), f0 / max(max(f0.r, f0.g), max(f0.b, 1e-3)), metal) * specScale;
     float3 kd = (1.0 - F) * (1.0 - metal);
     return (kd * albedo / PI + spec) * radiance * NdotL * PI;
 }
@@ -580,14 +703,21 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     float2 muv = MatUV(i.uv);
     float2 muvDx = ddx(muv), muvDy = ddy(muv);
     float3 wpDx = ddx(i.worldPos), wpDy = ddy(i.worldPos);
-    if ((flags2 & 1u) && front) muv = ParallaxUV(muv, i.worldPos, normalize(i.nrm), muvDx, muvDy, wpDx, wpDy);
-    float4 tex = gMaterial.z > 0.5 ? gBaseTex.SampleGrad(gLinear, muv, muvDx, muvDy) : float4(1, 1, 1, 1);
+    const float uvFoot = max(length(ddx(i.uv)), length(ddy(i.uv)));
+    // Triplanar: three projections in the rest pose (object) or the world; set up before any branch (derivatives)
+    const bool worldTp = gTP.w > 0.5;
+    float3 tpN = normalize(worldTp ? i.nrm : i.objNrm);
+    SetupTriplanar(worldTp ? i.worldPos : i.objPos, tpN);
+    g_tpOn = gTP.x > 0.5;
+    if ((flags2 & 1u) && front && !g_tpOn) muv = ParallaxUV(muv, i.worldPos, normalize(i.nrm), muvDx, muvDy, wpDx, wpDy);
+    g_muv = muv; g_dx = muvDx; g_dy = muvDy;
+    float4 tex = gMaterial.z > 0.5 ? MS(gBaseTex, 0) : float4(1, 1, 1, 1);
     if (gMaterial.z > 1.5) tex.rgb = float3(1, 1, 1);
     float alpha = gBaseColor.a * tex.a;
-    if (flags & 128) alpha = gBaseColor.a * TexChan(gOpacityTex.SampleGrad(gLinear, muv, muvDx, muvDy), 3);
-    if (gTexChan.y & 1u) g_sssTint = SrgbToLinear(gScatterTex.SampleGrad(gLinear, muv, muvDx, muvDy).rgb);
-    if (gTexChan.y & 2u) g_transMul = TexChan(gTransTex.SampleGrad(gLinear, muv, muvDx, muvDy), 4);
-    if (gTexChan.y & 4u) g_sheenMul = TexChan(gSheenTex.SampleGrad(gLinear, muv, muvDx, muvDy), 5);
+    if (flags & 128) alpha = gBaseColor.a * TexChan(MS(gOpacityTex, 7), 3);
+    if (gTexChan.y & 1u) g_sssTint = SrgbToLinear(MS(gScatterTex, 8).rgb);
+    if (gTexChan.y & 2u) g_transMul = TexChan(MS(gTransTex, 9), 4);
+    if (gTexChan.y & 4u) g_sheenMul = TexChan(MS(gSheenTex, 10), 5);
     bool sHair = gSubsurface.w > 1.5;
     if (sHair && gTipCol.w > 0.5) {
         float dt, dx, ds;
@@ -612,12 +742,18 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     float metal = gMaterial.y;
     float ao = 1.0;
     if (flags & 2) {
-        float3 orm = gOrmTex.SampleGrad(gLinear, muv, muvDx, muvDy).rgb;
+        float3 orm = MS(gOrmTex, 2).rgb;
         ao = orm.r; rough *= orm.g; metal *= orm.b;
     }
-    if (flags & 4) rough *= TexChan(gRoughTex.SampleGrad(gLinear, muv, muvDx, muvDy), 0);
-    if (flags & 8) metal *= TexChan(gMetalTex.SampleGrad(gLinear, muv, muvDx, muvDy), 1);
-    if (flags & 16) ao *= TexChan(gAoTex.SampleGrad(gLinear, muv, muvDx, muvDy), 2);
+    if (flags & 4) rough *= TexChan(MS(gRoughTex, 3), 0);
+    if (flags & 8) metal *= TexChan(MS(gMetalTex, 4), 1);
+    if (flags & 16) ao *= TexChan(MS(gAoTex, 5), 2);
+    // Emission: Fluorescent - glows with the light that falls on it (added to the diffuse colour, not on top)
+    if ((gTexFlags3.y & 4u) && gEmissive.w > 0) {
+        float3 fl = SrgbToLinear(gEmissive.rgb) * gEmissive.w;
+        if (flags & 32) fl *= MS(gEmissiveTex, 6).rgb;
+        albedo += fl * (1.0 - metal);
+    }
     ao = lerp(1.0, ao, gMaterial2.z);
     rough = clamp(rough + gExtra.x, 0.04, 1.0);
     metal = saturate(metal);
@@ -628,10 +764,20 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     bool hasT = dot(Tg, Tg) > 1e-10;
     Tg = hasT ? normalize(Tg) : normalize(cross(N, abs(N.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
     float3 Bt = cross(N, Tg) * (i.tan.w < 0 ? -1.0 : 1.0);
-    if (((flags & 1) || (flags2 & 2u)) && hasT) {
+    if (g_tpOn && ((flags & 1) || (flags2 & 2u))) {
+        // triplanar normals: built in the projection space, then into the world
+        float3 n = tpN;
+        if (flags & 1) n = TriplanarNormal(gNormalTex, flags, gMaterial2.y, n, false, 0, float2(1, 1));
+        if (flags2 & 2u) {
+            float w = gPom2.z;
+            if (flags2 & 4u) w *= Chan4(MS(gDetailMaskTex, 17), (gTexFlags2.z >> 2) & 3u);
+            n = TriplanarNormal(gDetailTex, flags, 1.0, n, true, w, gUVRot.zw);
+        }
+        N = worldTp ? n : normalize(i.oX * n.x + i.oY * n.y + i.oZ * n.z);
+    } else if (((flags & 1) || (flags2 & 2u)) && hasT) {
         float3 nt = float3(0, 0, 1);
         if (flags & 1) {
-            nt = gNormalTex.SampleGrad(gLinear, muv, muvDx, muvDy).xyz * 2.0 - 1.0;
+            nt = MS(gNormalTex, 1).xyz * 2.0 - 1.0;
             if (flags & 64) nt.y = -nt.y;
             if (flags & 256) nt.x = -nt.x;
             if (flags & 512) nt.z = -nt.z;
@@ -644,12 +790,32 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             float3 nd = gDetailTex.SampleGrad(gLinear, duv, muvDx * gUVRot.zw, muvDy * gUVRot.zw).xyz * 2.0 - 1.0;
             if (flags2 & 8u) nd.y = -nd.y;
             float w = gPom2.z;
-            if (flags2 & 4u) w *= Chan4(gDetailMaskTex.SampleGrad(gLinear, muv, muvDx, muvDy), (gTexFlags2.z >> 2) & 3u);
+            if (flags2 & 4u) w *= Chan4(MS(gDetailMaskTex, 17), (gTexFlags2.z >> 2) & 3u);
             nd = normalize(float3(nd.xy * w, max(nd.z, 0.05)));
             float3 t = nt + float3(0, 0, 1), u = nd * float3(-1, -1, 1);
             nt = normalize(t * dot(t, u) / max(t.z, 1e-4) - u);
         }
         N = normalize(Tg * nt.x + Bt * nt.y + N * max(nt.z, 0.05));
+    }
+    // Reflection: Anisotropic (direction from the angle and the direction map) / Glint
+    g_anisoOn = (gTexFlags3.y & 1u) != 0 && gSubsurface.w < 0.5;
+    if (g_anisoOn) {
+        float2 d = float2(cos(gAniso.y), sin(gAniso.y));
+        if (gTexFlags3.y & 8u) {
+            float2 m = MS(gAnisoTex, 19).rg * 2.0 - 1.0;
+            if (gTexFlags3.y & 16u) m = m.yx;
+            if (dot(m, m) > 1e-6) { m = normalize(m); d = float2(m.x * d.x - m.y * d.y, m.x * d.y + m.y * d.x); }
+        }
+        float3 t = Tg * d.x + Bt * d.y;
+        g_aT = normalize(t - N * dot(N, t));
+        g_aB = cross(N, g_aT);
+        g_anisoAmt = gAniso.x;
+    }
+    g_glintOn = (gTexFlags3.y & 2u) != 0 && gSubsurface.w < 0.5 && gGlint.x > 0;
+    if (g_glintOn) {
+        g_glintUV = i.uv * gGlint.z;
+        g_glintFoot = uvFoot * gGlint.z;
+        g_gT = normalize(Tg - N * dot(N, Tg)); g_gB = cross(N, g_gT);
     }
     float shSeed = 0;
     if (sHair) {
@@ -746,6 +912,11 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
         float3 specColor = EnvBRDFApprox(f0, rough, NdotV);
         float3 kd = (1.0 - specColor) * (1.0 - metal);
         float3 R = reflect(-V, N);
+        if (g_anisoOn) {
+            float3 B = g_anisoAmt >= 0 ? g_aB : g_aT;
+            float3 at = cross(B, V), an = cross(at, B);
+            R = reflect(-V, normalize(lerp(N, an, abs(g_anisoAmt) * saturate(rough * 4.0))));
+        }
         float occl = lerp(0.6, 1.0, shadow);
         color += kd * albedo * irradiance * ao;
         if (gBounce.w > 0.001) {
@@ -763,6 +934,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             color += sheenCol * pow(1.0 - NdotV, 4.0) * irradiance * ao * 0.8;
 
         float coat = gCoat.x;
+        g_anisoOn = false; g_glintOn = false;   // the clear coat on top is plain GGX
         if (coat > 0.001 && !hair) {
             float cr = clamp(gCoat.y, 0.02, 1.0);
             float3 cf0 = float3(0.04, 0.04, 0.04);
@@ -830,9 +1002,9 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
         float fr = pow(1.0 - saturate(dot(N, V)), max(gRootCol.w, 0.5));
         color += SrgbToLinear(gFresnelCol.rgb) * gShineCol.w * fr;
     }
-    if (gEmissive.w > 0) {
+    if (gEmissive.w > 0 && !(gTexFlags3.y & 4u)) {
         float3 e = SrgbToLinear(gEmissive.rgb);
-        if (flags & 32) e *= gEmissiveTex.SampleGrad(gLinear, muv, muvDx, muvDy).rgb;
+        if (flags & 32) e *= MS(gEmissiveTex, 6).rgb;
         color += e * gEmissive.w;
     }
 
@@ -884,8 +1056,9 @@ void PSShadow(ShadowOut i)
 {
     if (gMaterial.w > 0.5) {
         float a = gBaseColor.a;
-        if (gTexFlags.x & 128) a *= TexChan(gOpacityTex.Sample(gLinear, MatUV(i.uv)), 3);
-        else if (gMaterial.z > 0.5) a *= gBaseTex.Sample(gLinear, MatUV(i.uv)).a;
+        float2 suv = MatUV(i.uv);
+        if (gTexFlags.x & 128) a *= TexChan(gOpacityTex.Sample(gLinear, ((gTexFlags3.x >> 7) & 1u) ? UdimUV(suv) : suv), 3);
+        else if (gMaterial.z > 0.5) a *= gBaseTex.Sample(gLinear, (gTexFlags3.x & 1u) ? UdimUV(suv) : suv).a;
         if (gSubsurface.w > 1.5) a = min(a, SHairCut(i.uv));
         clip(a - gCoat.w);
     }
@@ -1403,7 +1576,7 @@ cbuffer RtCB : register(b0)
 
 struct Node { float3 bmin; uint left; float3 bmax; uint count; };
 struct Tri  { float3 v0; uint mat; float3 e1; uint pad0; float3 e2; float pad1; };
-struct Attr { float3 n0; float3 n1; float3 n2; float2 uv0; float2 uv1; float2 uv2; float4 tan; float pad; };
+struct Attr { float3 n0; float3 n1; float3 n2; float2 uv0; float2 uv1; float2 uv2; float4 tan; float pad; float3 rp0; float3 rp1; float3 rp2; float3 pad2; };
 struct Mat
 {
     float4 base;
@@ -1428,6 +1601,11 @@ struct Mat
     float4 trans2;
     float4 glass;
     float4 glassCol;
+    float4 tp;      // triplanar: on, repeats per meter, sharpness, space
+    float4 udim;    // UDIM atlas columns, rows
+    uint4 flags2;   // x: UDIM maps, y: 1 aniso 2 glint 4 fluorescent 8 direction map 16 swap, z: direction map slice
+    float4 aniso;
+    float4 glint;
 };
 
 StructuredBuffer<Node> gNodes : register(t0);
@@ -1482,6 +1660,43 @@ float2 MatUV(Mat m, float2 uv)
     return float2(p.x * c - p.y * s, p.x * s + p.y * c) + float2(m.film.w, m.glassCol.w);
 }
 
+// Texture module per hit: UDIM atlases (per map) and triplanar (three projections)
+static bool g_tpOn = false;
+static float3 g_tpW = float3(0, 0, 1);
+static float2 g_tpUV[3];
+static uint g_udimMask = 0;
+static float2 g_udim = float2(1, 1);
+float2 UdimUV(float2 uv)
+{
+    float vm = 1.0 - uv.y;
+    float2 t = clamp(floor(float2(uv.x, vm)), 0.0, g_udim - 1.0);
+    float2 f = clamp(float2(uv.x, vm) - t, 0.001, 0.999);
+    return float2((t.x + f.x) / g_udim.x, 1.0 - (t.y + f.y) / g_udim.y);
+}
+float4 TexB(int slice, uint slot, float2 uv, float lod)
+{
+    if (g_tpOn) return SampleBase(slice, g_tpUV[0], lod) * g_tpW.x + SampleBase(slice, g_tpUV[1], lod) * g_tpW.y + SampleBase(slice, g_tpUV[2], lod) * g_tpW.z;
+    return SampleBase(slice, ((g_udimMask >> slot) & 1u) ? UdimUV(uv) : uv, lod);
+}
+float4 TexD(int slice, uint slot, float2 uv, float lod)
+{
+    if (g_tpOn) return SampleData(slice, g_tpUV[0], lod) * g_tpW.x + SampleData(slice, g_tpUV[1], lod) * g_tpW.y + SampleData(slice, g_tpUV[2], lod) * g_tpW.z;
+    return SampleData(slice, ((g_udimMask >> slot) & 1u) ? UdimUV(uv) : uv, lod);
+}
+// Maps vector v from frame (b1, b2, bn) to frame (a1, a2, an): rest pose <-> posed triangle
+float3 Remap(float3 a1, float3 a2, float3 an, float3 b1, float3 b2, float3 bn, float3 v)
+{
+    float3 c0 = cross(b2, bn), c1 = cross(bn, b1), c2 = cross(b1, b2);
+    float det = dot(b1, c0);
+    if (abs(det) < 1e-20) return v;
+    return (a1 * dot(c0, v) + a2 * dot(c1, v) + an * dot(c2, v)) / det;
+}
+float2 Hash22(float2 p)
+{
+    float3 q = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return frac((q.xx + q.yz) * q.zy);
+}
 float Hash11(float x) { return frac(sin(x * 127.1 + 11.7) * 43758.5453); }
 void SHairCoords(Mat m, float2 uv, out float tip, out float x, out float seed)
 {
@@ -1506,8 +1721,10 @@ float AlphaAt(Mat m, float2 uv)
 {
     float a = m.base.a;
     if (m.extra.y > 1.5) a = min(a, SHairCut(m, uv));
-    if (m.texB.w >= 0) a *= SampleData(m.texB.w, MatUV(m, uv), 1).r;
-    else if (m.texA.x >= 0) a *= SampleBase(m.texA.x, MatUV(m, uv), 1).a;
+    float2 muv = MatUV(m, uv);
+    g_udim = max(m.udim.xy, 1.0);
+    if (m.texB.w >= 0) a *= SampleData(m.texB.w, ((m.flags2.x >> 7) & 1u) ? UdimUV(muv) : muv, 1).r;
+    else if (m.texA.x >= 0) a *= SampleBase(m.texA.x, (m.flags2.x & 1u) ? UdimUV(muv) : muv, 1).a;
     return a;
 }
 
@@ -1645,6 +1862,8 @@ struct Surface
     float3 sheen; float sheenRough; float3 film;
     float3 transCol; float trans; float transDepth;
     float glass; float ior; float disp; float3 glassCol;
+    float aniso; float3 aT; float3 aB;            // anisotropic GGX
+    float4 glint; float2 guv; float3 gT; float3 gB; // glints
 };
 
 float3 RtThinFilm(float cosV, float thicknessNm, float ior)
@@ -1725,7 +1944,31 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
     float k = (s.rough + 1) * (s.rough + 1) / 8.0;
     float3 F = F_Schlick(f0, VdotH);
     float specScale = lerp(s.spec, 1.0, s.metal);
-    float3 sp = D_GGX(NdotH, a) * G1(NdotV, k) * G1(NdotL, k) * F / (4.0 * NdotV * NdotL + 1e-4) * specScale;
+    float3 sp;
+    if (s.aniso != 0) {
+        // Burley's anisotropic GGX with the height-correlated Smith visibility
+        float an = abs(s.aniso), aspect = sqrt(1.0 - 0.9 * an);
+        float ax = max(a / aspect, 0.002), ay = max(a * aspect, 0.002);
+        float3 Ta = s.aniso >= 0 ? s.aT : s.aB, Ba = s.aniso >= 0 ? s.aB : s.aT;
+        float th = dot(Ta, H) / ax, bh = dot(Ba, H) / ay;
+        float dd = th * th + bh * bh + NdotH * NdotH;
+        float D = 1.0 / (PI * ax * ay * dd * dd);
+        float tv = dot(Ta, V), bv = dot(Ba, V), tl = dot(Ta, L), bl = dot(Ba, L);
+        float lv = NdotL * sqrt(ax * ax * tv * tv + ay * ay * bv * bv + NdotV * NdotV);
+        float ll = NdotV * sqrt(ax * ax * tl * tl + ay * ay * bl * bl + NdotL * NdotL);
+        sp = D * (0.5 / (lv + ll + 1e-5)) * F * specScale;
+    } else sp = D_GGX(NdotH, a) * G1(NdotV, k) * G1(NdotL, k) * F / (4.0 * NdotV * NdotL + 1e-4) * specScale;
+    if (s.glint.x > 0) {
+        // sparkles: tilted mirror facets in some UV cells (the samples average them, so no fade is needed)
+        float2 cell = floor(s.guv), f = frac(s.guv);
+        float2 h1 = Hash22(cell), h2 = Hash22(cell + 17.31), h3 = Hash22(cell + 5.17);
+        if (h1.x <= s.glint.y && length(f - (0.25 + 0.5 * h2)) < 0.10 + 0.10 * h1.y) {
+            float2 tilt = (h3 * 2.0 - 1.0) * s.glint.w;
+            float3 mn = normalize(s.N + s.gT * tilt.x + s.gB * tilt.y);
+            float flash = smoothstep(0.9955, 0.9995, saturate(dot(mn, H)));
+            sp += s.glint.x * flash * 25.0 * lerp(float3(1, 1, 1), f0 / max(max(f0.r, f0.g), max(f0.b, 1e-3)), s.metal) * specScale;
+        }
+    }
     float3 kd = (1.0 - F) * (1.0 - s.metal);
     col += (kd * s.albedo / PI + sp) * NdotL * PI;
     if (s.sheenRough >= 0 && dot(s.sheen, 1) > 0.001)
@@ -1763,15 +2006,30 @@ Surface GetSurface(Hit h, float3 d, float lod)
     if (dot(N, Ng) < 0) N = Ng;
     bool tex = gOpts.z > 0.5;
     s.P = tr.v0 + tr.e1 * h.u + tr.e2 * h.v;
+    // texture module: UDIM per map; triplanar in the rest pose (object) or the world
+    g_udimMask = m.flags2.x; g_udim = max(m.udim.xy, 1.0);
+    g_tpOn = m.tp.x > 0.5;
+    const bool objTp = m.tp.w < 0.5;
+    float3 re1 = at.rp1 - at.rp0, re2 = at.rp2 - at.rp0;
+    float3 rNg = normalize(cross(re1, re2)), wNg = normalize(cross(tr.e1, tr.e2));
+    float3 tpN = N;
+    if (g_tpOn) {
+        float3 tpP = objTp ? at.rp0 * w + at.rp1 * h.u + at.rp2 * h.v : s.P;
+        tpN = objTp ? normalize(Remap(re1, re2, rNg, tr.e1, tr.e2, wNg, N)) : N;
+        float3 ww = pow(abs(tpN), max(m.tp.z, 1.0));
+        g_tpW = ww / (ww.x + ww.y + ww.z + 1e-8);
+        float k = max(m.tp.y, 1e-4);
+        g_tpUV[0] = float2(tpP.z, -tpP.y) * k; g_tpUV[1] = float2(tpP.x, -tpP.z) * k; g_tpUV[2] = float2(tpP.x, -tpP.y) * k;
+    }
     s.albedo = m.base.rgb;
-    if (tex && m.texA.x >= 0) s.albedo *= SampleBase(m.texA.x, muv, lod).rgb;
+    if (tex && m.texA.x >= 0) s.albedo *= TexB(m.texA.x, 0, muv, lod).rgb;
     s.rough = m.params.x; s.metal = m.params.y; s.spec = m.params.z;
     float ao = 1;
     if (tex) {
-        if (m.texA.z >= 0) { float3 orm = SampleData(m.texA.z, muv, lod).rgb; ao = orm.r; s.rough *= orm.g; s.metal *= orm.b; }
-        if (m.texA.w >= 0) { float r = SampleData(m.texA.w, muv, lod).r; s.rough *= (m.flags.x & 128) ? 1.0 - r : r; }
-        if (m.texB.x >= 0) s.metal *= SampleData(m.texB.x, muv, lod).r;
-        if (m.texB.y >= 0) ao *= SampleData(m.texB.y, muv, lod).r;
+        if (m.texA.z >= 0) { float3 orm = TexD(m.texA.z, 2, muv, lod).rgb; ao = orm.r; s.rough *= orm.g; s.metal *= orm.b; }
+        if (m.texA.w >= 0) { float r = TexD(m.texA.w, 3, muv, lod).r; s.rough *= (m.flags.x & 128) ? 1.0 - r : r; }
+        if (m.texB.x >= 0) s.metal *= TexD(m.texB.x, 4, muv, lod).r;
+        if (m.texB.y >= 0) ao *= TexD(m.texB.y, 5, muv, lod).r;
     }
     s.albedo *= lerp(1.0, ao, m.extra.z * 0.5);
     if (gClay.w >= 0) { s.albedo = gClay.rgb; s.rough = gClay.w; s.metal = 0; s.spec = 0.6; }
@@ -1780,9 +2038,27 @@ Surface GetSurface(Hit h, float3 d, float lod)
     float3 T = at.tan.xyz - N * dot(N, at.tan.xyz);
     T = dot(T, T) > 1e-10 ? normalize(T) : normalize(cross(N, abs(N.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
     float3 B = cross(N, T) * (at.tan.w < 0 ? -1.0 : 1.0);
-    if (tex && m.texA.y >= 0)
+    if (tex && m.texA.y >= 0 && g_tpOn)
     {
-        float3 nt = SampleData(m.texA.y, muv, lod).xyz * 2.0 - 1.0;
+        // triplanar normal map: whiteout blend in the projection space, then into the world
+        float3 tn[3];
+        [unroll] for (int k = 0; k < 3; k++) {
+            tn[k] = SampleData(m.texA.y, g_tpUV[k], lod).xyz * 2.0 - 1.0;
+            if (m.flags.x & 2) tn[k].y = -tn[k].y;
+            if (m.flags.x & 16) tn[k].x = -tn[k].x;
+            if (m.flags.x & 32) tn[k].z = -tn[k].z;
+            tn[k].xy *= m.params.w;
+        }
+        float3 x = float3(tn[0].xy + tpN.zy, abs(tn[0].z) * tpN.x);
+        float3 y = float3(tn[1].xy + tpN.xz, abs(tn[1].z) * tpN.y);
+        float3 z = float3(tn[2].xy + tpN.xy, abs(tn[2].z) * tpN.z);
+        float3 n = normalize(x.zyx * g_tpW.x + y.xzy * g_tpW.y + z.xyz * g_tpW.z);
+        float3 Nn = normalize(objTp ? Remap(tr.e1, tr.e2, wNg, re1, re2, rNg, n) : n);
+        if (dot(Nn, Ng) > 0.05) N = Nn;
+    }
+    else if (tex && m.texA.y >= 0)
+    {
+        float3 nt = TexD(m.texA.y, 1, muv, lod).xyz * 2.0 - 1.0;
         if (m.flags.x & 2) nt.y = -nt.y;
         if (m.flags.x & 16) nt.x = -nt.x;
         if (m.flags.x & 32) nt.z = -nt.z;
@@ -1815,7 +2091,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
     if (m.fresCol.w != 0) s.T = normalize(s.T * cos(m.fresCol.w) + ((m.flags.x & 4) ? T : B) * sin(m.fresCol.w));
     s.hairP = m.hair;
     s.emissive = m.emissive.rgb;
-    if (tex && m.texB.z >= 0) s.emissive *= SampleBase(m.texB.z, muv, lod).rgb;
+    if (tex && m.texB.z >= 0) s.emissive *= TexB(m.texB.z, 6, muv, lod).rgb;
     if (gClay.w >= 0) s.emissive = 0;
     s.coat = gClay.w >= 0 ? 0 : m.emissive.w;
     s.coatRough = clamp(m.extra.w, 0.02, 1.0);
@@ -1825,6 +2101,26 @@ Surface GetSurface(Hit h, float3 d, float lod)
     if (s.film.x > 0.001 && s.metal < 0.5) s.albedo *= 1.0 - 0.55 * s.film.x;
     s.transCol = m.trans.rgb; s.trans = gClay.w >= 0 ? 0 : m.trans.w; s.transDepth = max(m.trans2.x, 1e-3);
     s.glass = gClay.w >= 0 ? 0 : m.glass.x; s.ior = max(m.glass.y, 1.0); s.disp = m.glass.z; s.glassCol = m.glassCol.rgb;
+    // Fluorescent: the emission colour lights up with the light falling on it (it joins the diffuse colour)
+    if ((m.flags2.y & 4u) && gClay.w < 0) { s.albedo += s.emissive * (1.0 - s.metal); s.emissive = 0; }
+    // Anisotropic / glint reflection
+    s.aniso = 0; s.aT = T; s.aB = B; s.glint = 0; s.guv = 0; s.gT = T; s.gB = B;
+    if ((m.flags2.y & 1u) && gClay.w < 0 && !s.hair && !s.sHair) {
+        float2 dd = float2(cos(m.aniso.y), sin(m.aniso.y));
+        if ((m.flags2.y & 8u) && tex) {
+            float2 mm = SampleData((int)m.flags2.z, ((g_udimMask >> 19) & 1u) ? UdimUV(muv) : muv, lod).rg * 2.0 - 1.0;
+            if (m.flags2.y & 16u) mm = mm.yx;
+            if (dot(mm, mm) > 1e-6) { mm = normalize(mm); dd = float2(mm.x * dd.x - mm.y * dd.y, mm.x * dd.y + mm.y * dd.x); }
+        }
+        float3 t3 = T * dd.x + B * dd.y;
+        s.aT = normalize(t3 - s.N * dot(s.N, t3));
+        s.aB = cross(s.N, s.aT);
+        s.aniso = m.aniso.x;
+    }
+    if ((m.flags2.y & 2u) && gClay.w < 0 && !s.hair && !s.sHair) {
+        s.glint = m.glint; s.guv = uv * m.glint.z;
+        s.gT = normalize(T - s.N * dot(s.N, T)); s.gB = cross(s.N, s.gT);
+    }
     if ((m.flags.x & 256) && gClay.w < 0) { s.emissive += s.albedo; s.albedo = 0; s.spec = 0; s.metal = 0; s.sheen = 0; s.coat = 0; s.sss = 0; s.trans = 0; s.film = 0; }
     return s;
 }
@@ -2045,11 +2341,25 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
         {
             float a = max(s.rough * s.rough, 0.002);
             float u1 = Rand(rng), u2 = Rand(rng);
-            float cosT = sqrt((1 - u1) / (1 + (a * a - 1) * u1));
-            float sinT = sqrt(max(0, 1 - cosT * cosT));
-            float phi = 2 * PI * u2;
-            float3 t, bb; Basis(s.N, t, bb);
-            float3 H = normalize(t * sinT * cos(phi) + bb * sinT * sin(phi) + s.N * cosT);
+            float3 H;
+            if (s.aniso != 0) {
+                // the anisotropic GGX distribution: a stretched lobe along the direction
+                float an = abs(s.aniso), aspect = sqrt(1.0 - 0.9 * an);
+                float ax = max(a / aspect, 0.002), ay = max(a * aspect, 0.002);
+                float3 Ta = s.aniso >= 0 ? s.aT : s.aB, Ba = s.aniso >= 0 ? s.aB : s.aT;
+                float phi = atan2(ay * sin(2 * PI * u2), ax * cos(2 * PI * u2));
+                float cp = cos(phi), sp2 = sin(phi);
+                float a2 = 1.0 / (cp * cp / (ax * ax) + sp2 * sp2 / (ay * ay));
+                float tan2 = a2 * u1 / max(1 - u1, 1e-6);
+                float cosT = 1.0 / sqrt(1 + tan2), sinT = sqrt(max(0, 1 - cosT * cosT));
+                H = normalize(Ta * sinT * cp + Ba * sinT * sp2 + s.N * cosT);
+            } else {
+                float cosT = sqrt((1 - u1) / (1 + (a * a - 1) * u1));
+                float sinT = sqrt(max(0, 1 - cosT * cosT));
+                float phi = 2 * PI * u2;
+                float3 t, bb; Basis(s.N, t, bb);
+                H = normalize(t * sinT * cos(phi) + bb * sinT * sin(phi) + s.N * cosT);
+            }
             nd = reflect(-V, H);
             float NdotL = dot(s.N, nd);
             if (NdotL <= 0 || dot(nd, s.Ng) <= 0) break;

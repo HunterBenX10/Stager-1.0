@@ -129,6 +129,10 @@ void mapSlot(App& app, Material& m, const char* label, int& t, int offBit, bool 
             t = chosen;
             m.useTexture = true;
             m.texOff &= ~(1u << offBit);
+            if (sc.textures[chosen].udimCols > 0 && m.texMode == 0) {
+                m.texMode = 1;
+                showToast(app, "UDIM set: " + std::to_string(sc.textures[chosen].udimCols) + " x " + std::to_string(sc.textures[chosen].udimRows) + " tiles");
+            }
             if (normalMap) {
                 const int c = detectNormalMap(app, m, chosen, offBit == TexExtraDetail);
                 showToast(app, c == 1 ? "Normal map: DirectX (Y-) - read from the map" : c == 0 ? "Normal map: OpenGL (Y+) - read from the map"

@@ -47,6 +47,10 @@ static uint64_t materialKey(Material& m, const RenderSettings& s, size_t texture
     uint64_t h = 1469598103934665603ull;
     for (uint8_t b : blob) h = (h ^ b) * 1099511628211ull;
     for (float g : { m.transmission, m.ior, m.dispersion, m.glassTint[0], m.glassTint[1], m.glassTint[2] }) { uint32_t u; std::memcpy(&u, &g, 4); h = (h ^ u) * 1099511628211ull; }
+    for (float g : { (float)m.texMode, (float)m.triplanarSpace, m.triplanarScale, m.triplanarSharpness, (float)m.reflectionLobe, m.anisotropy, m.anisoAngle,
+                     (float)m.texAnisoDir, m.glintIntensity, m.glintDensity, m.glintScale, m.glintRoughness, (float)m.emissionMode, (float)m.diffusionMode,
+                     m.emissive[0], m.emissive[1], m.emissive[2], m.emissiveStrength })
+        { uint32_t u; std::memcpy(&u, &g, 4); h = (h ^ u) * 1099511628211ull; }
     const uint8_t* p = (const uint8_t*)&s.key;
     for (size_t i = 0; i < sizeof(LightSettings) * 3; i++) h = (h ^ p[i]) * 1099511628211ull;
     float more[6] = { s.exposure, s.ambient, (float)s.mode, s.textures ? 1.0f : 0.0f, s.hdri ? s.hdriRotation : -1.0f, s.clay ? 1.0f : 0.0f };
@@ -65,6 +69,11 @@ static void deriveModes(Material& m) {
     m.emissionMode = m.emissiveStrength > 0 ? 1 : 0;
     m.transparencyMode = m.alphaCutout ? (m.alphaToCoverage ? 2 : 1) : m.opacity < 0.999f ? 3 : 0;
     m.modesSet = true;
+    if (m.texMode == 0 && g_app)
+        for (int k = 0; k < TexSlotCount; k++) {
+            const int t = k == 0 ? m.texture : m.tex[k];
+            if (t >= 0 && t < (int)g_app->scene.textures.size() && g_app->scene.textures[t].udimCols > 0) { m.texMode = 1; break; }
+        }
 }
 
 // Black-body colour (sRGB 0..1) for a temperature in kelvin (Tanner Helland's fit)
@@ -161,30 +170,84 @@ static void materialEditor(App& app, Material& m) {
     if (!m.modesSet) deriveModes(m);
     const bool stylized = m.shading == 2;
 
-    // ---- Texture: tiling for every map
-    if (matModule("Texture", nullptr, 0, nullptr)) {
-        static bool lockScale = true;
-        lPair("Tiling", m.uvScale, -1000.0f, 1000.0f, "%.3f", &lockScale);
-        lPair("Offset", m.uvOffset, -100.0f, 100.0f, "%.3f", nullptr);
-        lSliderFloat("Rotation", &m.uvRotation, -180.0f, 180.0f, "%.0f\xC2\xB0");
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.uvRotation = 0;
-        matModuleEnd();
-    }
-    // ---- Displacement
+    // ---- Texture: UV (tiling) / UDIM (tile sets) / Triplanar (projected, no UVs)
     {
-        static const char* modes[] = { "None", "Parallax" };
-        int d = std::clamp(m.displacement, 0, 1);
-        const bool o = matModule("Displacement", modes, 2, &d);
-        m.displacement = d;
+        static const char* modes[] = { "UV", "UDIM", "Triplanar" };
+        int tm = std::clamp(m.texMode, 0, 2);
+        const bool o = matModule("Texture", modes, 3, &tm);
+        m.texMode = tm;
         if (o) {
-            mapSlot(app, m, "Height Map", m.texHeight, TexExtraHeight, false, true, &m.heightChannel, "Greyscale height (white = high)");
-            lSliderFloat("Depth", &m.pomDepth, 0.0f, 0.3f, "%.3f");
-            lSliderFloat("Depth Center", &m.pomDepthCenter, 0.0f, 1.0f, "%.2f");
-            lSliderFloat("Contrast", &m.pomContrast, 0.0f, 4.0f, "%.2f");
-            lSliderFloat("Contrast Center", &m.pomContrastCenter, 0.0f, 1.0f, "%.2f");
-            lSliderFloat("Offset", &m.pomOffset, -1.0f, 1.0f, "%.2f");
-            static const char* q[] = { "Low", "Medium", "High", "Very High" };
-            lCombo("Quality", &m.pomQuality, q, 4);
+            if (tm == 0) {
+                static bool lockScale = true;
+                lPair("Tiling", m.uvScale, -1000.0f, 1000.0f, "%.3f", &lockScale);
+                lPair("Offset", m.uvOffset, -100.0f, 100.0f, "%.3f", nullptr);
+                lSliderFloat("Rotation", &m.uvRotation, -180.0f, 180.0f, "%.0f\xC2\xB0");
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.uvRotation = 0;
+            } else if (tm == 1) {
+                // the tile sets this material uses (any map named name.1001.png loads its whole set)
+                int cols = 0, rows = 0, sets = 0;
+                auto look = [&](int t) { if (t >= 0 && t < (int)app.scene.textures.size() && app.scene.textures[t].udimCols > 0) { cols = std::max(cols, app.scene.textures[t].udimCols); rows = std::max(rows, app.scene.textures[t].udimRows); sets++; } };
+                look(m.texture); for (int k = 1; k < TexSlotCount; k++) look(m.tex[k]);
+                leftLabel("Tiles");
+                if (sets) ImGui::Text("%d x %d  (1001-%d)", cols, rows, 1000 + cols + 10 * (rows - 1));
+                else ImGui::TextDisabled("-");
+                g_labelPending = false;
+                helpMarker("Load any tile (name.1001.png) into a map slot: the whole set loads with it.");
+            } else {
+                static const char* sp[] = { "Object", "World" };
+                lCombo("Space", &m.triplanarSpace, sp, 2);
+                helpMarker("Object: the projection sticks to the model, also when it moves or is skinned. World: the model moves through it.");
+                lSliderFloat("Scale", &m.triplanarScale, 0.01f, 100.0f, "%.2f / m", ImGuiSliderFlags_Logarithmic);
+                lSliderFloat("Blend", &m.triplanarSharpness, 1.0f, 32.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
+            }
+            matModuleEnd();
+        }
+    }
+    // ---- Displacement: Height / Vector (real geometry) or Parallax (a shading trick)
+    {
+        static const char* modes[] = { "None", "Height", "Vector", "Parallax" };
+        static const int toMat[4] = { 0, 2, 3, 1 }, toUi[4] = { 0, 3, 1, 2 };
+        int d = toUi[std::clamp(m.displacement, 0, 3)];
+        const bool o = matModule("Displacement", modes, 4, &d);
+        m.displacement = toMat[d];
+        if (o) {
+            if (m.displacement == 2 || m.displacement == 3) {
+                if (m.displacement == 2) mapSlot(app, m, "Height Map", m.texHeight, TexExtraHeight, false, true, &m.heightChannel, "Greyscale height (white = out). 16-bit maps are read at full precision");
+                else {
+                    mapSlot(app, m, "Vector Map", m.texVector, TexExtraVector, false, false, nullptr, "RGB = an offset (XYZ), 0.5 grey = none");
+                    static const char* vs[] = { "Tangent", "Object" };
+                    lCombo("Space", &m.vectorSpace, vs, 2);
+                }
+                lSliderFloat("Scale", &m.dispScale, -10.0f, 10.0f, "%.3f cm");
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.dispScale = 0.5f;
+                if (m.displacement == 2) lSliderFloat("Mid Level", &m.dispMid, 0.0f, 1.0f, "%.2f");
+                lSliderInt("Subdivision", &m.dispSubdiv, 1, 16);
+                {
+                    // the result's size, from the meshes wearing this material
+                    const int mi = (int)(&m - app.scene.materials.data());
+                    size_t tris = 0;
+                    for (size_t k = 0; k < app.scene.meshes.size(); k++)
+                        for (const MeshPart& p : app.scene.meshes[k].parts) if (p.material == mi) { tris += app.renderer.displacedTriangles((int)k); break; }
+                    if (tris) {
+                        ImGui::SameLine();
+                        if (tris >= 1000000) ImGui::TextDisabled("%.1fM", tris / 1e6); else ImGui::TextDisabled("%zuk", tris / 1000);
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Triangles after subdivision");
+                    }
+                }
+                lCheckbox("Smooth", &m.dispSmooth);
+                helpMarker("Rounds the new triangles (Phong tessellation) before displacing, so low-poly curves don't stay faceted.");
+                lCheckbox("Recalculate Normals", &m.dispRecalcNormals);
+                helpMarker("Shade with the displaced shape's own normals (for maps without a matching normal map).");
+            } else {
+                mapSlot(app, m, "Height Map", m.texHeight, TexExtraHeight, false, true, &m.heightChannel, "Greyscale height (white = high)");
+                lSliderFloat("Depth", &m.pomDepth, 0.0f, 0.3f, "%.3f");
+                lSliderFloat("Depth Center", &m.pomDepthCenter, 0.0f, 1.0f, "%.2f");
+                lSliderFloat("Contrast", &m.pomContrast, 0.0f, 4.0f, "%.2f");
+                lSliderFloat("Contrast Center", &m.pomContrastCenter, 0.0f, 1.0f, "%.2f");
+                lSliderFloat("Offset", &m.pomOffset, -1.0f, 1.0f, "%.2f");
+                static const char* q[] = { "Low", "Medium", "High", "Very High" };
+                lCombo("Quality", &m.pomQuality, q, 4);
+            }
             matModuleEnd();
         }
     }
@@ -333,11 +396,27 @@ static void materialEditor(App& app, Material& m) {
     }
     // ---- Reflection: GGX / Hair / Stylized hair
     {
-        static const char* modes[] = { "GGX", "Hair", "Stylized Hair" };
-        int sm = std::clamp(m.shading, 0, 2);
-        const bool o = matModule("Reflection", modes, 3, &sm, false, sm != 0);
-        m.shading = sm;
-        if (o) {
+        static const char* modes[] = { "GGX", "Anisotropic", "Glint", "Hair", "Stylized Hair" };
+        const int sh = std::clamp(m.shading, 0, 2);
+        int ui = sh == 1 ? 3 : sh == 2 ? 4 : std::clamp(m.reflectionLobe, 0, 2);
+        const bool o = matModule("Reflection", modes, 5, &ui, false, ui != 0);
+        m.shading = ui == 3 ? 1 : ui == 4 ? 2 : 0;
+        if (ui <= 2) m.reflectionLobe = ui;
+        const int sm = m.shading;
+        if (o && sm == 0 && ui == 1) {
+            mapSlot(app, m, "Direction Map", m.texAnisoDir, TexExtraAniso, false, false, nullptr, "RG = the direction of the brushing / grooves (tangent space)");
+            if (m.texAnisoDir >= 0) lCheckbox("Swap X/Y", &m.anisoSwapXY);
+            lSliderFloat("Anisotropy", &m.anisotropy, -1.0f, 1.0f, "%.2f");
+            lSliderFloat("Direction", &m.anisoAngle, -90.0f, 90.0f, "%.0f\xC2\xB0");
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.anisoAngle = 0;
+            matModuleEnd();
+        } else if (o && sm == 0 && ui == 2) {
+            lSliderFloat("Glint Intensity", &m.glintIntensity, 0.0f, 4.0f, "%.2f");
+            lSliderFloat("Glint Density", &m.glintDensity, 0.0f, 1.0f, "%.2f");
+            lSliderFloat("Glint Scale", &m.glintScale, 4.0f, 2000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+            lSliderFloat("Glint Roughness", &m.glintRoughness, 0.0f, 0.5f, "%.3f");
+            matModuleEnd();
+        } else if (o) {
             {
                 static const char* dirs[] = { "Along U", "Along V" };
                 lCombo("Strand Direction", &m.hairDirection, dirs, 2);
@@ -410,9 +489,9 @@ static void materialEditor(App& app, Material& m) {
     }
     // ---- Emission
     {
-        static const char* modes[] = { "None", "Emissive", "Heat" };
-        int e = std::clamp(m.emissionMode, 0, 2), was = e;
-        const bool o = matModule("Emission", modes, 3, &e);
+        static const char* modes[] = { "None", "Emissive", "Heat", "Fluorescent" };
+        int e = std::clamp(m.emissionMode, 0, 3), was = e;
+        const bool o = matModule("Emission", modes, 4, &e);
         if (e != was) {
             m.emissionMode = e;
             if (e == 0) m.emissiveStrength = 0;
@@ -420,15 +499,15 @@ static void materialEditor(App& app, Material& m) {
             if (e == 2) heatColor(m.heatKelvin, m.emissive);
         }
         if (o) {
-            if (e == 1) {
-                textureSlot(app, m, "Emissive Map", TexEmissive, true, "Glowing parts");
+            if (e == 1 || e == 3) {
+                textureSlot(app, m, e == 3 ? "Fluorescent Map" : "Emissive Map", TexEmissive, true, e == 3 ? "Where it fluoresces, and in what colour" : "Glowing parts");
                 lColor3("Color", m.emissive);
             } else {
                 if (lSliderFloat("Temperature", &m.heatKelvin, 800.0f, 12000.0f, "%.0f K", ImGuiSliderFlags_Logarithmic)) heatColor(m.heatKelvin, m.emissive);
                 textureSlot(app, m, "Heat Map", TexEmissive, true, "Where it glows");
             }
             lSliderFloat("Intensity", &m.emissiveStrength, 0.0f, 10.0f);
-            lCheckbox("Lights the Scene", &m.emitLight);
+            if (e != 3) lCheckbox("Lights the Scene", &m.emitLight);
             matModuleEnd();
         }
     }

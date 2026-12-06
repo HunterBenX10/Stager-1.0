@@ -5,6 +5,8 @@
 #include <dxgi.h>
 #include <cstring>
 
+#include "Displace.h"
+
 template <typename T> static void safeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
 // Must match FrameCB / DrawCB in Shaders.h exactly.
@@ -48,6 +50,11 @@ struct DrawCB {
     float pom[4];
     float pom2[4];
     uint32_t texFlags2[4];
+    float tp[4];
+    float udim[4];
+    uint32_t texFlags3[4];
+    float aniso[4];
+    float glint[4];
 };
 struct GridVertex { float pos[3]; float col[4]; };
 
@@ -323,10 +330,11 @@ void Renderer::shutdown() {
 void Renderer::releaseScene() {
     for (DynVB& d : m_clothVB) safeRelease(d.buf);
     m_clothVB.clear();
-    for (GpuMesh& m : m_meshes) { safeRelease(m.vb); safeRelease(m.ib); safeRelease(m.wib); safeRelease(m.smearSRV); safeRelease(m.smear); }
+    for (GpuMesh& m : m_meshes) { safeRelease(m.vb); safeRelease(m.ib); safeRelease(m.wib); safeRelease(m.smearSRV); safeRelease(m.smear); releaseDisplaced(m); }
     m_meshes.clear();
     for (auto*& t : m_textures) safeRelease(t);
     m_textures.clear();
+    m_texUdim.clear();
     safeRelease(m_rtBaseArr); safeRelease(m_rtDataArr);
     m_rtSlice.clear(); m_rtTexKey = 0; m_rtTexScene = nullptr;
     m_rtGeoHash = 0; m_rtSourceTris = 0; m_rtSamples = 0;
@@ -351,11 +359,57 @@ void Renderer::uploadScene(const Scene& scene) {
     }
     for (size_t mi = 0; mi < scene.meshes.size(); mi++) uploadSmearMask(scene, (int)mi);
 
-    for (const TextureData& t : scene.textures) m_textures.push_back(makeTexture(t));
+    for (const TextureData& t : scene.textures) { m_textures.push_back(makeTexture(t)); m_texUdim.push_back(t.udimCols > 0 ? (t.udimCols | (t.udimRows << 8)) : 0); }
 }
 
 void Renderer::uploadNewTextures(const Scene& scene) {
-    for (size_t i = m_textures.size(); i < scene.textures.size(); i++) m_textures.push_back(makeTexture(scene.textures[i]));
+    for (size_t i = m_textures.size(); i < scene.textures.size(); i++) {
+        m_textures.push_back(makeTexture(scene.textures[i]));
+        m_texUdim.push_back(scene.textures[i].udimCols > 0 ? (scene.textures[i].udimCols | (scene.textures[i].udimRows << 8)) : 0);
+    }
+}
+
+// ---- Height / Vector displacement: a subdivided, displaced copy of the mesh (Displace.cpp)
+void Renderer::releaseDisplaced(GpuMesh& g) {
+    safeRelease(g.dvb); safeRelease(g.dib);
+    g.dverts.clear(); g.dverts.shrink_to_fit(); g.dindices.clear(); g.dindices.shrink_to_fit();
+    g.partStart.clear(); g.partCount.clear();
+    g.dispKey = 0;
+}
+
+void Renderer::rebuildDisplaced(const Scene& scene, int mi, GpuMesh& g, uint64_t key) {
+    releaseDisplaced(g);
+    g.dispKey = key;
+    g.dispTime = (double)GetTickCount64() / 1000.0;
+    m_rtGeoHash = 0;
+    if (!key) return;
+    DisplacedMesh d;
+    if (!buildDisplacedMesh(scene, mi, d) || d.vertices.empty() || d.indices.empty()) return;
+    D3D11_BUFFER_DESC bd = {};
+    bd.Usage = D3D11_USAGE_IMMUTABLE;
+    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    bd.ByteWidth = (UINT)(d.vertices.size() * sizeof(Vertex));
+    D3D11_SUBRESOURCE_DATA init = { d.vertices.data(), 0, 0 };
+    if (FAILED(m_device->CreateBuffer(&bd, &init, &g.dvb))) return;
+    bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+    bd.ByteWidth = (UINT)(d.indices.size() * sizeof(uint32_t));
+    init.pSysMem = d.indices.data();
+    if (FAILED(m_device->CreateBuffer(&bd, &init, &g.dib))) { safeRelease(g.dvb); return; }
+    g.dverts = std::move(d.vertices); g.dindices = std::move(d.indices);
+    g.partStart = std::move(d.partStart); g.partCount = std::move(d.partCount);
+}
+
+void Renderer::updateDisplacement(const Scene& scene) {
+    const double now = (double)GetTickCount64() / 1000.0;
+    const bool dragging = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    for (size_t mi = 0; mi < scene.meshes.size() && mi < m_meshes.size(); mi++) {
+        GpuMesh& g = m_meshes[mi];
+        const uint64_t key = displacementKey(scene, (int)mi);
+        if (key == g.dispKey) continue;
+        // while a slider is being dragged, at most a few rebuilds a second (the last one lands on release)
+        if (key && g.dispKey && dragging && now - g.dispTime < 0.25) continue;
+        rebuildDisplaced(scene, (int)mi, g, key);
+    }
 }
 
 void Renderer::refreshTexture(const Scene& scene, int i) {
@@ -523,6 +577,28 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         for (int k = 0; k < 6; k++) if (mat.texInvert & (1u << chSlots[k])) invert |= 1u << k;
         if (mat.glossMap) invert ^= 1u;   // a gloss map reads as 1 - roughness
     }
+    // Texture module: UDIM atlases (per map) and triplanar; reflection lobe extras
+    uint32_t udimMask = 0; int udimCols = 0, udimRows = 0;
+    {
+        auto udimOf = [&](int t, int bit) {
+            if (!texOk(t) || t >= (int)m_texUdim.size() || !m_texUdim[t]) return;
+            udimMask |= 1u << bit;
+            udimCols = std::max(udimCols, m_texUdim[t] & 255); udimRows = std::max(udimRows, m_texUdim[t] >> 8);
+        };
+        udimOf(mat.texture, TexBase);
+        for (int k = 1; k < TexSlotCount; k++) udimOf(mat.tex[k], k);
+        udimOf(mat.texDetailMask, TexExtraDetailMask); udimOf(mat.texAnisoDir, TexExtraAniso);
+    }
+    ID3D11ShaderResourceView* anisoMap = m_whiteTex;
+    uint32_t lobe = 0;
+    if (!s.clay && mat.shading == 0) {
+        if (mat.reflectionLobe == 1) {
+            lobe |= 1;
+            if (mat.useTexture && mapOn(mat.texAnisoDir, TexExtraAniso)) { anisoMap = m_textures[mat.texAnisoDir]; lobe |= 8; if (mat.anisoSwapXY) lobe |= 16; }
+        }
+        if (mat.reflectionLobe == 2) lobe |= 2;
+    }
+    if (!s.clay && mat.emissionMode == 3) lobe |= 4;
     const bool cut = mat.alphaCutout || mat.shading == 2;
     float alphaMode = cut ? ((mat.alphaToCoverage && pass == Pass::Main) ? 2.0f : 1.0f) : 0.0f;
     if (pass == Pass::Transparent) alphaMode = 3.0f;
@@ -593,6 +669,11 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         cb->texFlags2[1] = invert;
         cb->texFlags2[2] = (uint32_t)(mat.heightChannel & 3) | ((uint32_t)(mat.detailMaskChannel & 3) << 2);
         cb->texFlags2[3] = (!checker && mat.diffusionMode == 2) ? 1u : 0u;   // 1: unlit
+        set4(cb->tp, (!checker && mat.texMode == 2) ? 1.0f : 0.0f, mat.triplanarScale, mat.triplanarSharpness, mat.triplanarSpace == 1 ? 1.0f : 0.0f);
+        set4(cb->udim, (float)std::max(udimCols, 1), (float)std::max(udimRows, 1), 0, 0);
+        cb->texFlags3[0] = checker ? 0u : udimMask; cb->texFlags3[1] = lobe; cb->texFlags3[2] = cb->texFlags3[3] = 0;
+        set4(cb->aniso, std::clamp(mat.anisotropy, -1.0f, 1.0f), mat.anisoAngle * kPi / 180.0f, 0, 0);
+        set4(cb->glint, mat.glintIntensity, std::clamp(mat.glintDensity, 0.0f, 1.0f), std::max(1.0f, mat.glintScale), mat.glintRoughness);
         m_ctx->Unmap(m_drawCB, 0);
     }
     ID3D11ShaderResourceView* srv = checker ? m_checker : hasTex ? m_textures[mat.texture] : m_whiteTex;
@@ -600,6 +681,7 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
     if (pass == Pass::Main || pass == Pass::Transparent) {
         m_ctx->PSSetShaderResources(3, 7, extra); m_ctx->PSSetShaderResources(13, 3, extra2);
         m_ctx->PSSetShaderResources(16, 2, extra3); m_ctx->PSSetShaderResources(20, 1, &detailMask);
+        m_ctx->PSSetShaderResources(21, 1, &anisoMap);
     }
     if (pass == Pass::Shadow) m_ctx->PSSetShaderResources(9, 1, &extra[6]);
     if (pass == Pass::Main) {
@@ -621,7 +703,11 @@ void Renderer::drawMeshes(const Scene& scene, const RenderSettings& s, Pass pass
             if (pass == Pass::Outline && mesh.outlineMode == 1) continue;
             if ((pass == Pass::Shadow || pass == Pass::Outline) && (mesh.stage == 1 || mesh.stage == 4)) continue;
             m_curMesh = &mesh;
-            m_curSmear = (m_meshes[mi].smearCount == mesh.vertices.size()) ? m_meshes[mi].smearSRV : nullptr;
+            // displaced copy (Height / Vector displacement) unless cloth moves this mesh; wires stay on the cage
+            const GpuMesh& gm = m_meshes[mi];
+            const bool disp = !m_drawVB[ii][mi] && gm.dvb && gm.dib && pass != Pass::Wire && gm.partStart.size() == mesh.parts.size();
+            if (disp) vb = gm.dvb;
+            m_curSmear = (!disp && m_meshes[mi].smearCount == mesh.vertices.size()) ? m_meshes[mi].smearSRV : nullptr;
             m_ctx->VSSetShaderResources(18, 1, &m_curSmear);
             m_ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
             if (pass == Pass::Wire && m_meshes[mi].wib && !mesh.parts.empty()) {
@@ -634,16 +720,18 @@ void Renderer::drawMeshes(const Scene& scene, const RenderSettings& s, Pass pass
                 m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                 continue;
             }
-            m_ctx->IASetIndexBuffer(m_meshes[mi].ib, DXGI_FORMAT_R32_UINT, 0);
+            m_ctx->IASetIndexBuffer(disp ? gm.dib : m_meshes[mi].ib, DXGI_FORMAT_R32_UINT, 0);
             for (uint32_t base : m_drawBases[ii][mi]) {
-                for (const MeshPart& part : mesh.parts) {
+                for (size_t pi = 0; pi < mesh.parts.size(); pi++) {
+                    const MeshPart& part = mesh.parts[pi];
                     const Material& mat = scene.materials[part.material];
                     if (pass == Pass::Outline && (mat.alphaCutout || mat.doubleSided || mat.shading == 2)) continue;
                     const bool seeThrough = mat.opacity < 0.999f || (mat.transmission > 0.001f && !s.clay);
                     if (seeThrough != (pass == Pass::Transparent) && (pass == Pass::Main || pass == Pass::Transparent || pass == Pass::Depth || pass == Pass::Outline)) continue;
                     if (pass == Pass::Shadow && (mat.opacity < 0.5f || (mat.transmission > 0.6f && !s.clay))) continue;
                     bindMaterial(mat, s, (int)pass, base);
-                    m_ctx->DrawIndexed(part.indexCount, part.indexStart, 0);
+                    if (disp) m_ctx->DrawIndexed(gm.partCount[pi], gm.partStart[pi], 0);
+                    else m_ctx->DrawIndexed(part.indexCount, part.indexStart, 0);
                 }
             }
         }
@@ -738,13 +826,12 @@ void Renderer::uploadMesh(const Scene& scene, int mi) {
     const Mesh& mesh = scene.meshes[mi];
     GpuMesh& g = m_meshes[mi];
     safeRelease(g.vb); safeRelease(g.ib); safeRelease(g.wib); safeRelease(g.smearSRV); safeRelease(g.smear); g.smearCount = 0;
+    releaseDisplaced(g);   // rebuilt by updateDisplacement
     D3D11_BUFFER_DESC bd = {};
     bd.Usage = D3D11_USAGE_IMMUTABLE;
     bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     bd.ByteWidth = (UINT)(mesh.vertices.size() * sizeof(Vertex));
-    std::vector<Vertex> udim;
-    const bool hasUdim = scene.udimVertices(mi, udim);
-    D3D11_SUBRESOURCE_DATA init = { hasUdim ? udim.data() : mesh.vertices.data(), 0, 0 };
+    D3D11_SUBRESOURCE_DATA init = { mesh.vertices.data(), 0, 0 };
     m_device->CreateBuffer(&bd, &init, &g.vb);
     bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
     bd.ByteWidth = (UINT)(mesh.indices.size() * sizeof(uint32_t));
@@ -895,6 +982,7 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
                       const RenderSettings& s, const CameraView& cam, const Vec3& bmin, const Vec3& bmax,
                       const RenderExtras& extras) {
     const size_t M = scene.meshes.size();
+    updateDisplacement(scene);
     // 1) Bone / object matrices for every instance -> one structured buffer. Entry 0 = identity.
     m_paletteData.clear();
     m_prevPalette.clear();
