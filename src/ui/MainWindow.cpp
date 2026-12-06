@@ -82,12 +82,12 @@ static void splashWindow(App& app) {
             dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + fadeW, p1.y), IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 150));
             dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y - bannerH * 0.35f), p1, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 120), IM_COL32(0, 0, 0, 120));
             ImFont* tf = g_fontTitle ? g_fontTitle : g_fontBold;
-            const float size = bannerH * 0.30f;
-            const ImVec2 at(p0.x + 26 * dpi, p1.y - size - 30 * dpi);
+            const float size = bannerH * 0.20f;
+            const ImVec2 at(p0.x + 26 * dpi, p1.y - size - 40 * dpi);
             if (tf) ImGui::PushFont(tf, size);
-            // wide letter spacing, drawn letter by letter, with a soft shadow
+            // slightly opened letter spacing, drawn letter by letter, with a soft shadow
             const char* name = "STAGER";
-            const float track = size * 0.06f;
+            const float track = size * 0.02f;
             float x = at.x;
             for (const char* c = name; *c; c++) {
                 char one[2] = { *c, 0 };
@@ -96,8 +96,8 @@ static void splashWindow(App& app) {
                 x += ImGui::CalcTextSize(one).x + track;
             }
             if (tf) ImGui::PopFont();
-            // an accent line and the tagline under the name
-            const float ly = at.y + size + 4 * dpi;
+            // an accent line and the tagline along the bottom
+            const float ly = p1.y - 26 * dpi;
             dl->AddRectFilled(ImVec2(at.x, ly), ImVec2(at.x + 36 * dpi, ly + 3 * dpi), IM_COL32(255, 158, 28, 255), 1.5f * dpi);
             dl->AddText(ImVec2(at.x + 44 * dpi, ly - ImGui::GetFontSize() * 0.5f + 1.5f * dpi), IM_COL32(230, 230, 230, 200), "Character & animation showcase");
         }

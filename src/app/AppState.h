@@ -241,7 +241,7 @@ struct App {
 inline ID3D11ShaderResourceView* g_logo = nullptr;   // the Stager logo for the menu bar / About
 inline bool g_showAbout = false;
 inline ImFont* g_fontBold = nullptr;
-inline ImFont* g_fontTitle = nullptr;   // Bebas Neue, for the splash banner
+inline ImFont* g_fontTitle = nullptr;   // Poppins ExtraBold, for the splash banner
 inline bool g_icons = false;                         // Segoe MDL2 / Fluent icons available
 inline float g_pickDistance = 1e30f;                 // ray distance of the last pick() hit
 inline size_t g_pickIndex = 0;                       // first index of the triangle hit (finds the material slot)
