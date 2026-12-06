@@ -28,10 +28,49 @@ static void aboutWindow(App& app) {
     ImGui::End();
 }
 
+static bool g_showShortcuts = false;
+// Help > Keyboard shortcuts (F1): two columns, grouped
+static void shortcutsWindow() {
+    if (!g_showShortcuts) return;
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 34, ImGui::GetFontSize() * 30), ImGuiCond_Appearing);
+    if (!ImGui::Begin("Keyboard shortcuts", &g_showShortcuts, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
+    struct K { const char* key; const char* what; };
+    auto group = [](const char* title, std::initializer_list<K> keys) {
+        if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
+        ImGui::TextUnformatted(title);
+        if (g_fontBold) ImGui::PopFont();
+        if (ImGui::BeginTable(title, 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            for (const K& k : keys) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn(); ImGui::TextDisabled("%s", k.key);
+                ImGui::TableNextColumn(); ImGui::TextUnformatted(k.what);
+            }
+            ImGui::EndTable();
+        }
+        ImGui::Spacing();
+    };
+    group("Viewport", { { "Alt + left / middle drag", "Orbit" }, { "Alt + middle, Shift + middle", "Pan" }, { "Right drag, wheel", "Zoom" },
+                        { "F / A", "Frame selection / all" }, { "Q W E R", "Select, move, rotate, scale" }, { "D (hold)", "Move the pivot" },
+                        { "X / V (hold)", "Snap to grid / vertex" }, { "4 / 5 / 6", "Wireframe / shaded / textured" }, { "1 / 2 / 3", "Smooth preview" },
+                        { "G / J / B", "Grid / joints / background" }, { "Shift + left drag", "Turn the key light" }, { "Ctrl + left drag", "Pull cloth or hair" },
+                        { "H / Shift+H", "Hide / show all" }, { "Shift+S", "Pose snapshot" }, { "Numpad 5", "Perspective / orthographic" } });
+    group("Animation", { { "Space", "Play / pause" }, { "Left / Right", "Previous / next frame" }, { "Home / End", "First / last frame" },
+                         { "S", "Key the selection" }, { "Shift + W / E / R", "Key move / rotate / scale" }, { ", / .", "Previous / next key" } });
+    group("File", { { "Ctrl+N / Ctrl+O", "New / open" }, { "Ctrl+S", "Save (Shift: save as)" }, { "Ctrl+I", "Import" }, { "Ctrl+Z / Ctrl+Y", "Undo / redo" }, { "Ctrl+,", "Preferences" } });
+    ImGui::End();
+}
+
 void drawUI(App& app) {
+    // Menus: each command once, where you'd look for it. Settings live in the Scene panel (Stage rows).
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("File")) {
             if (ImGui::MenuItem("New stage", "Ctrl+N")) guardUnsaved(app, [&app] { newScene(app); });
+            if (ImGui::BeginMenu("New from preset")) {
+                for (int i = 0; i < kStagePresetCount; i++)
+                    if (ImGui::MenuItem(kStagePresetNames[i])) guardUnsaved(app, [&app, i] { newFromPreset(app, i); });
+                ImGui::EndMenu();
+            }
             if (ImGui::MenuItem("Open...", "Ctrl+O")) guardUnsaved(app, [&app] { openSceneDialog(app); });
             if (ImGui::BeginMenu("Open recent", !g_recent.empty())) {
                 std::string pick;
@@ -41,76 +80,67 @@ void drawUI(App& app) {
                 ImGui::EndMenu();
                 if (!pick.empty()) { if (fileExists(pick)) guardUnsaved(app, [&app, pick] { openAny(app, pick); }); else app.message = "That file isn't there any more:\n" + pick; }
             }
-            if (ImGui::MenuItem("Scene setup...", nullptr, app.showSceneSetup)) app.showSceneSetup = !app.showSceneSetup;
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Say what each object is (character, prop, set, cloth, VFX), dress them with materials,\nand bring in the lights / cameras from a Maya or Blender scene (FBX).");
-            if (ImGui::MenuItem("Save stage", "Ctrl+S")) saveScene(app);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("A .stage file holds the whole scene and every file it uses (character, animations, objects,\ntextures, HDRI) - send just that one file to anyone with Stager.");
-            if (ImGui::MenuItem("Save stage as...", "Ctrl+Shift+S")) saveSceneAs(app);
+            if (ImGui::MenuItem("Save", "Ctrl+S")) saveScene(app);
+            if (ImGui::MenuItem("Save as...", "Ctrl+Shift+S")) saveSceneAs(app);
             ImGui::Separator();
-            if (ImGui::MenuItem("Import (FBX / OBJ)...", "Ctrl+I")) importDialog(app);
-            if (ImGui::MenuItem("Import animation onto skeleton...")) importAnimationDialog(app);
-            if (ImGui::MenuItem("Add object / prop (static mesh)...")) importPropDialog(app);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds the meshes of an FBX / OBJ as props: static objects (no skin, no animation)\nnext to your character - a chair, a sword, a set piece.");
-            if (ImGui::MenuItem("Load HDRI sky...")) hdriDialog(app);
-            ImGui::Separator();
-            if (ImGui::MenuItem("Export web viewer (.html)...")) exportWebViewerDialog(app);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("One web page anyone can open in a browser: orbit the character, play and scrub the animation,\nturntable - like a Marmoset Viewer file, for your portfolio site or to send.");
-            if (ImGui::MenuItem("Export animation (FBX)...", nullptr, false, !app.scene.joints.empty())) exportAnimationDialog(app);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("The skeleton with a key on every frame of the playing clip, as Stager plays it.\nImport it in Maya next to the original to compare.");
-            if (ImGui::MenuItem("Reload", "Ctrl+R", false, !app.scene.path.empty())) loadFile(app, std::string(app.scene.path));
-            if (ImGui::BeginMenu("Demo scenes")) {
-                if (ImGui::MenuItem("Material spheres")) loadDemo(app, false);
-                if (ImGui::MenuItem("Cloth on a ball")) loadDemo(app, true);
+            if (ImGui::BeginMenu("Import")) {
+                if (ImGui::MenuItem("Model (FBX / OBJ)...", "Ctrl+I")) importDialog(app);
+                if (ImGui::MenuItem("Animation onto skeleton...")) importAnimationDialog(app);
+                if (ImGui::MenuItem("Prop (static mesh)...")) importPropDialog(app);
+                if (ImGui::MenuItem("HDRI sky...")) hdriDialog(app);
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Export")) {
+                if (ImGui::MenuItem("Still (PNG)", nullptr, false, !app.job.active)) startExport(app, true);
+                if (ImGui::MenuItem(app.outputFormat == 1 ? "Frames (PNG)" : "Video (MP4)", nullptr, false, !app.job.active)) startExport(app, false);
+                if (ImGui::MenuItem("Turnaround sheet", nullptr, false, !app.job.active)) renderTurnaround(app);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Web viewer (.html)...")) exportWebViewerDialog(app);
+                if (ImGui::MenuItem("Animation (FBX)...", nullptr, false, !app.scene.joints.empty())) exportAnimationDialog(app);
                 ImGui::EndMenu();
             }
             ImGui::Separator();
-            if (ImGui::MenuItem(app.outputFormat == 1 ? "Render frames" : "Render MP4", nullptr, false, !app.job.active)) startExport(app, false);
-            if (ImGui::MenuItem("Render still (PNG)")) startExport(app, true);
-            if (ImGui::MenuItem("Render turnaround sheet")) renderTurnaround(app);
+            if (ImGui::MenuItem("Scene setup...", nullptr, app.showSceneSetup)) app.showSceneSetup = !app.showSceneSetup;
+            if (ImGui::MenuItem("Reload", "Ctrl+R", false, !app.scene.path.empty())) loadFile(app, std::string(app.scene.path));
             ImGui::Separator();
             if (ImGui::MenuItem("Exit")) PostQuitMessage(0);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit")) {
-            char u[64], r[64];
-            snprintf(u, sizeof(u), "Undo  (%zu)", app.undoStack.size());
-            snprintf(r, sizeof(r), "Redo  (%zu)", app.redoStack.size());
-            if (ImGui::MenuItem(u, "Ctrl+Z", false, !app.undoStack.empty())) undo(app);
-            if (ImGui::MenuItem(r, "Ctrl+Y", false, !app.redoStack.empty())) redo(app);
+            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, !app.undoStack.empty())) undo(app);
+            if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !app.redoStack.empty())) redo(app);
             ImGui::Separator();
-            if (ImGui::MenuItem("Hide selected", "H", false, app.selKind == App::SelMesh)) app.scene.meshes[app.selIndex].visible = false;
-            if (ImGui::MenuItem("Show everything", "Shift+H")) for (Mesh& m : app.scene.meshes) m.visible = true;
-            if (ImGui::MenuItem("Delete selected", "Del")) deleteSelected(app);
+            if (ImGui::MenuItem("Delete", "Del", false, app.selKind != App::SelNone)) deleteSelected(app);
+            if (ImGui::MenuItem("Hide", "H", false, app.selKind == App::SelMesh)) app.scene.meshes[app.selIndex].visible = false;
+            if (ImGui::MenuItem("Show all", "Shift+H")) for (Mesh& m : app.scene.meshes) m.visible = true;
             if (ImGui::MenuItem("Deselect", "Esc")) { app.selKind = App::SelNone; app.selIndex = -1; }
             ImGui::Separator();
             if (ImGui::MenuItem("Preferences...", "Ctrl+,")) app.showPrefs = true;
             ImGui::EndMenu();
         }
-        if (ImGui::BeginMenu("Add")) { addMenuItems(app); ImGui::EndMenu(); }
-        if (ImGui::BeginMenu("View")) {
-            if (ImGui::BeginMenu("Panels")) {
-                ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
-                ImGui::MenuItem("Outliner", nullptr, &app.showScene);
-                ImGui::MenuItem("Lights", nullptr, &app.showLook);
-                ImGui::MenuItem("Visuals", nullptr, &app.showVisuals);
-                ImGui::MenuItem("Materials", nullptr, &app.showMaterials);
-                ImGui::MenuItem("Physics", nullptr, &app.showPhysics);
-                ImGui::MenuItem("Render", nullptr, &app.showExport);
-                ImGui::MenuItem("Timeline", nullptr, &app.showTimeline);
-                ImGui::PopItemFlag();
-                ImGui::EndMenu();
-            }
+        if (ImGui::BeginMenu("Scene")) {
+            addMenuItems(app);
             ImGui::Separator();
+            for (int k = 0; k < 4; k++) {
+                static const char* pages[4] = { "Render settings", "Lighting & sky", "Viewport settings", "Physics settings" };
+                if (ImGui::MenuItem(pages[k])) openStagePage(app, k);
+            }
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("View")) {
             ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
-            ImGui::MenuItem("Helper grid", "G", &app.settings.grid);
+            if (ImGui::MenuItem("Frame selection", "F")) frameSelected(app);
+            if (ImGui::MenuItem("Frame all", "A")) frameCamera(app);
+            ImGui::Separator();
+            ImGui::MenuItem("Grid", "G", &app.settings.grid);
             ImGui::MenuItem("Joints", "J", &app.settings.showJoints);
             ImGui::MenuItem("Joints X-ray", nullptr, &app.settings.jointsXRay);
             bool floor = app.settings.floorStyle == 1;
             if (ImGui::MenuItem("Floor", nullptr, &floor)) app.settings.floorStyle = floor ? 1 : 0;
             ImGui::MenuItem("Textures", nullptr, &app.settings.textures);
             bool wire = app.settings.wireframe > 0;
-            if (ImGui::MenuItem("Wireframe", nullptr, &wire)) app.settings.wireframe = wire ? 1 : 0;
-            ImGui::MenuItem("Show render frame", nullptr, &app.matchRenderAspect);
+            if (ImGui::MenuItem("Wireframe", "4", &wire)) app.settings.wireframe = wire ? 1 : 0;
+            ImGui::MenuItem("Render frame", nullptr, &app.matchRenderAspect);
             ImGui::PopItemFlag();
             if (ImGui::BeginMenu("Background")) {
                 const char* names[] = { "Dark", "Light grey", "Off-white", "Navy (reel)", "", "Studio (backdrop)" };
@@ -118,36 +148,34 @@ void drawUI(App& app) {
                     if (ImGui::MenuItem(names[i], nullptr, app.settings.bgPreset == i)) setBackground(app.settings, i);
                 ImGui::EndMenu();
             }
-            if (ImGui::MenuItem("Frame model", "F")) frameCamera(app);
-            ImGui::Separator();
-            ImGui::MenuItem("Get started card", nullptr, &app.showStartCard);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window")) {
-            ImGui::TextDisabled("Workspaces");
             for (int o = 0; o < kWorkspaceCount; o++) { const int i = kWorkspaceOrder[o]; if (ImGui::MenuItem(kWorkspaces[i], nullptr, g_workspace == i)) setWorkspace(app, i); }
             ImGui::Separator();
-            ImGui::TextDisabled("Panels");
             ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
-            ImGui::MenuItem("Outliner", nullptr, &app.showScene);
-            ImGui::MenuItem("Lighting", nullptr, &app.showLook);
-            ImGui::MenuItem("Visuals", nullptr, &app.showVisuals);
+            ImGui::MenuItem("Scene", nullptr, &app.showScene);
             ImGui::MenuItem("Materials", nullptr, &app.showMaterials);
-            ImGui::MenuItem("Physics", nullptr, &app.showPhysics);
-            ImGui::MenuItem("Render", nullptr, &app.showExport);
             ImGui::MenuItem("Timeline", nullptr, &app.showTimeline);
             ImGui::MenuItem("Sequencer", nullptr, &app.showSequencer);
             ImGui::MenuItem("Graph Editor", nullptr, &app.showGraph);
             ImGui::MenuItem("Modeling Toolkit", nullptr, &app.showModeling);
             ImGui::MenuItem("UV Editor", nullptr, &app.showUV);
             ImGui::MenuItem("Rigging Toolkit", nullptr, &app.showRigging);
+            if (ImGui::BeginMenu("Settings as panels")) {
+                ImGui::MenuItem("Render", nullptr, &app.showExport);
+                ImGui::MenuItem("Lighting & sky", nullptr, &app.showLook);
+                ImGui::MenuItem("Viewport", nullptr, &app.showVisuals);
+                ImGui::MenuItem("Physics", nullptr, &app.showPhysics);
+                ImGui::EndMenu();
+            }
             ImGui::PopItemFlag();
             ImGui::Separator();
-            if (ImGui::MenuItem("Reset this layout")) setWorkspace(app, g_workspace);
-            ImGui::TextDisabled("Drag a panel's tab out to float it; drop it on an edge to dock it.");
+            if (ImGui::MenuItem("Reset layout")) setWorkspace(app, g_workspace);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Help")) {
+            if (ImGui::MenuItem("Keyboard shortcuts", "F1")) g_showShortcuts = true;
             if (ImGui::MenuItem("Beginner's guide"))
                 ShellExecuteW(nullptr, L"open", L"https://claude.ai/artifact/TmVdYWQjxCzcka9m1fcn9h", nullptr, nullptr, SW_SHOWNORMAL);
             if (ImGui::MenuItem("Documentation"))
@@ -156,61 +184,30 @@ void drawUI(App& app) {
                 std::string p = saveFileDialog(app.hwnd, L"Text file (*.txt)\0*.txt\0", L"txt", "stager_import_report.txt");
                 if (!p.empty()) {
                     FILE* f = _wfopen(toWide(p).c_str(), L"wb");
-                    if (f) { fwrite(app.scene.lastRetargetReport.data(), 1, app.scene.lastRetargetReport.size(), f); fclose(f); app.message = "Saved the report:\n" + p + "\n\nSend it (with the two FBX files if you can) to get the retarget fixed."; }
+                    if (f) { fwrite(app.scene.lastRetargetReport.data(), 1, app.scene.lastRetargetReport.size(), f); fclose(f); app.message = "Saved the report:\n" + p; }
                 }
             }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("How every joint of the last imported animation was matched - for troubleshooting.");
-            if (ImGui::MenuItem("About Stager")) g_showAbout = true;
             ImGui::Separator();
-            ImGui::TextUnformatted(
-                "Viewport\n"
-                "  Click ............ select object\n"
-                "  Left drag ........ box select (Ctrl: add)\n"
-                "  Alt+left / middle  orbit\n"
-                "  Alt+middle / Shift+middle  pan\n"
-                "  Right drag/wheel . zoom (also Alt+right)\n"
-                "  Shift+left drag .. rotate key light\n"
-                "  Ctrl+left drag ... pull cloth / hair\n"
-                "  Axis widget ...... X / Y / Z: orthographic views\n"
-                "  Numpad 5 ......... perspective / orthographic\n"
-                "  4 / 5 / 6 ........ wireframe / shaded / textured\n"
-                "  1 / 2 / 3 ........ smooth preview off / 1 / 2 levels\n"
-                "  F ................ frame model\n"
-                "  G / J ............ grid / joints\n"
-                "  B ................ cycle background\n"
-                "  Q / W / E / R .... select / move / rotate / scale\n"
-                "  D (hold) ......... move the pivot\n"
-                "  X / V (hold) ..... snap to grid / vertex\n"
-                "  + / - ............ gizmo size\n"
-                "  H / Shift+H ...... hide selected / show all\n"
-                "  Esc / Del ........ deselect / delete\n"
-                "  Shift+S .......... snapshot pose\n\n"
-                "File\n"
-                "  Ctrl+N / Ctrl+O .. new / open scene\n"
-                "  Ctrl+I ........... import (add or replace)\n"
-                "  Ctrl+S ........... save scene (Ctrl+Shift+S: save as)\n\n"
-                "Edit\n"
-                "  Ctrl+, ........... preferences\n"
-                "  Ctrl+Z ........... undo\n"
-                "  Ctrl+Y ........... redo (also Ctrl+Shift+Z)\n\n"
-                "Timeline\n"
-                "  Space ............ play / pause\n"
-                "  Left / Right ..... step one frame\n"
-                "  Home / End ....... first / last frame\n\n"
-                "Sliders: double-click to type a value.\n"
-                "Hover any setting's name for an explanation.");
+            if (ImGui::MenuItem("About Stager")) g_showAbout = true;
             ImGui::EndMenu();
         }
+        // workspace tabs, Marmoset-style, right after the menus
         {
-            float w = ImGui::GetFontSize() * 8.5f;
-            ImGui::SameLine(ImGui::GetWindowWidth() - w - ImGui::GetStyle().WindowPadding.x - 4);
-            ImGui::SetNextItemWidth(w);
-            if (ImGui::BeginCombo("##workspace", kWorkspaces[g_workspace])) {
-                for (int o = 0; o < kWorkspaceCount; o++) { const int i = kWorkspaceOrder[o]; if (ImGui::Selectable(kWorkspaces[i], g_workspace == i)) setWorkspace(app, i); }
-                ImGui::EndCombo();
+            const float dpi = ImGui::GetStyle().FontScaleDpi;
+            ImGui::SameLine(0, 24 * dpi);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            for (int o = 0; o < kWorkspaceCount; o++) {
+                const int i = kWorkspaceOrder[o];
+                const bool cur = g_workspace == i;
+                const ImVec2 ts = ImGui::CalcTextSize(kWorkspaces[i]);
+                ImGui::PushID(i);
+                ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.19f, 0.19f, 0.19f, 1));
+                ImGui::PushStyleColor(ImGuiCol_Text, cur ? ImVec4(1, 1, 1, 1) : ImVec4(0.62f, 0.62f, 0.62f, 1));
+                if (ImGui::Selectable(kWorkspaces[i], cur, 0, ImVec2(ts.x + 14 * dpi, 0)) && !cur) setWorkspace(app, i);
+                ImGui::PopStyleColor(2);
+                if (cur) { ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(); dl->AddLine(ImVec2(a.x, b.y - 1), ImVec2(b.x, b.y - 1), IM_COL32(255, 159, 28, 255), 2.0f * dpi); }
+                ImGui::PopID();
             }
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("Workspace: panel layouts for showcasing, modeling, animation, texturing, rendering, lighting and physics.\nAlso in the Window menu.");
         }
         ImGui::EndMainMenuBar();
     }
@@ -234,7 +231,7 @@ void drawUI(App& app) {
                 char buf[64];
                 snprintf(buf, sizeof(buf), "Physics %.1f ms%s##phys", app.physicsMs, slow ? " (slow)" : "");
                 ImGui::PushStyleColor(ImGuiCol_Text, slow ? ImVec4(1.0f, 0.45f, 0.35f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                if (ImGui::Selectable(buf, false, 0, ImVec2(ImGui::CalcTextSize(buf, nullptr, true).x, 0))) { app.physics.settings.enabled = false; app.message = "Physics paused - turn it back on in the Physics panel or click Physics in the footer."; }
+                if (ImGui::Selectable(buf, false, 0, ImVec2(ImGui::CalcTextSize(buf, nullptr, true).x, 0))) { app.physics.settings.enabled = false; app.message = "Physics paused - click Physics off in the status bar (or Stage > Physics) to turn it back on."; }
                 ImGui::PopStyleColor();
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Time the cloth / hair simulation takes each frame. Click to pause physics.\n"
@@ -284,6 +281,7 @@ void drawUI(App& app) {
     renderWindow(app);
     timelineWindow(app);
     aboutWindow(app);
+    shortcutsWindow();
     prefsWindow(app);
     importAskPopup(app);
     rayTracingPopup(app);
@@ -362,6 +360,7 @@ void drawUI(App& app) {
         if (ImGui::IsKeyPressed(ImGuiKey_Minus, true) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract, true)) app.gizmoSize = std::max(0.04f, app.gizmoSize / 1.15f);
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !g_graphFocused && !modelKeys) deleteSelected(app);
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Comma, false)) app.showPrefs = true;
+        if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) g_showShortcuts = !g_showShortcuts;
         if (!modelKeys && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { app.selKind = App::SelNone; app.selIndex = -1; }
         if (app.time != keyTimeBefore) app.timeJumped = true;
         if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { app.playing = false; app.time = std::min(playEndFrame(app) * ft, (std::lround(app.time / ft) + 1) * ft); }

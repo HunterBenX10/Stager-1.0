@@ -4,7 +4,7 @@
 void writePrefs(FILE* f) {
     if (!g_app) return;
     const App& a = *g_app;
-    fprintf(f, "snapAbsolute=%d\nworkspace=%d\nframeLimit=%d\nsmoothPlayback=%d\n", (int)a.snapAbsolute, g_workspace, a.frameLimit, (int)a.smoothPlayback);
+    fprintf(f, "snapAbsolute=%d\nworkspace=%d\nframeLimit=%d\nsmoothPlayback=%d\nlayoutVersion=%d\n", (int)a.snapAbsolute, g_workspace, a.frameLimit, (int)a.smoothPlayback, kLayoutVersion);
     fprintf(f, "gizmoSize=%g\nsnapStep=%g\nrotSnap=%g\norbitSpeed=%g\nzoomSpeed=%g\nuiScale=%g\ncacheMB=%d\n",
             a.gizmoSize, a.snapStep, a.rotSnap, a.orbitSpeed, a.zoomSpeed, a.uiScale, a.cacheMB);
     fprintf(f, "grid=%d\ngridOpacity=%g\ngridReach=%g\njointSize=%g\njointsXRay=%d\npowerSaver=%d\nmsaa=%d\nbackfaceCulling=%d\n",
@@ -17,8 +17,9 @@ void applyPrefs(App& a) {
     auto i = [](const char* k, int& v) { auto it = g_prefKV.find(k); if (it != g_prefKV.end()) v = std::atoi(it->second.c_str()); };
     auto b = [](const char* k, bool& v) { auto it = g_prefKV.find(k); if (it != g_prefKV.end()) v = std::atoi(it->second.c_str()) != 0; };
     b("snapAbsolute", a.snapAbsolute); b("smoothPlayback", a.smoothPlayback);
-    { int w = 0; i("workspace", w); g_workspace = std::clamp(w, 0, 6); }
+    { int w = 0; i("workspace", w); w = std::clamp(w, 0, 7); g_workspace = (w == 4 || w == 5) ? 0 : w == 6 ? 2 : w; }
     i("frameLimit", a.frameLimit);
+    i("layoutVersion", g_layoutVersion);
     f("gizmoSize", a.gizmoSize); f("snapStep", a.snapStep); f("rotSnap", a.rotSnap); f("orbitSpeed", a.orbitSpeed);
     f("zoomSpeed", a.zoomSpeed); f("uiScale", a.uiScale); i("cacheMB", a.cacheMB);
     b("grid", a.settings.grid); f("gridOpacity", a.settings.gridOpacity); f("gridReach", a.settings.gridReach);

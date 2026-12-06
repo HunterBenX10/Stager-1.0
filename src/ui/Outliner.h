@@ -13,3 +13,5 @@ void addMenuItems(App& app);
 bool inMulti(const App& app, int kind, int idx);
 void newGroup(App& app, int kind, const std::vector<int>& items);
 void outlinerWindow(App& app);
+// Shows a Stage settings page in the Scene panel's Properties: 0 Render, 1 Lighting & sky, 2 Viewport, 3 Physics
+void openStagePage(App& app, int page);

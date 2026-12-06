@@ -392,7 +392,6 @@ void sequencerWindow(App& app) {
         ImGui::SameLine();
         if (ImGui::Checkbox("Use cuts", &app.useCuts)) app.timeJumped = true;
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("On: playing / scrubbing switches cameras at each cut.");
-        ImGui::SameLine(); ImGui::TextDisabled("right-click the lane: cut to a camera here; drag a cut to move it");
         const ImVec2 c0 = ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton("##camlane", ImVec2(width, camH), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
         const bool lh = ImGui::IsItemHovered();
@@ -513,8 +512,7 @@ void sequencerWindow(App& app) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Carry on from where the character is (loops and the clip before),\ninstead of snapping back to where the clip was made.");
         ImGui::SameLine();
         if (ImGui::SmallButton("Remove")) { sc.sequence.erase(sc.sequence.begin() + g_seqSel); g_seqSel = -1; changed = true; }
-    } else if (!sc.sequence.empty())
-        ImGui::TextDisabled("Drag clips to move them, drag their edges to trim. Overlap two clips to blend between them. Right-click a clip for more.");
+    }
     if (changed) { app.timeJumped = true; clearSimCache(app); if (g_seqDrag == 0) app.playStart = app.playEnd = -1; }
     ImGui::End();
 }

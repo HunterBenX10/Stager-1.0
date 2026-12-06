@@ -2,10 +2,9 @@
 #include "StagerApp.h"
 
 // Visuals panel: style, renderer, display, background, environment, joints, performance
-void visualsWindow(App& app) {
+// The page's contents: in its own window, or in the Properties when its Stage row is selected
+void visualsPanel(App& app) {
     RenderSettings& s = app.settings;
-    if (!app.showVisuals) return;
-    if (!ImGui::Begin(IL(IC_EYE, "Visuals###visuals"), &app.showVisuals)) { ImGui::End(); return; }
 
     if (beginSection("Style & renderer")) {
         leftLabel("Style");
@@ -52,7 +51,6 @@ void visualsWindow(App& app) {
         lColor3("Wire colour", s.wireColor);
         lSliderFloat("Wire opacity", &s.wireOpacity, 0.05f, 1.0f);
         helpMarker("How solid the wireframe lines are. Lines behind other surfaces stay hidden.");
-        ImGui::TextDisabled("Smooth preview: keys 1 / 2 / 3, or the viewport's Shading menu.");
         endSection();
     }
     if (beginSection("Camera lens")) {
@@ -138,7 +136,6 @@ void visualsWindow(App& app) {
         }
         lSliderFloat("Light colour in shade", &s.toonColorBleed, 0.0f, 1.0f);
         helpMarker("The key light's colour bleeds into the shadows (an orange key gives warm shade).");
-        ImGui::TextDisabled("Each light's size / softness sets how soft its edge is:\nselect a light and change Softness (Size for spot / omni).");
         lSliderFloat("Rim width", &s.rimWidth, 0.0f, 1.0f);
         lSliderFloat("Rim softness", &s.rimSoftness, 0.005f, 0.4f);
         lSliderFloat("Rim strength", &s.rimStrength, 0.0f, 2.0f);
@@ -181,5 +178,11 @@ void visualsWindow(App& app) {
         lSliderFloat("Thinner far away", &s.outlineDepthThin, 0.0f, 1.0f);
         endSection();
     }
+}
+
+void visualsWindow(App& app) {
+    if (!app.showVisuals) return;
+    if (!ImGui::Begin(IL(IC_EYE, "Visuals###visuals"), &app.showVisuals)) { ImGui::End(); return; }
+    visualsPanel(app);
     ImGui::End();
 }

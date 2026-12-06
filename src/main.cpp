@@ -120,6 +120,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     g_iconTex = textureFromResource(IDR_ICONS_PNG);
     setBackground(app.settings, savedBackground(g_bgPresetSaved));
     applyPrefs(app);
+    // the workspace's panels; a layout saved by an older version is rebuilt (panels moved in 1.1)
+    if (g_layoutVersion < kLayoutVersion) setWorkspace(app, g_workspace); else setWorkspacePanels(app, g_workspace);
     registerStageFiles(false);
     stbi_write_png_compression_level = 2;
 
@@ -131,14 +133,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         openAny(app, toUtf8(argv[1]));
         app.showStartCard = false;
     } else {
-        const std::string sample = exeDirectory() + "samples\\Jigsaw.fbx";
-        std::error_code ec;
-        if (std::filesystem::exists(std::filesystem::u8path(sample), ec)) {
-            loadFile(app, sample);
-            app.settings.clay = true;
-            app.settings.clayRoughness = 0.45f;
-            app.showStartCard = false;
-        } else { app.scene.makeDefault(); sceneLoaded(app); }
+        // an empty stage (File > New from preset has the sample character, an animation stage, a still life)
+        app.scene.makeEmpty(); sceneLoaded(app);
         app.playing = false;
     }
     if (argv) LocalFree(argv);

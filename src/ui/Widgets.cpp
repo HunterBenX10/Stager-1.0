@@ -63,52 +63,33 @@ void applyTheme(float dpi) {
     st.FontScaleDpi = dpi;
 }
 
+// Workspace layouts, Marmoset-style: the Scene (tree + Properties) on the left, the viewport in the
+// middle, one job-specific column on the right. Render, Lighting, Viewport and Physics settings are
+// pages of the Scene's Properties (click their row under Stage), so they don't need panels of their own.
 void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderRemoveNode(dock);
     ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dock, ImGui::GetMainViewport()->WorkSize);
     const int w = g_workspace;
-    // Modeling / Texturing: the most viewport; Animation: a tall bottom for the timeline and graph
-    const float rightSize = w == 1 ? 0.22f : w == 3 ? 0.30f : (w == 4 || w == 5 || w == 6) ? 0.30f : 0.27f;
-    const float leftSize = (w == 1 || w == 3) ? 0.15f : 0.19f;
-    const float bottomSize = (w == 0 || w == 2) ? 0.38f : w == 6 ? 0.24f : 0.16f;
+    const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7;
     ImGuiID center = dock;
-    ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, leftSize, nullptr, &center);
-    ImGuiID right = w == 3 ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, rightSize, nullptr, &center);
-    ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, bottomSize, nullptr, &center);
+    ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.20f, nullptr, &center);
+    ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, model ? 0.22f : 0.21f, nullptr, &center);
+    ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, animate ? 0.36f : 0.13f, nullptr, &center);
     ImGui::DockBuilderDockWindow("###outliner", left);
     // the first panel docked is the first tab
-    switch (w) {
-    case 1:
-        ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###visuals", right); ImGui::DockBuilderDockWindow("###materials", right); break;
-    case 2:
-        ImGui::DockBuilderDockWindow("###visuals", right); ImGui::DockBuilderDockWindow("###physics", right); break;
-    case 3: {
-        ImGuiID uv = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.52f, nullptr, &center);
-        ImGui::DockBuilderDockWindow("###uveditor", uv); break;
+    if (model) { ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###materials", right); }
+    else if (rig) ImGui::DockBuilderDockWindow("###rigging", right);
+    else if (right) ImGui::DockBuilderDockWindow("###materials", right);
+    if (texture) {
+        ImGuiID uv = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.50f, nullptr, &center);
+        ImGui::DockBuilderDockWindow("###uveditor", uv);
     }
-    case 4: {
-        ImGuiID right2 = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.5f, nullptr, &right);
-        ImGui::DockBuilderDockWindow("###render", right); ImGui::DockBuilderDockWindow("###lights", right2);
-        ImGui::DockBuilderDockWindow("###visuals", right2); break;
-    }
-    case 5: {
-        ImGuiID right2 = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.45f, nullptr, &right);
-        ImGui::DockBuilderDockWindow("###lights", right); ImGui::DockBuilderDockWindow("###visuals", right2); break;
-    }
-    case 6:
-        ImGui::DockBuilderDockWindow("###physics", right); break;
-    case 7:
-        ImGui::DockBuilderDockWindow("###rigging", right); ImGui::DockBuilderDockWindow("###visuals", right); break;
-    default: {
-        ImGuiID right2 = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.48f, nullptr, &right);
-        ImGui::DockBuilderDockWindow("###visuals", right); ImGui::DockBuilderDockWindow("###lights", right);
-        ImGui::DockBuilderDockWindow("###materials", right2); ImGui::DockBuilderDockWindow("###render", right2);
-        ImGui::DockBuilderDockWindow("###physics", right2); break;
-    }
-    }
-    if (w == 0 || w == 2) {
-        ImGuiID below = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Down, 0.64f, nullptr, &bottom);
+    // the settings pages, if someone opens them as panels (Window menu): tabs on the right (or left)
+    const ImGuiID pages = right ? right : left;
+    for (const char* id : { "###visuals", "###lights", "###render", "###physics" }) ImGui::DockBuilderDockWindow(id, pages);
+    if (animate) {
+        ImGuiID below = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Down, 0.70f, nullptr, &bottom);
         ImGui::DockBuilderDockWindow("###timeline", bottom);
         ImGui::DockBuilderDockWindow("###graph", below);
         ImGui::DockBuilderDockWindow("###sequencer", below);
@@ -121,27 +102,26 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderFinish(dock);
 }
 
-// Each workspace shows only the panels for that job (Window menu brings any back)
+// Each workspace shows only the panels for that job (Window menu brings any back).
+// Older layouts (Rendering, Lighting, Physics) fold into Stage / Animate.
 void setWorkspace(App& app, int w) {
-    g_workspace = w;
+    setWorkspacePanels(app, w);
     app.resetLayout = true;
-    app.showScene = app.showTimeline = app.showVisuals = true;
-    app.showLook = app.showMaterials = app.showExport = app.showPhysics = true;
-    app.showSequencer = w == 0 || w == 2;
-    app.showGraph = w == 0 || w == 2;
-    app.showModeling = w == 1 || w == 3;
+}
+
+void setWorkspacePanels(App& app, int w) {
+    if (w == 4 || w == 5) w = 0;
+    if (w == 6) w = 2;
+    g_workspace = w;
+    app.showScene = app.showTimeline = true;
+    app.showVisuals = app.showLook = app.showExport = app.showPhysics = false;
+    app.showSequencer = app.showGraph = w == 2;
+    app.showModeling = w == 1;
     app.showRigging = w == 7;
     app.showUV = w == 3;
-    switch (w) {
-    case 1: app.showLook = app.showExport = app.showPhysics = app.showTimeline = false; break;
-    case 2: app.showMaterials = app.showLook = app.showExport = false; app.showSequencer = true; break;
-    case 3: app.showLook = app.showExport = app.showPhysics = app.showTimeline = app.showModeling = app.showMaterials = app.showVisuals = false; break;
-    case 4: app.showPhysics = app.showMaterials = false; break;
-    case 5: app.showExport = app.showPhysics = app.showMaterials = false; break;
-    case 6: app.showMaterials = app.showExport = app.showLook = app.showVisuals = false; break;
-    case 7: app.showMaterials = app.showExport = app.showLook = app.showPhysics = false; app.settings.showJoints = true; break;
-    default: break;
-    }
+    app.showMaterials = w == 0 || w == 1;
+    if (w == 1 || w == 3) app.showTimeline = false;
+    if (w == 7) app.settings.showJoints = true;
 }
 
 // Layout helpers: labels in a left column, values in a right column, help on hover.

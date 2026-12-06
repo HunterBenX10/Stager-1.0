@@ -18,7 +18,7 @@ Download **StagerSetup.exe** from [Releases](../../releases) and run it. It inst
 - Requirements: 64-bit Windows 10 or 11 and a DirectX 11 GPU (Intel UHD / Iris Xe and up).
 - Settings and layouts are stored in `%LOCALAPPDATA%\Stager`, renders go to `Documents\Stager\Renders` by default.
 
-To get started, open the sample character or drag an **.fbx** / **.obj** onto the window, pick a look in **Lighting**, then render from **Render**.
+Stager opens on an empty stage. Drag an **.fbx** / **.obj** onto the window (or **File > New from preset** for the sample character, an animation stage or a still life), pick a look under **Stage > Lighting & sky**, then render with the toolbar's render buttons (settings under **Stage > Render**).
 
 ---
 
@@ -27,7 +27,7 @@ To get started, open the sample character or drag an **.fbx** / **.obj** onto th
 File > Export Selection > **FBX**, then:
 - **Animation:** on, and turn on **Bake Animation** (keeps IK, constraints and Control Rig results)
 - **Deformed Models > Skins:** on
-- **Cameras:** on (your shot camera then shows up in the Outliner under **Cameras** and in the viewport's **Camera** dropdown)
+- **Cameras:** on (your shot camera then shows up in the Scene panel under **Cameras** and in the viewport's **Camera** dropdown)
 - **Embed Media:** on (packs textures into the FBX), *or* keep textures in a `textures` or `sourceimages` folder next to the FBX
 - Textures should be **PNG / JPG / TGA**. TIFF and EXR aren't read yet. If a `.tif` is referenced, the viewer also looks for a `.png` or `.jpg` with the same name.
 
@@ -77,7 +77,7 @@ Units are converted automatically (Maya cm become metres). Y-up is kept.
 | Home / End | first / last frame |
 | Ctrl+O / Ctrl+R | open / reload file |
 
-You can drag and dock all panels anywhere. **View > Reset layout** restores the default layout. Hover any setting's name for an explanation. Every colour has an eyedropper button that picks a colour from anywhere on the screen.
+The layout follows Marmoset Toolbag: workspace tabs (Stage, Model, Texture, Rig, Animate) next to the menus; the **Scene** panel on the left holds the tree and, under it, the **Properties** of whatever is selected; the **Stage** rows at the top of the tree (Render, Lighting & sky, Viewport, Physics) show the scene-wide settings there; materials are on the right. Panels can be dragged and docked anywhere; **Window > Reset layout** restores the default. F1 lists the keyboard shortcuts. Hover any setting's name for an explanation. Every colour has an eyedropper button that picks a colour from anywhere on the screen.
 
 ---
 
@@ -97,7 +97,7 @@ You can drag and dock all panels anywhere. **View > Reset layout** restores the 
 - **Undo / redo** for transforms, materials, lights, physics settings, snapshots, colliders and saved cameras (200 steps, a few KB each).
 - **Physics:** spring joints for hair, tails and capes (by joint name) and painted cloth (colour set `cloth`: white = simulate, black = pinned), with automatic body colliders and wind. Live: Ctrl+drag to pull cloth, add sphere / capsule colliders and move them (or the character) while it simulates.
 - **Groups:** Ctrl+click items of one kind and press Ctrl+G to move and edit them together.
-- **Outliner:** character (meshes, skeleton with every joint), animations, cameras (FBX and saved views, look through them), colliders, lights and snapshots, plus an **Add** menu.
+- **Scene panel:** Stage settings, character (meshes, skeleton with every joint), animations, cameras (FBX and saved views, look through them), colliders, lights and snapshots, plus an **Add** menu.
 - **Objects:** click to select; move/rotate/scale gizmo for the character, single meshes, colliders and snapshots; change any object's material.
 - **Snapshots:** Shift+S leaves a frozen copy of the pose to build pose sheets.
 - **Import animation:** play another FBX's animation on your skeleton. Joints are retargeted by name and rest pose, so Mixamo, Unreal, Maya HumanIK and most custom naming schemes work on each other.
@@ -113,9 +113,9 @@ You can drag and dock all panels anywhere. **View > Reset layout** restores the 
 - **Keyframes:** key the camera, lights, the character, meshes and added characters (S, the Timeline's Key button, Auto key), and edit the curves in the **Graph Editor** (move keys, Auto / Spline / Linear / Flat / Stepped tangents, drag tangent handles).
 - **Default scene:** the sample character (`bin\\samples\\Jigsaw.fbx`) in clay. *New stage* is one clay ball.
 - **Sequencer:** clips sit freely on a character's track: drag to move (snaps to frames and clip edges), drag edges to trim, overlap two to crossfade, drop a clip onto another to swap it, set the track length.
-- **Materials:** drag a material ball onto a mesh in the viewport (the part under the mouse; Shift: the whole mesh) or onto a mesh in the Outliner.
+- **Materials:** drag a material ball onto a mesh in the viewport (the part under the mouse; Shift: the whole mesh) or onto a mesh in the Scene panel.
 - **Motion smear:** paint where it may smear (white smears, black stays put).
-- **GPU:** picks the fast GPU on laptops with two GPUs (Look > Performance to change).
+- **GPU:** picks the fast GPU on laptops with two GPUs (Stage > Viewport > Performance to change).
 - **Animation:** skeletal animation from FBX (GPU skinning, 4 influences per vertex), multiple takes/clips, loop, speed control, frame stepping.
 - **Cameras:** a Maya-style orbit camera with a lens in mm, or the animated cameras from your FBX.
 - **Turntable:** spins the *model* under fixed lights, like Marmoset. "360 turntable over the range" in the export panel makes a perfect loop.
@@ -126,7 +126,7 @@ You can drag and dock all panels anywhere. **View > Reset layout** restores the 
   - *Web viewer* (File > Export web viewer): a single .html page that opens in any browser - orbit, play / scrub the animation, turntable. For portfolio sites, like Marmoset Viewer.
 
 ## Performance tips for weaker PCs
-- **Look > Performance:** set Anti-aliasing to 2x and Shadow map to 1024.
+- **Stage > Viewport > Performance:** set Anti-aliasing to 2x and Shadow map to 1024.
 - Leave **Power saver** on. The viewport stops redrawing when nothing moves.
 - Large textures are automatically reduced to 2048 px to save video memory.
 - The app always uses vsync, so it never renders faster than your monitor.

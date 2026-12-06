@@ -3,10 +3,9 @@
 
 // Lights panel
 // Lighting, in one place: the setup, every light, what the sky does, the background and floor.
-void lightsWindow(App& app) {
+// The page's contents: in its own window, or in the Properties when its Stage row is selected
+void lightsPanel(App& app) {
     RenderSettings& s = app.settings;
-    if (!app.showLook) return;
-    if (!ImGui::Begin(IL(IC_LIGHT, "Lighting###lights"), &app.showLook)) { ImGui::End(); return; }
     const float dpi = ImGui::GetStyle().FontScaleDpi;
 
     // 1. Setup: a starting point, and how the lights move
@@ -119,7 +118,7 @@ void lightsWindow(App& app) {
         }
         if (!(s.hdri && s.hdriBackground)) {
             if (lCombo("Background", &preset, names, 5)) setBackground(s, toPreset[preset]);
-            helpMarker("Studio: a seamless paper backdrop mesh that curves up behind the character, and a mirror ball, in a dark room.\nThe backdrop is a locked prop in the Outliner - give it any material in the Materials panel.\nDark: the plain dark gradient.");
+            helpMarker("Studio: a seamless paper backdrop mesh that curves up behind the character, and a mirror ball, in a dark room.\nThe backdrop is a locked prop in the Scene panel - give it any material in the Materials panel.\nDark: the plain dark gradient.");
             int* toCustom = s.bgPreset == 5 ? nullptr : &s.bgPreset;
             lColor3(s.bgPreset == 5 ? "Room top" : "Top colour", s.bgTop, toCustom);
             lColor3(s.bgPreset == 5 ? "Room bottom" : "Bottom colour", s.bgBottom, toCustom);
@@ -194,5 +193,11 @@ void lightsWindow(App& app) {
         helpMarker("Softens (+) or sharpens (-) the highlights on every material at once.");
         endSection();
     }
+}
+
+void lightsWindow(App& app) {
+    if (!app.showLook) return;
+    if (!ImGui::Begin(IL(IC_LIGHT, "Lighting###lights"), &app.showLook)) { ImGui::End(); return; }
+    lightsPanel(app);
     ImGui::End();
 }

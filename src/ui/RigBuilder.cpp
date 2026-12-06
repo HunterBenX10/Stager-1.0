@@ -1184,7 +1184,6 @@ void rigBuilderPanel(App& app) {
         g_labelPending = false;
         helpMarker("Every character on the stage can have its own rig: pick one, place its guides and build.\nThe other characters' rigs stay as they are.");
     }
-    ImGui::TextWrapped("1. Start guides: circles fitted to the character. 2. Drag them into place in the front / side views. 3. Build: joints, skin and controls.");
     if (g_rb.mods.empty()) rbDefaultModules();
     const float w3 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
     if (ImGui::Button(g_rb.g.empty() ? "Start guides" : "Fit to mesh", ImVec2(w3, 0))) {
@@ -1486,7 +1485,6 @@ bool socketOverlay(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
 
 void socketsPanel(App& app) {
     if (!beginSection("Sockets (weapons, props)", false)) return;
-    ImGui::TextWrapped("Named attach points on joints, like Unreal's. Click one in the viewport to move (W) or turn (E) it.\nA prop goes in with Details > Follow a joint > Socket, or the button below.");
     Scene& sc = app.scene;
     auto jointName = [&](int node) -> std::string {
         for (const Joint& j : sc.joints) if (j.node == node) return j.name;

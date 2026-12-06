@@ -3,3 +3,4 @@
 
 void pinClothTop(App& app, int mi, float fraction);
 void physicsWindow(App& app);
+void physicsPanel(App& app);

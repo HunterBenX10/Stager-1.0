@@ -85,7 +85,7 @@ static void importFileLights(App& app) {
         e.range = std::max(10.0f, length(p - (app.boundsMin + app.boundsMax) * 0.5f) * 3.0f);
         s.lights[s.lightCount++] = e;
     }
-    showToast(app, std::to_string(s.lightCount) + " lights from the file - your studio key / fill / rim are still on (Lighting panel)");
+    showToast(app, std::to_string(s.lightCount) + " lights from the file - your studio key / fill / rim are still on (Stage > Lighting & sky)");
 }
 
 void sceneSetupWindow(App& app) {
@@ -93,8 +93,6 @@ void sceneSetupWindow(App& app) {
     ImGui::SetNextWindowSize(ImVec2(640 * ImGui::GetStyle().FontScaleDpi, 520 * ImGui::GetStyle().FontScaleDpi), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Scene setup###scenesetup", &app.showSceneSetup)) { ImGui::End(); return; }
     Scene& sc = app.scene;
-    ImGui::TextWrapped("What each object is. Stager uses it for framing (F), shadows, physics and the Outliner. "
-                       "Drag a material ball or a preset onto an object in the viewport to dress it.");
     if (ImGui::Button("Guess again")) {
         for (int i = 0; i < (int)sc.meshes.size(); i++) { Mesh& m = sc.meshes[i]; if (m.stage == 1 || m.stage == 2 || m.deleted || m.role == 3) continue; int r = guessRole(app, i); if (r != 3) setMeshRole(app, i, r); }
     }
@@ -141,7 +139,6 @@ void sceneSetupWindow(App& app) {
         ImGui::EndTable();
     }
     ImGui::EndChild();
-    ImGui::TextDisabled("Character: framing + body colliders.  Prop: its own list, moves freely.  Set: walls / floors, left out of framing.\nCloth: simulated (paint where it's pinned in Physics).  VFX: glows in its colour, no shadow.");
     ImGui::Separator();
     presetChips(app);
     ImGui::Separator();
@@ -149,7 +146,7 @@ void sceneSetupWindow(App& app) {
         ImGui::Text("%d light%s in the file", (int)sc.lights.size(), sc.lights.size() == 1 ? "" : "s");
         ImGui::SameLine();
         if (ImGui::Button("Use them")) importFileLights(app);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the extra lights (Lighting panel) with the file's - placed and aimed like in Maya / Blender.\nBrightness is relative to the file's own (tweak to taste). Up to 8.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the extra lights (Stage > Lighting & sky) with the file's - placed and aimed like in Maya / Blender.\nBrightness is relative to the file's own (tweak to taste). Up to 8.");
     } else ImGui::TextDisabled("No lights in the file (Maya / Blender lights come across when the FBX export includes them).");
     if (!sc.cameras.empty()) {
         ImGui::Text("%d camera%s in the file:", (int)sc.cameras.size(), sc.cameras.size() == 1 ? "" : "s");
@@ -166,7 +163,6 @@ void sceneSetupWindow(App& app) {
 
 // Material presets you drag onto an object in the viewport (it gets its own new material)
 static void presetChips(App& app) {
-    ImGui::TextDisabled("Material presets - drag onto an object:");
     const int n = 15;
     float x = 0;
     const float avail = ImGui::GetContentRegionAvail().x;

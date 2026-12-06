@@ -887,7 +887,6 @@ void riggingWindow(App& app) {
     Scene& sc = app.scene;
     const int mi = app.paint.active && app.paint.target == 2 ? app.paint.mesh : (app.selKind == App::SelMesh ? app.selIndex : -1);
     if (mi < 0 || mi >= (int)sc.meshes.size()) {
-        ImGui::TextWrapped("Skin: select a mesh. Skinned meshes: paint their weights. Static meshes (props, shapes, Quad Draw): bind them first.");
         rigControlsPanel(app);
         riggingDisplay(app);
         ImGui::End();
@@ -903,7 +902,6 @@ void riggingWindow(App& app) {
             lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
             helpMarker("How quickly a joint's pull fades with distance. Low = soft, blended joints; high = stiff, each part on its nearest bone.");
             if (ImGui::Button("Bind to the skeleton", ImVec2(-FLT_MIN, 0))) bindSkin(app, mi);
-            ImGui::TextDisabled("Pose the character as it should bind (usually the first frame / T-pose).");
         } else {
             if (ImGui::Button("Unbind (freeze in this pose)")) unbindSkin(app, mi);
         }
@@ -1145,11 +1143,9 @@ static void rigControlsPanel(App& app) {
         lCheckbox("Other chains (hair, tails...)", &g_arOther);
         lSliderFloat("Control size", &g_arSize, 0.3f, 3.0f, "%.2fx");
         if (ImGui::Button(g_rig.controls.empty() ? "Build rig" : "Rebuild rig", ImVec2(-FLT_MIN, 0))) autoRig(app);
-        ImGui::TextDisabled("Builds it in the current pose: global, COG, spine, neck, head,\nclavicles, arms, legs, fingers and toes. Right side red, left blue.");
         endSection();
     }
     if (beginSection("Edit the animation (bake to rig)")) {
-        ImGui::TextWrapped("Puts the clip onto the controls as keys, so you can clean up mocap or tweak an imported animation in the Graph Editor. Builds a rig first if there isn't one.");
         lCheckbox("Reduce keys", &g_bakeReduce);
         helpMarker("Off: a key on every frame (exact, like Maya's bake). On: keys the curve doesn't need are removed,\nso the curves are easy to edit, staying within these tolerances of the original.");
         if (g_bakeReduce) {
@@ -1158,7 +1154,6 @@ static void rigControlsPanel(App& app) {
         }
         if (ImGui::Button("Bake clip to rig", ImVec2(-FLT_MIN, 0))) bakeClipToRig(app, -1);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the controls' keys with the current clip (whole clip range).");
-        ImGui::TextDisabled("Export: File > Export animation (FBX) - what you see.");
         endSection();
     }
     if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size() && beginSection("Selected control")) {

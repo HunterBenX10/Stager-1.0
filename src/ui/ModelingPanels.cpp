@@ -377,7 +377,6 @@ void modelingWindow(App& app) {
         if (iconTile("uve", TI_UVEditor, "UV Editor", "Open the UV Editor", app.showUV)) runShelf(app, SC_UV);
         ImGui::Spacing();
         brushPanel(app, false);
-        ImGui::TextDisabled("Paints the base colour of the material under the brush.\nA material without a texture gets one\n(saved as a PNG in Stager's paint folder).");
         endSection();
     }
     if (beginSection("Display", false)) {
@@ -389,6 +388,5 @@ void modelingWindow(App& app) {
         leftLabel("UV checker"); checkerCombo(app, -1);
         endSection();
     }
-    ImGui::TextDisabled("Hold right-click on the mesh for modes and tools.");
     ImGui::End();
 }

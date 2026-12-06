@@ -36,11 +36,13 @@ inline int g_ctxStudio = 0;
 inline int g_deleteMaterial = -1;
 inline int g_lastPreset = 0;   // the lighting setup last applied
 inline bool g_overlayGizmoBusy = false;
-// Workspaces (top right): panel layouts for different jobs, like Maya / Blender
-inline const char* kWorkspaces[] = { "Showcase", "Modeling", "Animation", "Texturing", "Rendering", "Lighting", "Physics", "Rigging" };
-inline const int kWorkspaceCount = 8;
-// listed in pipeline order: Showcase, then model -> texture -> rig -> animate -> simulate -> light -> render
-inline const int kWorkspaceOrder[kWorkspaceCount] = { 0, 1, 3, 7, 2, 6, 5, 4 };
+// Workspaces (tabs at the top left, like Marmoset): panel layouts for different jobs.
+// Indices are kept from older versions (saved settings); Rendering / Lighting / Physics (4-6) now fold
+// into Stage and Animate, whose settings are pages of the Scene panel.
+inline const char* kWorkspaces[] = { "Stage", "Model", "Animate", "Texture", "Rendering", "Lighting", "Physics", "Rig" };
+inline const int kWorkspaceCount = 5;
+// listed in pipeline order
+inline const int kWorkspaceOrder[kWorkspaceCount] = { 0, 1, 3, 7, 2 };
 inline bool g_labelPending = false;
 // Eyedropper: pick a colour from anywhere on the screen.
 struct Eyedropper {
@@ -67,6 +69,7 @@ const char* IL(const char* icon, const char* text);
 void applyTheme(float dpi);
 void buildDefaultLayout(ImGuiID dock);
 void setWorkspace(App& app, int w);
+void setWorkspacePanels(App& app, int w);   // which panels show, without rebuilding the layout
 float labelWidth();
 void leftLabel(const char* label);
 void helpMarker(const char* text);

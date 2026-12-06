@@ -60,7 +60,7 @@ void importPropDialog(App& app) {
 void newScene(App& app) {
     clearKeys(app);
     app.renderer.releaseScene();
-    app.scene.makeDefault(true);
+    app.scene.makeEmpty();
     sceneLoaded(app);
     const int bg = savedBackground(app.settings.bgPreset);
     RenderSettings fresh;
@@ -71,6 +71,21 @@ void newScene(App& app) {
     app.envPath.clear();
     app.scenePath.clear();
     app.showStartCard = false;
+}
+
+// Ready-made stages (File > New from preset). New stage itself is empty.
+const char* const kStagePresetNames[kStagePresetCount] = { "Character showcase", "Animation", "Still life (material spheres)", "Cloth test" };
+void newFromPreset(App& app, int preset) {
+    if (preset == 2) { newScene(app); loadDemo(app, false); return; }
+    if (preset == 3) { newScene(app); loadDemo(app, true); return; }
+    const std::string sample = exeDirectory() + "samples\\Jigsaw.fbx";
+    if (!fileExists(sample)) { app.message = "The sample character isn't next to Stager.exe (samples\\Jigsaw.fbx)."; return; }
+    newScene(app);
+    loadFile(app, sample);
+    app.settings.clay = true;
+    app.settings.clayRoughness = 0.45f;
+    app.playing = false;
+    if (preset == 1) setWorkspace(app, 2);
 }
 
 // The look / material state is stored as a binary snapshot; this changes whenever its layout does,

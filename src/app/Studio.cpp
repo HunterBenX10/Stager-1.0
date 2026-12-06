@@ -110,7 +110,7 @@ void importAskPopup(App& app) {
         ImGui::TextDisabled("There's already something in the scene.");
         ImGui::Spacing();
         if (ImGui::Button("Add as a character", ImVec2(ImGui::GetFontSize() * 11, 0))) { std::string p = g_importAsk; g_importAsk.clear(); ImGui::CloseCurrentPopup(); addCharacter(app, p); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Keeps everything and adds this file as another character: skeleton, skin and its animation,\nwith its own place in the Outliner. Move it with the gizmo.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Keeps everything and adds this file as another character: skeleton, skin and its animation,\nwith its own place in the Scene panel. Move it with the gizmo.");
         ImGui::SameLine();
         if (ImGui::Button("Add as an object", ImVec2(ImGui::GetFontSize() * 11, 0))) { std::string p = g_importAsk; g_importAsk.clear(); ImGui::CloseCurrentPopup(); addToScene(app, p); }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Keeps everything and adds this file's meshes as objects (props) you can move.\nA skinned file comes in frozen in its first pose.");

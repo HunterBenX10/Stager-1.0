@@ -16,9 +16,8 @@ void pinClothTop(App& app, int mi, float fraction) {
     app.physics.markDirty();
 }
 
-void physicsWindow(App& app) {
-    if (!app.showPhysics) return;
-    if (!ImGui::Begin(IL(IC_BOLT, "Physics###physics"), &app.showPhysics)) { ImGui::End(); return; }
+// The page's contents: in its own window, or in the Properties when its Stage row is selected
+void physicsPanel(App& app) {
     Physics& ph = app.physics;
     PhysicsSettings& p = ph.settings;
     if (ph.clothMeshes.size() < app.scene.meshes.size()) ph.clothMeshes.resize(app.scene.meshes.size());
@@ -241,5 +240,11 @@ void physicsWindow(App& app) {
         for (auto& kv : app.simCache.frames) n += kv.first >= first && kv.first <= last;
         ImGui::TextDisabled("Cached %d / %d frames (%.1f MB). Ctrl + drag cloth or hair to pull it.", n, std::max(1, last - first + 1), app.simCache.bytes / (1024.0f * 1024.0f));
     }
+}
+
+void physicsWindow(App& app) {
+    if (!app.showPhysics) return;
+    if (!ImGui::Begin(IL(IC_BOLT, "Physics###physics"), &app.showPhysics)) { ImGui::End(); return; }
+    physicsPanel(app);
     ImGui::End();
 }

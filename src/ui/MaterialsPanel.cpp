@@ -274,7 +274,7 @@ static void materialEditor(App& app, Material& m) {
         matSectionEnd();
     }
 
-    // Ink lines of the objects wearing this material (the same per-object settings as the Outliner's Details)
+    // Ink lines of the objects wearing this material (the same per-object settings as the Scene panel's Properties)
     if (matSection("Outline (ink lines)")) {
         Scene& sc = app.scene;
         const int mi = (int)(&m - sc.materials.data());
@@ -297,7 +297,7 @@ static void materialEditor(App& app, Material& m) {
             float width = first.outlineWidth;
             const char* om[] = { "Like the rest", "None", "Its own" };
             bool changed = lCombo("Outline", &mode, om, 3);
-            helpMarker("Ink line around the objects wearing this material: the scene's line (Visuals > Outlines), none,\nor their own colour and width. Also in the Outliner's Details, per object.");
+            helpMarker("Ink line around the objects wearing this material: the scene's line (Stage > Viewport > Outlines), none,\nor their own colour and width. Also in the Scene panel's Properties, per object.");
             if (mode == 2) {
                 changed |= lColor3("Line colour", col);
                 changed |= lSliderFloat("Line width", &width, 0.0f, 4.0f, "%.2fx");

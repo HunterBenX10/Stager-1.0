@@ -33,7 +33,7 @@ void rayTracingPopup(App& app) {
             "If the screen freezes or flickers, Windows may reset the graphics driver. Lower Resolution scale or Bounces, or switch ray tracing off.",
             "While paused, physics holds still so the image can settle (Ctrl+drag still pulls cloth).",
             "Stylized (toon) shading and outlines are real-time only. Joints draw on top; the helper grid and selection outline are hidden.",
-            "Renders use the Render samples setting (Render panel): expect seconds per frame instead of milliseconds."
+            "Renders use the Render samples setting (Stage > Render): expect seconds per frame instead of milliseconds."
         };
         for (const char* n : notes) ImGui::BulletText("%s", n);
         if (integratedGpu(app))

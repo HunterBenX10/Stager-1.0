@@ -249,44 +249,37 @@ static void updateCameraAnim(App& app) {
     if (app.animT >= 1.0f) app.camAnim = false;
 }
 
-// First-run card: the main workflow in four steps.
-static void startCard(App& app, ImVec2 origin) {
+// An empty stage: where to start, quietly in the middle of the viewport
+static void emptyStage(App& app, ImVec2 origin) {
+    for (const Mesh& m : app.scene.meshes) if (!m.deleted) return;
+    for (const Joint& j : app.scene.joints) if (j.owner >= 0) return;
     const float dpi = ImGui::GetStyle().FontScaleDpi;
-    ImVec2 size(440 * dpi, 0);
-    ImGui::SetCursorScreenPos(ImVec2(origin.x + (app.viewportW - size.x) * 0.5f, origin.y + app.viewportH * 0.52f));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.11f, 0.11f, 0.12f, 0.94f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16 * dpi, 14 * dpi));
-    ImGui::BeginChild("##startcard", size, ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
-    if (g_logo) { ImGui::Image((ImTextureID)(intptr_t)g_logo, ImVec2(40 * dpi, 40 * dpi)); ImGui::SameLine(); }
-    ImGui::BeginGroup();
+    const char* title = "Empty stage";
+    const char* hint = "Drop an FBX or OBJ here";
+    const float bw = 120 * dpi, gap = 8 * dpi, rowW = bw * 3 + gap * 2;
+    const float cx = origin.x + app.viewportW * 0.5f, cy = origin.y + app.viewportH * 0.46f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
     if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
-    ImGui::TextUnformatted("Get started");
+    ImVec2 ts = ImGui::CalcTextSize(title);
+    dl->AddText(ImVec2(cx - ts.x * 0.5f, cy - ts.y - 30 * dpi), IM_COL32(200, 200, 200, 200), title);
     if (g_fontBold) ImGui::PopFont();
-    ImGui::TextDisabled("Show off a character and its animations.");
-    ImGui::EndGroup();
-    ImGui::Spacing();
-    const char* steps[] = {
-        "Import your character FBX: the mesh skinned to its joint hierarchy.",
-        "Import animations onto it (Mixamo, Unreal, Maya clips) - joints match by name.",
-        "Pick a look in Lights (try the Reel preset) and frame your shot.",
-        "Render an MP4, a still, or a turnaround sheet in Render."
-    };
-    for (int i = 0; i < 4; i++) {
-        ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.11f, 1), "%d", i + 1);
-        ImGui::SameLine();
-        ImGui::TextWrapped("%s", steps[i]);
+    ImVec2 hs = ImGui::CalcTextSize(hint);
+    dl->AddText(ImVec2(cx - hs.x * 0.5f, cy - hs.y - 10 * dpi), IM_COL32(150, 150, 150, 170), hint);
+    ImGui::SetCursorScreenPos(ImVec2(cx - rowW * 0.5f, cy + 4 * dpi));
+    // a child window of its own, so the buttons take the clicks (not the viewport under them)
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::BeginChild("##emptystage", ImVec2(rowW, ImGui::GetFrameHeight() + 2 * dpi), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+    if (ImGui::Button("Import...", ImVec2(bw, 0))) importDialog(app);
+    ImGui::SameLine(0, gap);
+    if (ImGui::Button("Open stage...", ImVec2(bw, 0))) guardUnsaved(app, [&app] { openSceneDialog(app); });
+    ImGui::SameLine(0, gap);
+    if (ImGui::Button("Presets", ImVec2(bw, 0))) ImGui::OpenPopup("##emptypresets");
+    if (ImGui::BeginPopup("##emptypresets")) {
+        for (int i = 0; i < kStagePresetCount; i++) if (ImGui::MenuItem(kStagePresetNames[i])) newFromPreset(app, i);
+        ImGui::EndPopup();
     }
-    ImGui::Spacing();
-    if (ImGui::Button(IL(IC_FOLDER, "Import character FBX..."))) { std::string p = openFileDialog(app.hwnd); if (!p.empty()) loadFile(app, p); }
-    ImGui::SameLine();
-    if (ImGui::Button("Cloth demo")) loadDemo(app, true);
-    ImGui::SameLine();
-    if (ImGui::Button("Hide")) app.showStartCard = false;
-    ImGui::TextDisabled("Or drag & drop an .fbx / .obj onto the window.");
     ImGui::EndChild();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
 }
 
 // A mesh that cloth / hair collide with by its real surface (Physics > Colliders > Meshes)
@@ -333,7 +326,7 @@ static void viewportContextMenu(App& app) {
         if (ImGui::MenuItem("Paint smear mask")) startPaint(app, app.selIndex, 1);
         if (m.skinned && ImGui::MenuItem("Paint skin weights")) startPaint(app, app.selIndex, 2);
         if (!m.skinned && !sc.joints.empty() && ImGui::MenuItem("Bind skin (to the skeleton)")) { app.showRigging = true; bindSkin(app, app.selIndex); }
-        if (!m.skinned && !sc.joints.empty()) ImGui::TextDisabled("Follow a joint: in its details (Outliner).");
+        if (!m.skinned && !sc.joints.empty()) ImGui::TextDisabled("Follow a joint: in its Properties (Scene panel).");
         ImGui::Separator();
         if (ImGui::MenuItem("Delete", "Del")) deleteSelected(app);
         break;
@@ -731,7 +724,7 @@ void viewportWindow(App& app) {
             dl->AddText(p, IM_COL32(255, 210, 120, 235), status.c_str());
         }
     }
-    if (app.showStartCard && app.scene.path.empty() && app.scene.displayName == "Demo spheres") startCard(app, origin);
+    if (!app.job.active) emptyStage(app, origin);
     if (ImGui::GetTime() < app.toastUntil && !app.toast.empty()) {
         ImVec2 ts = ImGui::CalcTextSize(app.toast.c_str());
         ImVec2 p(origin.x + (app.viewportW - ts.x) * 0.5f, vpMax.y - ts.y - 40);

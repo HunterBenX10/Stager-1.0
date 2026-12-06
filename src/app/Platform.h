@@ -18,6 +18,9 @@ inline int g_bgPresetSaved = 5;   // Studio (backdrop) on a first run
 inline std::map<std::string, std::string> g_prefKV;   // every key=value from stager_settings.ini
 inline std::vector<std::string> g_recent;
 inline int g_workspace = 0;
+// Panel layouts change between versions: an older saved layout is rebuilt once
+inline const int kLayoutVersion = 2;
+inline int g_layoutVersion = 0;
 struct App;
 inline App* g_app = nullptr;
 inline bool g_tearing = false;    // the swap chain may present without waiting for vsync

@@ -2,9 +2,8 @@
 #include "StagerApp.h"
 
 // Render
-void renderWindow(App& app) {
-    if (!app.showExport) return;
-    if (!ImGui::Begin(IL(IC_VIDEO, "Render###render"), &app.showExport)) { ImGui::End(); return; }
+// The page's contents: in its own window, or in the Properties when its Stage row is selected
+void renderPanel(App& app) {
     ExportJob& j = app.job;
     const char* formats[] = { "MP4 video", "PNG frames", "MP4 + PNG frames" };
 
@@ -147,5 +146,11 @@ void renderWindow(App& app) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The current pose from several angles, side by side in one PNG.");
         endSection();
     }
+}
+
+void renderWindow(App& app) {
+    if (!app.showExport) return;
+    if (!ImGui::Begin(IL(IC_VIDEO, "Render###render"), &app.showExport)) { ImGui::End(); return; }
+    renderPanel(app);
     ImGui::End();
 }
