@@ -23,6 +23,7 @@ struct RtCB {
     Vec4 camPos, rt, keyDir, keyCol, fillDir, fillCol, rimDir, rimCol, sky, groundCol, bgTop, bgBottom;
     Vec4 floor, floorColor, floorFog, floorCenter, opts, clay, env, env2;
     Vec4 lightPos[8], lightDir[8], lightCol[8], lightPar[8];
+    Mat4 viewProj;   // screen-space maps (Texture: Screen)
 };
 struct RtTri { float v0[3]; uint32_t mat; float e1[3]; uint32_t pad0; float e2[3]; float pad1; };
 struct RtAttr { float n0[3], n1[3], n2[3]; float uv0[2], uv1[2], uv2[2]; float tan[4]; float pad; float rp0[3], rp1[3], rp2[3]; float pad2[3]; };   // rp: rest-pose corners (triplanar)
@@ -408,7 +409,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
             udimOf(m.texAnisoDir, TexExtraAniso);
             g.flags2[0] = mask;
             g.udim[0] = (float)std::max(cols, 1); g.udim[1] = (float)std::max(rows, 1);
-            g.tp[0] = m.texMode == 2 ? 1.0f : 0.0f; g.tp[1] = m.triplanarScale; g.tp[2] = m.triplanarSharpness; g.tp[3] = m.triplanarSpace == 1 ? 1.0f : 0.0f;
+            g.tp[0] = m.texMode == 2 ? 1.0f : m.texMode == 3 ? 2.0f : 0.0f; g.tp[1] = m.texMode == 3 ? m.screenRepeats : m.triplanarScale; g.tp[2] = m.triplanarSharpness; g.tp[3] = m.texMode == 3 ? (m.screenFollow ? 1.0f : 0.0f) : m.triplanarSpace == 1 ? 1.0f : 0.0f;
             uint32_t lobe = 0;
             int dirSlice = -1;
             if (m.shading == 0 && m.reflectionLobe == 1) {
@@ -463,6 +464,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
     RtCB cb = {};
     Mat4 viewProj = cam.proj * cam.view;
     cb.invViewProj = inverse(viewProj);
+    cb.viewProj = viewProj;
     float extraYaw = s.lightsFollowCamera ? cam.yawDegrees : s.lightsFollowModel ? s.modelYaw : 0.0f;
     auto dirOf = [&](const LightSettings& l) {
         float yaw = (l.yaw + extraYaw) * kPi / 180.0f, pitch = l.pitch * kPi / 180.0f;

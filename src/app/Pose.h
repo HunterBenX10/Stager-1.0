@@ -28,6 +28,7 @@ struct RigControl {
 };
 struct RigState { std::vector<RigControl> controls; bool on = true; int sel = -1; bool show = true; };
 inline RigState g_rig;
+inline Vec3 g_rigForward(0, 0, 1);   // the way the character being rigged faces (knee poles go this way, elbow poles the other)
 // Rig Builder extras (kept beside RigControl so older saved rigs still load)
 struct RigControlX {
     int kind = 0;
@@ -45,6 +46,10 @@ struct RigControlX {
     float pad[4] = { 0, 0, 0, 0 };
 };
 inline std::vector<RigControlX> g_rigX;
+// how each control looks (beside RigControl so older saved rigs still load)
+struct RigLook { float opacity = 1.0f; float width = 1.0f; };
+inline std::vector<RigLook> g_rigLook;
+inline RigLook& rigLook(int i) { if (i >= (int)g_rigLook.size()) g_rigLook.resize(i + 1); return g_rigLook[i]; }
 // twist joints: take a share of the end joint's twist around the bone
 struct RigTwist { int node = -1, start = -1, end = -1; float t = 0.5f; int mode = 0; Mat4 restLocal = Mat4::identity(); };
 // face ribbons (lips, brows): joints along a curve follow the drivers around them, like point-on-curve
@@ -81,6 +86,10 @@ Mesh::AttachKey& attachKeyAt(Mesh& m, int frame);
 void attachToSocket(App& app, int mi, int si, int frame);
 void socketMoved(App& app, int si, const Mat4& oldOffset);
 RigControlX& rx(int i);
+// The selected control's look and attributes (Scene panel > Properties, Rigging Toolkit)
+void rigControlProperties(App& app);
+// The Scene panel's "Rig controls" rows
+void rigControlsTree(App& app);
 void rigExtrasClear();
 // Several characters can carry a Rig Builder rig: each control knows its character (0 main, k + 1 added k)
 int ctrlOwner(int i);

@@ -708,8 +708,19 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     const bool worldTp = gTP.w > 0.5;
     float3 tpN = normalize(worldTp ? i.nrm : i.objNrm);
     SetupTriplanar(worldTp ? i.worldPos : i.objPos, tpN);
-    g_tpOn = gTP.x > 0.5;
-    if ((flags2 & 1u) && front && !g_tpOn) muv = ParallaxUV(muv, i.worldPos, normalize(i.nrm), muvDx, muvDy, wpDx, wpDy);
+    g_tpOn = gTP.x > 0.5 && gTP.x < 1.5;
+    // Screen: the maps are laid on the screen (repeats down its height); "follow" pins the pattern to the model's origin
+    {
+        float2 suv = i.pos.xy / max(gViewport.y, 1.0);
+        float3 originW = i.worldPos - (i.oX * i.objPos.x + i.oY * i.objPos.y + i.oZ * i.objPos.z);
+        float4 oc = mul(float4(originW, 1), gViewProj);
+        float2 os = float2(oc.x / max(oc.w, 1e-4) * 0.5 + 0.5, 0.5 - oc.y / max(oc.w, 1e-4) * 0.5) * gViewport.xy / max(gViewport.y, 1.0);
+        if (gTP.w > 0.5) suv -= os;
+        suv *= gTP.y;
+        float2 sdx = ddx(suv), sdy = ddy(suv);
+        if (gTP.x > 1.5) { muv = suv; muvDx = sdx; muvDy = sdy; }
+    }
+    if ((flags2 & 1u) && front && !g_tpOn && gTP.x < 1.5) muv = ParallaxUV(muv, i.worldPos, normalize(i.nrm), muvDx, muvDy, wpDx, wpDy);
     g_muv = muv; g_dx = muvDx; g_dy = muvDy;
     float4 tex = gMaterial.z > 0.5 ? MS(gBaseTex, 0) : float4(1, 1, 1, 1);
     if (gMaterial.z > 1.5) tex.rgb = float3(1, 1, 1);
@@ -1572,6 +1583,7 @@ cbuffer RtCB : register(b0)
     float4 gLightDir[8];
     float4 gLightCol[8];
     float4 gLightPar[8];
+    row_major float4x4 gViewProj;
 };
 
 struct Node { float3 bmin; uint left; float3 bmax; uint count; };
@@ -2008,8 +2020,20 @@ Surface GetSurface(Hit h, float3 d, float lod)
     s.P = tr.v0 + tr.e1 * h.u + tr.e2 * h.v;
     // texture module: UDIM per map; triplanar in the rest pose (object) or the world
     g_udimMask = m.flags2.x; g_udim = max(m.udim.xy, 1.0);
-    g_tpOn = m.tp.x > 0.5;
+    g_tpOn = m.tp.x > 0.5 && m.tp.x < 1.5;
     const bool objTp = m.tp.w < 0.5;
+    if (m.tp.x > 1.5) {
+        // Screen: where this point lands on the image (also in reflections, close enough)
+        float4 c = mul(float4(s.P, 1), gViewProj);
+        float aspect = gRt.z / max(gRt.w, 1.0);
+        float2 suv = float2((c.x / max(c.w, 1e-4) * 0.5 + 0.5) * aspect, 0.5 - c.y / max(c.w, 1e-4) * 0.5);
+        if (m.tp.w > 0.5) {
+            float3 ow = s.P - Remap(tr.e1, tr.e2, normalize(cross(tr.e1, tr.e2)), at.rp1 - at.rp0, at.rp2 - at.rp0, normalize(cross(at.rp1 - at.rp0, at.rp2 - at.rp0)), at.rp0 * w + at.rp1 * h.u + at.rp2 * h.v);
+            float4 o = mul(float4(ow, 1), gViewProj);
+            suv -= float2((o.x / max(o.w, 1e-4) * 0.5 + 0.5) * aspect, 0.5 - o.y / max(o.w, 1e-4) * 0.5);
+        }
+        muv = suv * m.tp.y;
+    }
     float3 re1 = at.rp1 - at.rp0, re2 = at.rp2 - at.rp0;
     float3 rNg = normalize(cross(re1, re2)), wNg = normalize(cross(tr.e1, tr.e2));
     float3 tpN = N;

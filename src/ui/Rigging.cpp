@@ -467,6 +467,35 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         for (int i = 0; i < nC; i++) if (ctrlFollowNode(i) >= 0 && g_rig.controls[i].ikUpper >= 0) { solveIK(i); any = true; }
         if (any) rigControlWorlds();
     }
+    // the set that isn't in use sits on the limb: in FK the IK handle (and pole) follow the hand, in IK the FK controls
+    // follow the bones - so switching (or grabbing the other set) never jumps
+    for (int i = 0; i < nC; i++) {
+        RigControl& c = g_rig.controls[i];
+        const RigControlX& x = g_rigX[i];
+        if ((x.kind != 1 && x.kind != 8) || c.ikUpper < 0 || c.ikLower < 0 || c.joint < 0 || c.joint >= nN || i == g_rig.sel) continue;
+        if (x.ikfk <= 0.001f && x.kind == 1) {
+            c.local = inverse(ctrlParentWorld(i)) * W[c.joint] * inverse(c.offset);
+            if (c.pole >= 0 && c.pole < nC && c.pole != g_rig.sel) {
+                const Vec3 pa = W[c.ikUpper].translation(), pb = W[c.ikLower].translation(), pc = W[c.joint].translation();
+                const Vec3 out = pb - (pa + pc) * 0.5f;
+                const float chain = length(pb - pa) + length(pc - pb);
+                if (length(out) > chain * 0.04f) {
+                    Mat4 pw = ctrlParentWorld(c.pole);
+                    g_rig.controls[c.pole].local = inverse(pw) * translation(pb + normalize(out) * chain * 0.6f);
+                }
+            }
+            rigControlWorlds();
+        } else if (x.ikfk >= 0.999f) {
+            const int nodes[3] = { c.ikUpper, c.ikLower, c.joint };
+            for (int k = 0; k < 3; k++) {
+                const int f = x.fk[k];
+                if (f < 0 || f >= nC || f == g_rig.sel || nodes[k] >= nN) continue;
+                rigControlWorlds();
+                g_rig.controls[f].local = inverse(ctrlParentWorld(f)) * W[nodes[k]] * inverse(g_rig.controls[f].offset);
+            }
+            rigControlWorlds();
+        }
+    }
     // twist joints: a share of the twist along the bone (forearm / shin take the hand's / foot's twist)
     for (const RigTwist& tw : g_twists) {
         if (tw.node < 0 || tw.node >= nN || tw.start < 0 || tw.start >= nN || tw.end < 0 || tw.end >= nN) continue;
@@ -672,11 +701,20 @@ int addIK(App& app, int upper, int lower, int end, float size, int parent) {
     const Vec3 pa = app.nodeWorld[upper].translation(), pb = app.nodeWorld[lower].translation(), pc = app.nodeWorld[end].translation();
     float col[3]; sideColor(jointSideOf(sc, end), col);
     std::string nm = sc.nodeNames[end]; size_t colon = nm.find_last_of(':'); if (colon != std::string::npos) nm = nm.substr(colon + 1);
-    // pole: out from the middle joint, away from the line between the ends
+    // pole: out from the middle joint, the way it bends. A (nearly) straight limb, or one bent the wrong way,
+    // uses the character's facing: knees bend forward, elbows back.
     Vec3 mid = pa + (pc - pa) * 0.5f;
     Vec3 out = pb - mid;
-    if (length(out) < 1e-4f) out = Vec3(0, 0, 1);
-    Vec3 polePos = pb + normalize(out) * (length(pb - pa) + length(pc - pb)) * 0.6f;
+    const float chain = length(pb - pa) + length(pc - pb);
+    Vec3 axis = pc - pa;
+    axis = length(axis) > 1e-6f ? normalize(axis) : Vec3(0, -1, 0);
+    const bool leg = axis.y < -0.7f;   // a chain hanging down
+    Vec3 want = (leg ? g_rigForward : g_rigForward * -1.0f);
+    want = want - axis * dot(want, axis);
+    if (length(want) < 1e-4f) want = Vec3(0, 0, leg ? 1.0f : -1.0f);
+    want = normalize(want);
+    if (length(out) < chain * 0.04f || dot(out, want) <= 0) out = want;
+    Vec3 polePos = pb + normalize(out) * chain * 0.6f;
     int pole = addLocator((nm + "_pole").c_str(), polePos, 5, size * 0.6f, col, parent);
     RigControl c;
     snprintf(c.name, sizeof(c.name), "%s_IK", nm.c_str());
@@ -720,6 +758,15 @@ static void autoRig(App& app) {
     for (const Joint& j : sc.joints) if (j.owner == 0 && j.node >= 0) { float y = app.nodeWorld[j.node].m[1][3]; y0 = std::min(y0, y); y1 = std::max(y1, y); }
     const float H = std::max(0.3f, y1 - y0) * g_arSize;
     const int hips = key["hips"];
+    {
+        Vec3 f(0, 0, 0);
+        for (const char* s : { "_l", "_r" })
+            if (key.count(std::string("foot") + s) && key.count(std::string("toe") + s)) {
+                Vec3 d = app.nodeWorld[key[std::string("toe") + s]].translation() - app.nodeWorld[key[std::string("foot") + s]].translation();
+                d.y = 0; f = f + d;
+            }
+        g_rigForward = length(f) > 1e-5f ? normalize(f) : Vec3(0, 0, 1);
+    }
     float gcol[3] = { 1.0f, 0.85f, 0.1f };
     Vec3 hp = app.nodeWorld[hips].translation();
     int global = addLocator("global_ctrl", Vec3(hp.x, y0 - 0.0f, hp.z), 4, H * 0.3f, gcol, -1);
@@ -789,13 +836,14 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         ctrlSegments(c, seg);
         Mat4 w = g_ctrlWorld[i];
         const bool sel = g_rig.sel == i;
-        ImU32 col = sel ? IM_COL32(255, 255, 255, 255) : ImGui::ColorConvertFloat4ToU32(ImVec4(c.color[0], c.color[1], c.color[2], 1));
-        const float th = (sel ? 3.4f : 2.6f) * dpi * g_ctrlThick;
+        const RigLook& lk = rigLook(i);
+        const float op = std::clamp(lk.opacity, 0.05f, 1.0f);
+        ImU32 col = sel ? IM_COL32(255, 255, 255, 255) : ImGui::ColorConvertFloat4ToU32(ImVec4(c.color[0], c.color[1], c.color[2], op));
+        const float th = (sel ? 2.8f : 2.0f) * dpi * g_ctrlThick * std::max(0.2f, lk.width);
         for (size_t k = 0; k + 1 < seg.size(); k += 2) {
             ImVec2 a, b;
             Vec3 pa = w.transformPoint(seg[k] * c.size), pb = w.transformPoint(seg[k + 1] * c.size);
             if (!proj(pa, a) || !proj(pb, b)) continue;
-            dl->AddLine(a, b, IM_COL32(0, 0, 0, 170), th + 2.0f * dpi);
             dl->AddLine(a, b, col, th);
             float vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy;
             float t = l2 > 0 ? std::clamp(((mp.x - a.x) * vx + (mp.y - a.y) * vy) / l2, 0.0f, 1.0f) : 0;
@@ -815,6 +863,29 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         toGL(cam.view, view); toGL(cam.proj, pr); toGL(g_ctrlWorld[g_rig.sel], m16);
         ImGuizmo::OPERATION op = app.gizmoOp == 0 ? ImGuizmo::TRANSLATE : app.gizmoOp == 1 ? ImGuizmo::ROTATE : ImGuizmo::SCALE;
         ImGuizmo::PushID(4242);
+        // grabbing a limb's IK handle / pole while it's in FK (or one of its FK controls while it's in IK) switches it.
+        // The other set always sits on the limb (rigApply), so nothing jumps.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGuizmo::IsOver()) {
+            const int i = g_rig.sel;
+            int ik = -1; bool fkCtrl = false;
+            for (int k = 0; k < (int)g_rig.controls.size() && ik < 0; k++) {
+                const RigControlX& o = rx(k);
+                if (o.kind != 1 && o.kind != 8) continue;
+                if (k == i || g_rig.controls[k].pole == i) ik = k;
+                else if (o.fk[0] == i || o.fk[1] == i || o.fk[2] == i) { ik = k; fkCtrl = true; }
+            }
+            if (ik >= 0) {
+                float& w = rx(ik).ikfk;
+                const float before = w;
+                if (!fkCtrl && w < 0.5f) w = 1.0f;
+                if (fkCtrl && w >= 0.5f) w = 0.0f;
+                if (w != before) {
+                    showToast(app, std::string(g_rig.controls[ik].name) + (w > 0.5f ? ": IK" : ": FK"));
+                    if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time);
+                    app.timeJumped = true;
+                }
+            }
+        }
         // World / Object (toolbar): rotate and move along the world's axes or the control's own; scale is always its own
         bool changed = ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp == 2 ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16);
         bool freeBusy = false;
@@ -869,6 +940,7 @@ static void deleteControl(int i) {
         if (c.pole == i) c.pole = -1;
     }
     if (i < (int)g_rigX.size()) g_rigX.erase(g_rigX.begin() + i);
+    if (i < (int)g_rigLook.size()) g_rigLook.erase(g_rigLook.begin() + i);
     g_rig.controls.erase(g_rig.controls.begin() + i);
     for (RigControl& c : g_rig.controls) { if (c.parent > i) c.parent--; if (c.pole > i) c.pole--; }
     auto fix = [&](int& r) { if (r == i) r = -1; else if (r > i) r--; };
@@ -1156,49 +1228,6 @@ static void rigControlsPanel(App& app) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the controls' keys with the current clip (whole clip range).");
         endSection();
     }
-    if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size() && beginSection("Selected control")) {
-        const int i = g_rig.sel;
-        RigControlX& x = rx(i);
-        ImGui::TextDisabled("%s", g_rig.controls[i].name);
-        // an FK control of a limb: find its IK handle
-        int ik = (x.kind == 1 || x.kind == 8) ? i : -1;
-        if (ik < 0) for (int k = 0; k < (int)g_rig.controls.size() && ik < 0; k++) { const RigControlX& o = rx(k); if ((o.kind == 1 || o.kind == 8) && (o.fk[0] == i || o.fk[1] == i || o.fk[2] == i || g_rig.controls[k].pole == i)) ik = k; }
-        if (ik >= 0) {
-            RigControlX& kx = rx(ik);
-            if (lSliderFloat("IK / FK", &kx.ikfk, 0.0f, 1.0f, kx.ikfk >= 0.999f ? "IK" : kx.ikfk <= 0.001f ? "FK" : "%.2f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); }
-            helpMarker("1 = IK (the handle and pole), 0 = FK (the circles). Keyable: 'IK / FK' in the Graph Editor.");
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
-            if (ImGui::Button("Snap IK to FK")) rbMatchIKtoFK(app, ik);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Moves the IK handle and pole to the FK pose, then switches to IK");
-            ImGui::SameLine();
-            if (ImGui::Button("Snap FK to IK")) rbMatchFKtoIK(app, ik);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Turns the FK controls to the IK pose, then switches to FK");
-            if (kx.kind == 8) {
-                if (lSliderFloat("Foot roll", &kx.roll, -60.0f, 90.0f, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".roll", app.time); }
-                helpMarker("+ rolls onto the ball (the heel lifts), - rocks back onto the heel.");
-            }
-        }
-        if (x.spaces[1] != -1 || x.spaces[2] != -1 || x.spaces[3] != -1) {
-            std::vector<std::string> names;
-            std::vector<int> slots;
-            for (int k = 0; k < 4; k++) {
-                if (k > 0 && x.spaces[k] == -1) continue;
-                std::string n = k == 0 ? std::string("Parent") : x.spaces[k] == -2 ? std::string("World") : std::string(g_rig.controls[x.spaces[k]].name);
-                names.push_back(n); slots.push_back(k);
-            }
-            int cur = 0;
-            for (size_t k = 0; k < slots.size(); k++) if (slots[k] == std::clamp((int)std::lround(x.space), 0, 3)) cur = (int)k;
-            leftLabel("Space");
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::BeginCombo("##space", names[cur].c_str())) {
-                for (size_t k = 0; k < names.size(); k++) if (ImGui::Selectable(names[k].c_str(), (int)k == cur)) rbSetSpace(app, i, slots[k]);
-                ImGui::EndCombo();
-            }
-            g_labelPending = false;
-            helpMarker("What it follows. Switching keeps it where it is (Maya's space switch with matching).");
-        }
-        endSection();
-    }
     if (beginSection("Controls")) {
         lCheckbox("Rig drives the skeleton", &g_rig.on);
         helpMarker("On: the controls pose the joints (the clip is ignored where a control drives a joint). Off: the animation plays as it was.");
@@ -1220,39 +1249,7 @@ static void rigControlsPanel(App& app) {
             ImGui::PopID();
         }
         ImGui::EndChild();
-        if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size()) {
-            RigControl& c = g_rig.controls[g_rig.sel];
-            subHeading("Selected control");
-            lInputText("Name", c.name, sizeof(c.name));
-            const char* shapes[] = { "Circle", "Square", "Cube", "Sphere", "Arrows", "Diamond", "Cross" };
-            lCombo("Shape", &c.shape, shapes, 7);
-            const char* axes[] = { "X", "Y", "Z" };
-            lCombo("Facing", &c.axis, axes, 3);
-            lSliderFloat("Size", &c.size, 0.002f, 3.0f, "%.3f m", ImGuiSliderFlags_Logarithmic);
-            lColor3("Colour", c.color);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
-            if (ImGui::SmallButton("Left blue")) sideColor(1, c.color);
-            ImGui::SameLine(); if (ImGui::SmallButton("Right red")) sideColor(2, c.color);
-            ImGui::SameLine(); if (ImGui::SmallButton("Centre yellow")) sideColor(0, c.color);
-            {
-                int ro = std::clamp((int)std::lround(rx(g_rig.sel).pad[3]), 0, 5);
-                if (lCombo("Rotate order", &ro, kRotOrderNames, 6)) setRotOrder(app, g_rig.sel, ro);
-                helpMarker("Which axis turns first (Maya's Rotate Order). Pick one that keeps the main rotation away from\ngimbal lock - e.g. zxy or yzx for a spine or a head. Existing keys are converted, so the motion stays the same.");
-            }
-            if (c.joint >= 0 && c.joint < (int)sc.nodeNames.size()) {
-                const char* cons[] = { "None", "Parent (move + turn)", "Orient (turn)", "Point (move)" };
-                if (c.ikUpper >= 0) ImGui::TextDisabled("IK handle: %s > %s > %s", sc.nodeNames[c.ikUpper].c_str(), sc.nodeNames[c.ikLower].c_str(), sc.nodeNames[c.joint].c_str());
-                else { lCombo("Constraint", &c.con, cons, 4); helpMarker("How the control drives its joint (Maya's parent / orient / point constraints)."); }
-                leftLabel("Joint"); ImGui::TextUnformatted(sc.nodeNames[c.joint].c_str()); g_labelPending = false;
-            }
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
-            if (ImGui::Button("Zero")) { c.local = c.bindLocal; rigControlWorlds(); app.timeJumped = true; }
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Back to where it was built (Maya: zero out)");
-            ImGui::SameLine();
-            if (ImGui::Button("Key (S)")) keyObject(app, "ctrl:" + std::to_string(g_rig.sel), -1);
-            ImGui::SameLine();
-            if (ImGui::Button("Delete")) { deleteControl(g_rig.sel); app.timeJumped = true; }
-        }
+        if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size()) { subHeading("Selected control"); rigControlProperties(app); }
         endSection();
     }
     if (beginSection("Add a control", false)) {
@@ -1286,6 +1283,148 @@ static void rigControlsPanel(App& app) {
         ImGui::EndDisabled();
         endSection();
     }
+}
+
+// ---- The selected control: its look, then its attributes (IK / FK, foot roll, space, rotate order)
+void rigControlProperties(App& app) {
+    Scene& sc = app.scene;
+    if (g_rig.sel < 0 || g_rig.sel >= (int)g_rig.controls.size()) return;
+    const int i = g_rig.sel;
+    RigControl& c = g_rig.controls[i];
+    RigControlX& x = rx(i);
+    RigLook& lk = rigLook(i);
+    lInputText("Name", c.name, sizeof(c.name));
+    subHeading("Look");
+    const char* shapes[] = { "Circle", "Square", "Cube", "Sphere", "Arrows", "Diamond", "Cross" };
+    lCombo("Shape", &c.shape, shapes, 7);
+    const char* axes[] = { "X", "Y", "Z" };
+    lCombo("Facing", &c.axis, axes, 3);
+    lSliderFloat("Size", &c.size, 0.002f, 3.0f, "%.3f m", ImGuiSliderFlags_Logarithmic);
+    lColor3("Colour", c.color);
+    lSliderFloat("Opacity", &lk.opacity, 0.05f, 1.0f, "%.2f");
+    lSliderFloat("Thickness", &lk.width, 0.25f, 4.0f, "%.2fx");
+    lCheckbox("Visible", &c.visible);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+    if (ImGui::SmallButton("Same look on its side")) {
+        // every control of the same colour family (left / right / centre) takes this one's look
+        auto sideOf = [](const float* col) { return col[2] > col[0] + 0.2f ? 1 : col[0] > col[2] + 0.2f && col[1] < 0.6f ? 2 : 0; };
+        const int sd = sideOf(c.color);
+        for (int k = 0; k < (int)g_rig.controls.size(); k++)
+            if (sideOf(g_rig.controls[k].color) == sd) { std::memcpy(g_rig.controls[k].color, c.color, sizeof(c.color)); rigLook(k) = lk; }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Colour, opacity and thickness onto every control of this side");
+    // attributes
+    int ik = (x.kind == 1 || x.kind == 8) ? i : -1;
+    if (ik < 0) for (int k = 0; k < (int)g_rig.controls.size() && ik < 0; k++) { const RigControlX& o = rx(k); if ((o.kind == 1 || o.kind == 8) && (o.fk[0] == i || o.fk[1] == i || o.fk[2] == i || g_rig.controls[k].pole == i)) ik = k; }
+    const bool spaces = x.spaces[1] != -1 || x.spaces[2] != -1 || x.spaces[3] != -1;
+    subHeading("Attributes");
+    if (ik >= 0) {
+        RigControlX& kx = rx(ik);
+        // a switch, like the IK/FK attribute on a Maya rig's settings control
+        leftLabel("Mode");
+        const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+        const bool isIK = kx.ikfk >= 0.5f;
+        auto modeBtn = [&](const char* label, bool on) {
+            if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
+            bool hit = ImGui::Button(label, ImVec2(bw, 0));
+            if (on) ImGui::PopStyleColor();
+            return hit;
+        };
+        if (modeBtn("FK", !isIK) && isIK) { rbMatchFKtoIK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); }
+        ImGui::SameLine();
+        if (modeBtn("IK", isIK) && !isIK) { rbMatchIKtoFK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); }
+        g_labelPending = false;
+        helpMarker("Switching keeps the pose. Grabbing the other set's control in the viewport switches too.");
+        if (lSliderFloat("IK / FK blend", &kx.ikfk, 0.0f, 1.0f, kx.ikfk >= 0.999f ? "IK" : kx.ikfk <= 0.001f ? "FK" : "%.2f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); }
+        if (kx.kind == 8) {
+            if (lSliderFloat("Foot roll", &kx.roll, -60.0f, 90.0f, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".roll", app.time); }
+            helpMarker("+ rolls onto the ball (the heel lifts), - rocks back onto the heel.");
+        }
+    }
+    if (spaces) {
+        std::vector<std::string> names;
+        std::vector<int> slots;
+        for (int k = 0; k < 4; k++) {
+            if (k > 0 && x.spaces[k] == -1) continue;
+            std::string n = k == 0 ? std::string("Parent") : x.spaces[k] == -2 ? std::string("World") : std::string(g_rig.controls[x.spaces[k]].name);
+            names.push_back(n); slots.push_back(k);
+        }
+        int cur = 0;
+        for (size_t k = 0; k < slots.size(); k++) if (slots[k] == std::clamp((int)std::lround(x.space), 0, 3)) cur = (int)k;
+        leftLabel("Space");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##space", names[cur].c_str())) {
+            for (size_t k = 0; k < names.size(); k++) if (ImGui::Selectable(names[k].c_str(), (int)k == cur)) rbSetSpace(app, i, slots[k]);
+            ImGui::EndCombo();
+        }
+        g_labelPending = false;
+        helpMarker("What it follows. Switching keeps it where it is (Maya's space switch with matching).");
+    }
+    {
+        int ro = std::clamp((int)std::lround(x.pad[3]), 0, 5);
+        if (lCombo("Rotate order", &ro, kRotOrderNames, 6)) setRotOrder(app, i, ro);
+    }
+    if (c.joint >= 0 && c.joint < (int)sc.nodeNames.size() && c.ikUpper < 0) {
+        const char* cons[] = { "None", "Parent (move + turn)", "Orient (turn)", "Point (move)" };
+        lCombo("Constraint", &c.con, cons, 4);
+    }
+    if (c.joint >= 0 && c.joint < (int)sc.nodeNames.size()) { leftLabel("Joint"); ImGui::TextDisabled("%s", sc.nodeNames[c.joint].c_str()); g_labelPending = false; }
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+    if (ImGui::Button("Zero")) { c.local = c.bindLocal; rigControlWorlds(); app.timeJumped = true; }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Back to where it was built (Maya: zero out)");
+    ImGui::SameLine();
+    if (ImGui::Button("Key (S)")) keyObject(app, "ctrl:" + std::to_string(i), -1);
+    ImGui::SameLine();
+    if (ImGui::Button("Delete")) { deleteControl(i); app.timeJumped = true; }
+}
+
+// The Scene panel's "Rig controls": a tree by parent, with eye toggles; clicking selects the control
+void rigControlsTree(App& app) {
+    const int n = (int)g_rig.controls.size();
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    static std::vector<char> open;
+    if ((int)open.size() != n) open.assign(n, 1);
+    std::vector<std::vector<int>> kids(n);
+    std::vector<int> roots;
+    for (int i = 0; i < n; i++) { const int p = g_rig.controls[i].parent; if (p >= 0 && p < n && p != i) kids[p].push_back(i); else roots.push_back(i); }
+    const float h = ImGui::GetTextLineHeight() + 4 * dpi;
+    std::function<void(int, int)> row = [&](int i, int depth) {
+        RigControl& c = g_rig.controls[i];
+        ImGui::PushID(i);
+        ImVec2 p = ImGui::GetCursorPos();
+        const float right = ImGui::GetContentRegionAvail().x;
+        const float eyeW = h;
+        if (ImGui::Selectable("##r", g_rig.sel == i, ImGuiSelectableFlags_AllowOverlap, ImVec2(std::max(10.0f, right - eyeW), h))) {
+            g_rig.sel = i; app.selKind = App::SelNone; app.selIndex = -1; app.multi.clear();
+            if (app.gizmoOp == 3) app.gizmoOp = 1;
+        }
+        float x = p.x + depth * 12 * dpi;
+        if (!kids[i].empty()) {
+            ImGui::SetCursorPos(ImVec2(x, p.y));
+            if (ImGui::InvisibleButton("##fold", ImVec2(10 * dpi, h))) open[i] = !open[i];
+            ImVec2 a = ImGui::GetItemRectMin();
+            const float cy = a.y + h * 0.5f, s = 3.5f * dpi, cx = a.x + 5 * dpi;
+            ImU32 col = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+            if (open[i]) ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx - s, cy - s * 0.5f), ImVec2(cx + s, cy - s * 0.5f), ImVec2(cx, cy + s * 0.6f), col);
+            else ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx - s * 0.5f, cy - s), ImVec2(cx - s * 0.5f, cy + s), ImVec2(cx + s * 0.6f, cy), col);
+        }
+        x += 12 * dpi;
+        // a ring in the control's colour
+        {
+            ImVec2 base = ImGui::GetWindowPos();
+            ImVec2 cc(base.x + x + 5 * dpi - ImGui::GetScrollX(), base.y + p.y + h * 0.5f - ImGui::GetScrollY());
+            ImGui::GetWindowDrawList()->AddCircle(cc, 4.5f * dpi, ImGui::ColorConvertFloat4ToU32(ImVec4(c.color[0], c.color[1], c.color[2], c.visible ? 1.0f : 0.35f)), 16, 2.0f * dpi);
+        }
+        ImGui::SetCursorPos(ImVec2(x + 16 * dpi, p.y + (h - ImGui::GetTextLineHeight()) * 0.5f));
+        if (c.visible) ImGui::TextUnformatted(c.name); else ImGui::TextDisabled("%s", c.name);
+        ImGui::SetCursorPos(ImVec2(p.x + right - eyeW, p.y));
+        if (iconButton("##vis", c.visible ? Icon_eye : Icon_eye_off, false, c.visible ? "Hide" : "Show", h - 10 * dpi)) c.visible = !c.visible;
+        ImGui::SetCursorPos(p);
+        ImGui::Dummy(ImVec2(1.0f, h));
+        ImGui::PopID();
+        if (open[i]) for (int k : kids[i]) row(k, depth + 1);
+    };
+    for (int r : roots) row(r, 0);
 }
 
 static void riggingDisplay(App& app) {
@@ -1360,10 +1499,12 @@ void rigRemoveOwner(App& app, int owner) {
     auto fix = [&](int& r) { if (r >= 0 && r < nC) r = map[r]; };
     std::vector<RigControl> cs;
     std::vector<RigControlX> xs;
+    std::vector<RigLook> ls;
     for (int i = 0; i < nC; i++) {
         if (map[i] < 0) continue;
         RigControl c = g_rig.controls[i];
         RigControlX x = g_rigX[i];
+        ls.push_back(i < (int)g_rigLook.size() ? g_rigLook[i] : RigLook());
         fix(c.parent); fix(c.pole);
         for (int& f : x.fk) fix(f);
         for (int& s : x.spaces) if (s >= 0) fix(s);
@@ -1372,6 +1513,7 @@ void rigRemoveOwner(App& app, int owner) {
     }
     g_rig.controls.swap(cs);
     g_rigX.swap(xs);
+    g_rigLook.swap(ls);
     for (RigRibbon& rb : g_ribbons) for (int& d : rb.drivers) fix(d);
     for (RigSpineIK& sp : g_spineIKs) { fix(sp.hips); fix(sp.mid); fix(sp.chest); }
     // keys "ctrl:<i>.<attr>": renumbered, the removed character's dropped

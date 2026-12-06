@@ -511,20 +511,111 @@ static Vec3 rbCatmull(const std::vector<Vec3>& pts, float u) {
     return (p1 * 2.0f + (p2 - p0) * t + (p0 * 2.0f - p1 * 5.0f + p2 * 4.0f - p3) * t2 + (p1 * 3.0f - p0 - p2 * 3.0f + p3) * t3) * 0.5f;
 }
 
+// ---- Rigging the file's own skeleton (Mixamo, Unreal, HumanIK... names): the builder's joint names -> its nodes
+static int rbChildOf(const Scene& sc, int node) {
+    for (int n = 0; n < (int)sc.nodeParents.size(); n++) if (sc.nodeParents[n] == node) return n;
+    return -1;
+}
+// Builder names (pelvis, spine_01, upperarm_l, thumb_02_r, ball_l...) -> nodes of the character's skeleton.
+// spineCount / neckCount: how many of each it has. False: no humanoid skeleton (no hips).
+static bool rbFileSkeletonMap(const App& app, int owner, std::map<std::string, int>& out, int& spineCount, int& neckCount) {
+    const Scene& sc = app.scene;
+    out.clear(); spineCount = neckCount = 0;
+    std::map<std::string, int> key;
+    std::vector<int> spine, neck;
+    for (const Joint& j : sc.joints) {
+        if (j.owner != owner || j.node < 0) continue;
+        const std::string k = canonicalJointName(j.name);
+        if (k.empty()) continue;
+        if (k == "spine") spine.push_back(j.node);
+        else if (k == "neck") neck.push_back(j.node);
+        else if (!key.count(k)) key[k] = j.node;
+    }
+    if (!key.count("hips")) return false;
+    auto depthOf = [&](int n) { int d = 0; for (int p = sc.nodeParents[n]; p >= 0 && d < 1000; p = sc.nodeParents[p]) d++; return d; };
+    std::sort(spine.begin(), spine.end(), [&](int a, int b) { return depthOf(a) < depthOf(b); });
+    std::sort(neck.begin(), neck.end(), [&](int a, int b) { return depthOf(a) < depthOf(b); });
+    if (spine.size() > 6) spine.resize(6);
+    if (neck.size() > 4) neck.resize(4);
+    const int hips = key["hips"];
+    out["pelvis"] = hips;
+    // root: the joint above the hips, if the file has one
+    const int up = hips < (int)sc.nodeParents.size() ? sc.nodeParents[hips] : -1;
+    if (up >= 0) for (const Joint& j : sc.joints) if (j.node == up && j.owner == owner) out["root"] = up;
+    for (size_t k = 0; k < spine.size(); k++) out["spine_0" + std::to_string(k + 1)] = spine[k];
+    for (size_t k = 0; k < neck.size(); k++) out["neck_0" + std::to_string(k + 1)] = neck[k];
+    spineCount = (int)spine.size(); neckCount = (int)neck.size();
+    if (key.count("head")) { out["head"] = key["head"]; const int he = rbChildOf(sc, key["head"]); if (he >= 0) out["head_end"] = he; }
+    for (const char* s : { "_l", "_r" }) {
+        const std::string S = s, side = S.substr(1);
+        auto get = [&](const std::string& k) { auto it = key.find(k + "_" + side); return it == key.end() ? -1 : it->second; };
+        auto put = [&](const std::string& n, int node) { if (node >= 0) out[n + S] = node; };
+        put("clavicle", get("clavicle")); put("upperarm", get("upperarm")); put("lowerarm", get("forearm")); put("hand", get("hand"));
+        put("thigh", get("thigh")); put("calf", get("calf")); put("foot", get("foot")); put("ball", get("toe"));
+        if (get("toe") >= 0) put("toe_end", rbChildOf(sc, get("toe")));
+        for (const char* f : { "thumb", "index", "middle", "ring", "pinky" }) {
+            // Unreal-style thumbs start at the metacarpal (thumb0): it becomes the first joint
+            const int base = get(std::string(f) + "0") >= 0 ? 0 : 1;
+            for (int k = 0; k < 4; k++) put(std::string(f) + "_0" + std::to_string(k + 1), get(std::string(f) + std::to_string(base + k)));
+        }
+    }
+    return true;
+}
+static bool rbHasFileSkeleton(const App& app, int owner) {
+    std::map<std::string, int> m; int a, b;
+    return rbFileSkeletonMap(app, owner, m, a, b);
+}
+
 static void rbBuild(App& app) {
     Scene& sc = app.scene;
     if (g_rb.g.empty()) { app.message = "Place the guides first (Start guides)."; return; }
     const int owner = g_rbOwner;
     if (!rbCharAlive(app, owner)) { app.message = "That character isn't on the stage any more - pick another one at the top of the Rig Builder."; return; }
     Scene::ExtraChar* ex = owner > 0 ? &sc.extras[owner - 1] : nullptr;
+    // the file's own skeleton: guides go onto its joints (rest pose), and the controls drive those joints
+    std::map<std::string, int> fileNode;
+    int fileSpineN = 0, fileNeckN = 0;
+    const bool fileSkel = g_rb.useFileSkeleton && rbFileSkeletonMap(app, owner, fileNode, fileSpineN, fileNeckN) && fileSpineN > 0;
+    std::vector<Mat4> restW;
+    if (fileSkel) {
+        g_rig.on = false;
+        rigRemoveOwner(app, owner);
+        computePose(app, app.time, 0.0f);
+        // the bind (rest) pose: the controls are made there
+        restW = app.nodeWorld;
+        if (owner == 0) for (const Joint& j : sc.joints) if (j.owner == owner && j.node >= 0 && j.node < (int)restW.size()) restW[j.node] = sc.restWorld(j.node);
+        for (RBModule& m : g_rb.mods) {
+            if (m.type == RBSpine) m.count = std::clamp(fileSpineN, 1, 6);
+            if (m.type == RBNeck) { m.count = std::max(1, fileNeckN); m.on = fileNeckN > 0 || fileNode.count("head"); }
+            if (m.type == RBFace || m.type == RBChain) m.on = false;   // the file has no face / chain joints the builder knows
+            if (m.type == RBArm || m.type == RBLeg) { m.twist = 0; m.bendy = false; }
+        }
+        rbRegenerate();
+        if (g_rb.g.empty()) { rbDefaultModules(); rbRegenerate(); }
+        auto at = [&](const std::string& n, Vec3& p) { auto it = fileNode.find(n); if (it == fileNode.end()) return false; p = restW[it->second].translation(); return true; };
+        float y0 = 1e30f, y1 = -1e30f;
+        for (const Joint& j : sc.joints) if (j.owner == owner && j.node >= 0) { const float y = restW[j.node].m[1][3]; y0 = std::min(y0, y); y1 = std::max(y1, y); }
+        Vec3 hp; at("pelvis", hp);
+        g_rb.origin = Vec3(hp.x, y0, hp.z);
+        g_rb.height = std::max(0.3f, y1 - y0);
+        for (RBGuide& gd : g_rb.g) {
+            Vec3 p;
+            std::string n = gd.name;
+            if (n == "chest") n = "spine_0" + std::to_string(fileSpineN);
+            else if (n == "spine_mid") n = "spine_0" + std::to_string(std::max(1, (fileSpineN + 1) / 2));
+            else if (n == "neck") n = "neck_01";
+            if (at(n, p) || (gd.name == "neck" && at("head", p))) gd.pos = p;
+        }
+    }
     auto G = [&](const std::string& n) -> const RBGuide* { int i = rbFind(n); return i >= 0 ? &g_rb.g[i] : nullptr; };
     if (!G("pelvis") || !G("chest")) { app.message = "The Spine module is needed (pelvis and chest guides)."; return; }
     // 0. This character's old Rig Builder rig goes (the other characters' rigs stay)
     rigRemoveOwner(app, owner);
     // 1. Set the old skeleton aside: skinned character meshes keep their current shape as static meshes
+    //    (not when rigging the file's skeleton: its joints and skin stay)
     g_rig.on = false;
     computePose(app, app.time, 0.0f);
-    for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
+    for (int mi = 0; mi < (int)sc.meshes.size() && !fileSkel; mi++) {
         Mesh& m = sc.meshes[mi];
         if (!rbCharMesh(m, owner) || m.role != 0) continue;
         if (m.skinned) {
@@ -541,7 +632,7 @@ static void rbBuild(App& app) {
         }
         m.prop = false;
     }
-    for (int j = 0; j < (int)sc.joints.size(); j++)
+    for (int j = 0; j < (int)sc.joints.size() && !fileSkel; j++)
         if (sc.joints[j].owner == owner) {
             rbSetJointOwner(sc, j, -1);
             if (std::find(g_rb.retired.begin(), g_rb.retired.end(), j) == g_rb.retired.end()) g_rb.retired.push_back(j);
@@ -552,6 +643,13 @@ static void rbBuild(App& app) {
     // 2. Joints
     std::map<std::string, int> node;
     auto mk = [&](const std::string& name, const std::string& parent, const Vec3& p, const Vec3& aim, const Vec3& up) {
+        if (fileSkel) {   // the file's joint of that name (or none: that part gets no control)
+            (void)parent; (void)p; (void)aim; (void)up;
+            auto it = fileNode.find(name);
+            if (it == fileNode.end()) return -1;
+            node[name] = it->second;
+            return it->second;
+        }
         int pn = -1;
         auto it = node.find(parent); if (it != node.end()) pn = it->second;
         Mat4 w = rbAim(p, aim, up);
@@ -572,6 +670,7 @@ static void rbBuild(App& app) {
     // spine: pelvis .. chest along the curve through the guides
     int spineN = 3; bool ikSpine = true;
     for (const RBModule& m : g_rb.mods) if (m.type == RBSpine) { spineN = std::clamp(m.count, 1, 6); ikSpine = m.ikSpine; }
+    if (fileSkel) spineN = std::clamp(fileSpineN, 1, 6);
     std::vector<Vec3> sp = { pel, G("spine_mid") ? G("spine_mid")->pos : (pel + G("chest")->pos) * 0.5f, G("chest")->pos };
     std::vector<std::string> spineNames = { "pelvis" };
     for (int k = 1; k <= spineN; k++) spineNames.push_back("spine_0" + std::to_string(k));
@@ -588,6 +687,7 @@ static void rbBuild(App& app) {
     if (G("neck") && G("head")) {
         int nN = 1;
         for (const RBModule& m : g_rb.mods) if (m.type == RBNeck) nN = std::clamp(m.count, 1, 4);
+        if (fileSkel) nN = std::max(1, fileNeckN);
         std::string prev = chestJ;
         for (int k = 0; k < nN; k++) {
             Vec3 p = G("neck")->pos + (G("head")->pos - G("neck")->pos) * ((float)k / nN);
@@ -669,6 +769,7 @@ static void rbBuild(App& app) {
     // face joints
     bool face = false;
     for (const RBModule& m : g_rb.mods) if (m.on && m.type == RBFace) face = true;
+    if (fileSkel) face = false;
     std::vector<std::pair<std::vector<std::string>, std::vector<float>>> ribbonJoints;
     std::vector<std::string> browJ[3], lipUpJ, lipLowJ;
     if (face && !headJ.empty() && G("jaw")) {
@@ -707,8 +808,8 @@ static void rbBuild(App& app) {
     app.nodeWorld.resize(sc.nodeCount());
     app.physics.setup(sc);
     computePose(app, app.time, 0.0f);
-    // 3. Skin
-    if (g_rb.bindSkin)
+    // 3. Skin (the file's skeleton keeps the file's skin)
+    if (g_rb.bindSkin && !fileSkel)
         for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
             Mesh& m = sc.meshes[mi];
             if (!rbCharMesh(m, owner) || !m.visible || m.role != 0 || m.skinned) continue;
@@ -717,7 +818,18 @@ static void rbBuild(App& app) {
         }
     // 4. Controls
     computePose(app, app.time, 0.0f);
+    if (fileSkel) app.nodeWorld = restW;   // made at the bind pose
     auto N = [&](const std::string& n) { auto it = node.find(n); return it == node.end() ? -1 : it->second; };
+    // which way the character faces: from the heels to the toes
+    {
+        Vec3 f(0, 0, 0);
+        for (const char* s : { "_l", "_r" })
+            if (N(std::string("foot") + s) >= 0 && N(std::string("ball") + s) >= 0) {
+                Vec3 d = app.nodeWorld[N(std::string("ball") + s)].translation() - app.nodeWorld[N(std::string("foot") + s)].translation();
+                d.y = 0; f = f + d;
+            }
+        g_rigForward = length(f) > 1e-5f ? normalize(f) : Vec3(0, 0, 1);
+    }
     const float yel[3] = { 1.0f, 0.92f, 0.0f };
     int global = addLocator("global_ctrl", Vec3(pel.x, ground, pel.z), 4, H * 0.32f, yel, -1);
     if (N("root") >= 0) {
@@ -759,14 +871,14 @@ static void rbBuild(App& app) {
     for (const RBModule& m : g_rb.mods) {
         if (!m.on) continue;
         const std::string s = rbSide(m.side);
-        if (m.type == RBArm && N("hand" + s) >= 0) {
-            addControl(app, N("clavicle" + s), 2, 0, H * 0.05f);
+        if (m.type == RBArm && N("hand" + s) >= 0 && N("upperarm" + s) >= 0 && N("lowerarm" + s) >= 0) {
+            if (N("clavicle" + s) >= 0) addControl(app, N("clavicle" + s), 2, 0, H * 0.05f);
             int fu = addControl(app, N("upperarm" + s), 2, 0, H * 0.05f);
             int fl = addControl(app, N("lowerarm" + s), 2, 0, H * 0.042f);
             int fh = addControl(app, N("hand" + s), 2, 0, H * 0.045f);
             if (m.ikfk) {
                 int ik = addIK(app, N("upperarm" + s), N("lowerarm" + s), N("hand" + s), H * 0.045f, global);
-                RigControlX& x = rx(ik); x.kind = 1; x.fk[0] = fu; x.fk[1] = fl; x.fk[2] = fh; x.ikfk = 0.0f;
+                RigControlX& x = rx(ik); x.kind = 1; x.fk[0] = fu; x.fk[1] = fl; x.fk[2] = fh; x.ikfk = 1.0f;   // starts in IK (grabbing an FK control switches)
                 x.spaces[1] = -2; x.spaces[2] = cog; x.spaces[3] = chestC;
                 rx(g_rig.controls[ik].pole).kind = 2;
             }
@@ -820,7 +932,7 @@ static void rbBuild(App& app) {
                 pc.local = pc.bindLocal = inverse(hw) * translation(pp);
             }
         }
-        if (m.type == RBLeg && N("foot" + s) >= 0) {
+        if (m.type == RBLeg && N("foot" + s) >= 0 && N("thigh" + s) >= 0 && N("calf" + s) >= 0) {
             int fu = addControl(app, N("thigh" + s), 2, 0, H * 0.06f);
             int fl = addControl(app, N("calf" + s), 2, 0, H * 0.05f);
             int ff = addControl(app, N("foot" + s), 2, 0, H * 0.045f);
@@ -970,9 +1082,10 @@ static void rbBuild(App& app) {
     app.undoStack.clear(); app.redoStack.clear(); app.undoValid = false;
     int nj = 0; for (const Joint& j : sc.joints) if (j.owner == owner) nj++;
     char b[512];
-    snprintf(b, sizeof(b), "Rig built on %s: %d joints, %d controls%s.\nSelect a control to pose it (S keys it). IK/FK, spaces and foot roll: Rigging > Controls.\n"
+    snprintf(b, sizeof(b), "Rig built on %s: %d joints, %d controls%s.\nSelect a control to pose it (S keys it). IK/FK, spaces and foot roll: the Controls panel.\n"
              "Mocap: Rig Builder > Animation > Retarget mocap onto this rig.",
-             rbCharName(app, owner).c_str(), nj, (int)g_rig.controls.size() - firstCtrl, g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
+             rbCharName(app, owner).c_str(), nj, (int)g_rig.controls.size() - firstCtrl,
+             fileSkel ? " on the file's own skeleton and skin" : g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
     app.message = b;
 }
 
@@ -1185,7 +1298,16 @@ void rigBuilderPanel(App& app) {
         helpMarker("Every character on the stage can have its own rig: pick one, place its guides and build.\nThe other characters' rigs stay as they are.");
     }
     if (g_rb.mods.empty()) rbDefaultModules();
+    const bool hasFile = rbHasFileSkeleton(app, g_rbOwner);
+    if (hasFile) {
+        static const char* modes[] = { "Its own skeleton", "New skeleton from guides" };
+        int mode = g_rb.useFileSkeleton ? 0 : 1;
+        if (lCombo("Rig", &mode, modes, 2)) g_rb.useFileSkeleton = mode == 0;
+        helpMarker("Its own skeleton: the controls drive the joints and skin from its file (Mixamo, Unreal, HumanIK names) - no guides needed.\nNew skeleton: place guides, and Stager builds joints and binds the skin.");
+    }
+    const bool fileMode = hasFile && g_rb.useFileSkeleton;
     const float w3 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+    if (fileMode) ImGui::BeginDisabled();
     if (ImGui::Button(g_rb.g.empty() ? "Start guides" : "Fit to mesh", ImVec2(w3, 0))) {
         if (g_rb.g.empty()) rbRegenerate();
         rbFit(app); g_rb.editing = true; g_rb.show = true; rbView(app, 0);
@@ -1195,7 +1317,8 @@ void rigBuilderPanel(App& app) {
     if (ImGui::Button("Front view", ImVec2(w3, 0))) rbView(app, 0);
     ImGui::SameLine();
     if (ImGui::Button("Side view", ImVec2(w3, 0))) rbView(app, 1);
-    if (!g_rb.g.empty()) {
+    if (fileMode) ImGui::EndDisabled();
+    if (!g_rb.g.empty() && !fileMode) {
         lCheckbox("Edit guides", &g_rb.editing);
         helpMarker("Drag a circle to move it (mirrored to the other side). Shift-drag moves it and everything below it.\nAlt + mouse still orbits / pans. Blue = left, red = right, yellow = centre.");
         if (lCheckbox("Symmetry", &g_rb.symmetry) && g_rb.symmetry) {
@@ -1272,11 +1395,11 @@ void rigBuilderPanel(App& app) {
         ImGui::TreePop();
     }
     ImGui::Separator();
-    lCheckbox("Bind skin", &g_rb.bindSkin);
+    if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);
     helpMarker("Binds the character's meshes to the new joints by distance (Maya: closest distance).\nTidy it up with Paint Skin Weights below.");
     lSliderFloat("Control thickness", &g_ctrlThick, 0.5f, 3.0f, "%.1fx");
     const bool rigged = rbHasRig(g_rbOwner);
-    if (ImGui::Button(!rigged ? "Build rig" : "Rebuild rig from guides", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) rbBuild(app);
+    if (ImGui::Button(!rigged ? "Build rig" : fileMode ? "Rebuild rig" : "Rebuild rig from guides", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) rbBuild(app);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Joints (Unreal names) + skin + controls. A skinned character is set aside first (in its current pose),\nso build from the bind / T-pose frame.");
     if (rigged) {
         if (ImGui::Button("Remove rig", ImVec2(-FLT_MIN, 0))) rbRemoveRig(app, g_rbOwner, true);
@@ -1322,6 +1445,16 @@ void rbVisit(App& app, Archive& ar) {
     uint32_t n = (uint32_t)g_rigX.size(); ar.pod(n);
     if (ar.load) { if (n > 100000) n = 0; g_rigX.resize(n); }
     for (uint32_t i = 0; i < n; i++) ar.pod(g_rigX[i]);
+    // control looks (1.1): opacity and line width
+    {
+        uint32_t tag = ar.load ? 0u : 0x4B4F4F4Cu;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x4B4F4F4Cu) {
+            uint32_t m = (uint32_t)g_rigLook.size(); ar.pod(m);
+            if (ar.load) { if (m > 100000) m = 0; g_rigLook.assign(m, RigLook()); }
+            for (uint32_t k = 0; k < m; k++) ar.pod(g_rigLook[k]);
+        } else if (ar.load) { ar.pos -= sizeof(tag); g_rigLook.clear(); }
+    }
     n = (uint32_t)g_twists.size(); ar.pod(n);
     if (ar.load) { if (n > 100000) n = 0; g_twists.resize(n); }
     for (uint32_t i = 0; i < n; i++) ar.pod(g_twists[i]);

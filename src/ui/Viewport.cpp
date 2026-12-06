@@ -621,11 +621,22 @@ void viewportWindow(App& app) {
                 float t;
                 if (rayCapsule(ro, rd, colliderWorld(app, app.colliders[i]), t) && t < colT) { colT = t; col = i; }
             }
+            if (g_pickFocus) {
+                // Camera > Depth of field > pick: focus where the click lands (the selection stays)
+                if (mesh >= 0 && meshT < 1e29f) {
+                    app.settings.focusDistance = std::max(0.02f, meshT);
+                    app.settings.dof = true;
+                    char b[64]; snprintf(b, sizeof(b), "Focus: %.2f m", app.settings.focusDistance);
+                    showToast(app, b);
+                }
+                g_pickFocus = false;
+            } else {
             app.multi.clear();
             if (col >= 0 && colT < meshT) selectItem(app, App::SelCollider, col);
             else if (inst == 0) selectItem(app, App::SelMesh, mesh);
             else if (inst > 0) selectItem(app, App::SelSnapshot, inst - 1);
             else selectItem(app, App::SelNone, -1);
+            }
         } else if (false) {
             const float dpi = ImGui::GetStyle().FontScaleDpi;
             int light = -1; float best = 18.0f * dpi;

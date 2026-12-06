@@ -670,7 +670,7 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         cb->texFlags2[1] = invert;
         cb->texFlags2[2] = (uint32_t)(mat.heightChannel & 3) | ((uint32_t)(mat.detailMaskChannel & 3) << 2);
         cb->texFlags2[3] = (!checker && mat.diffusionMode == 2) ? 1u : 0u;   // 1: unlit
-        set4(cb->tp, (!checker && mat.texMode == 2) ? 1.0f : 0.0f, mat.triplanarScale, mat.triplanarSharpness, mat.triplanarSpace == 1 ? 1.0f : 0.0f);
+        set4(cb->tp, checker ? 0.0f : mat.texMode == 2 ? 1.0f : mat.texMode == 3 ? 2.0f : 0.0f, mat.texMode == 3 ? mat.screenRepeats : mat.triplanarScale, mat.triplanarSharpness, mat.texMode == 3 ? (mat.screenFollow ? 1.0f : 0.0f) : mat.triplanarSpace == 1 ? 1.0f : 0.0f);
         set4(cb->udim, (float)std::max(udimCols, 1), (float)std::max(udimRows, 1), 0, 0);
         cb->texFlags3[0] = checker ? 0u : udimMask; cb->texFlags3[1] = lobe; cb->texFlags3[2] = cb->texFlags3[3] = 0;
         set4(cb->aniso, std::clamp(mat.anisotropy, -1.0f, 1.0f), mat.anisoAngle * kPi / 180.0f, 0, 0);

@@ -1037,6 +1037,7 @@ void outlinerWindow(App& app) {
         std::string sky = app.settings.hdri ? std::string("Sky: ") + app.settings.hdriName : std::string("Sky (gradient)");
         if (outlinerRow("sky", Icon_sky, sky.c_str(), g_stagePage == 1 && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, "Sky light and background")) openStagePage(app, 1);
     }
+    if (!g_rig.controls.empty() && outlinerCategory("Rig controls", Icon_joints, (int)g_rig.controls.size())) rigControlsTree(app);
     if (!app.colliders.empty() && outlinerCategory("Colliders", Icon_collider, (int)app.colliders.size())) {
         kindList(app, App::GroupColliders, (int)app.colliders.size(), [&](int i, float indent) {
             App::Collider& c = app.colliders[i];
@@ -1069,6 +1070,9 @@ void outlinerWindow(App& app) {
     // Properties of the selection
     if (app.selKind != App::SelNone && beginSection("Properties")) {
         detailsPanel(app);
+        endSection();
+    } else if (app.selKind == App::SelNone && g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size() && beginSection("Properties")) {
+        rigControlProperties(app);
         endSection();
     }
     if (!sc.warnings.empty() && beginSection("Warnings", false)) {

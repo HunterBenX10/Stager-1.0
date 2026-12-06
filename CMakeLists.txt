@@ -56,6 +56,7 @@ add_executable(Stager WIN32
   src/ui/Viewport.cpp
   src/ui/ViewportTools.cpp
   src/ui/VisualsPanel.cpp
+  src/ui/CameraPanel.cpp
   src/ui/Widgets.cpp
   src/app.rc
   ${IMGUI}/imgui.cpp

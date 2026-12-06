@@ -158,6 +158,7 @@ struct App {
     std::vector<uint64_t> thumbKeys;
     std::string envPath;            // HDRI file
     bool showVisuals = true;
+    bool showCamera = true;
     bool viewChannels[3] = { true, true, true };   // R / G / B shown in the viewport (viewport only)
     bool rtWarned = false;          // the ray tracing warning was shown
     bool jointsInRenders = false;
@@ -243,6 +244,7 @@ inline bool g_showAbout = false;
 inline ImFont* g_fontBold = nullptr;
 inline ImFont* g_fontTitle = nullptr;   // Poppins ExtraBold, for the splash banner
 inline bool g_icons = false;                         // Segoe MDL2 / Fluent icons available
+inline bool g_pickFocus = false;                      // the next viewport click sets the focus distance
 inline float g_pickDistance = 1e30f;                 // ray distance of the last pick() hit
 inline size_t g_pickIndex = 0;                       // first index of the triangle hit (finds the material slot)
 inline ID3D11ShaderResourceView* g_iconTex = nullptr; // toolbar / outliner icon atlas

@@ -332,6 +332,7 @@ void drawUI(App& app) {
             ImGui::Separator();
             ImGui::MenuItem("Render", nullptr, &app.showExport);
             ImGui::MenuItem("Lighting", nullptr, &app.showLook);
+            ImGui::MenuItem("Camera", nullptr, &app.showCamera);
             ImGui::MenuItem("Viewport", nullptr, &app.showVisuals);
             ImGui::MenuItem("Physics", nullptr, &app.showPhysics);
             ImGui::PopItemFlag();
@@ -455,6 +456,7 @@ void drawUI(App& app) {
     viewportWindow(app);
     outlinerWindow(app);
     visualsWindow(app);
+    cameraWindow(app);
     lightsWindow(app);
     materialsWindow(app);
     physicsWindow(app);

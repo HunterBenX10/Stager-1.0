@@ -172,9 +172,9 @@ static void materialEditor(App& app, Material& m) {
 
     // ---- Texture: UV (tiling) / UDIM (tile sets) / Triplanar (projected, no UVs)
     {
-        static const char* modes[] = { "UV", "UDIM", "Triplanar" };
-        int tm = std::clamp(m.texMode, 0, 2);
-        const bool o = matModule("Texture", modes, 3, &tm);
+        static const char* modes[] = { "UV", "UDIM", "Triplanar", "Screen" };
+        int tm = std::clamp(m.texMode, 0, 3);
+        const bool o = matModule("Texture", modes, 4, &tm);
         m.texMode = tm;
         if (o) {
             if (tm == 0) {
@@ -193,6 +193,11 @@ static void materialEditor(App& app, Material& m) {
                 else ImGui::TextDisabled("-");
                 g_labelPending = false;
                 helpMarker("Load any tile (name.1001.png) into a map slot: the whole set loads with it.");
+            } else if (tm == 3) {
+                lSliderFloat("Repeats", &m.screenRepeats, 1.0f, 400.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+                helpMarker("How many times the maps repeat down the screen's height (halftone dots, hatching, comic print).");
+                lCheckbox("Follow Model", &m.screenFollow);
+                helpMarker("On: the pattern moves with the model. Off: it stays fixed to the screen while the model moves through it.");
             } else {
                 static const char* sp[] = { "Object", "World" };
                 lCombo("Space", &m.triplanarSpace, sp, 2);

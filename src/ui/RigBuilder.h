@@ -31,6 +31,7 @@ struct RigBuilder {
     float height = 1.8f;
     Vec3 origin = Vec3(0, 0, 0);       // where the template's (0, 0, 0) went (the fit)
     bool bindSkin = true;
+    bool useFileSkeleton = true;       // rig the character's own skeleton (from its file) instead of building new joints
     int firstAddedNode = -1;           // joints the builder added (saved with the stage)
     // world: for an added character, in that character's own space; owner: 0 main, k + 1 added k
     struct Added { std::string name; int parent = -1; Mat4 world; int opPos = 0; int owner = 0; };

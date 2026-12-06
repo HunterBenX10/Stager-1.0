@@ -92,7 +92,7 @@ void buildDefaultLayout(ImGuiID dock) {
     const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7;
     ImGuiID center = dock;
     ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.19f, nullptr, &center);
-    ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, model ? 0.22f : 0.20f, nullptr, &center);
+    ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.235f, nullptr, &center);
     // the bottom strip only when there's something to put in it (Stage: an animated scene)
     const bool wantBottom = g_layoutWantsTimeline || animate;
     ImGuiID bottom = wantBottom ? ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, animate ? 0.36f : 0.11f, nullptr, &center) : 0;
@@ -101,7 +101,7 @@ void buildDefaultLayout(ImGuiID dock) {
     if (model) { ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###materials", right); }
     else if (rig) ImGui::DockBuilderDockWindow("###rigging", right);
     else if (right) ImGui::DockBuilderDockWindow("###materials", right);
-    for (const char* id : { "###lights", "###render", "###physics", "###visuals" }) ImGui::DockBuilderDockWindow(id, right ? right : left);
+    for (const char* id : { "###lights", "###camera", "###render", "###physics", "###visuals" }) ImGui::DockBuilderDockWindow(id, right ? right : left);
     if (texture) {
         ImGuiID uv = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.50f, nullptr, &center);
         ImGui::DockBuilderDockWindow("###uveditor", uv);
@@ -137,7 +137,7 @@ void setWorkspacePanels(App& app, int w) {
     app.showScene = true;
     app.showTimeline = w == 2 || (w == 0 && animated) || w == 7;
     g_layoutWantsTimeline = app.showTimeline;
-    app.showLook = app.showExport = true;
+    app.showLook = app.showExport = app.showCamera = true;
     app.showPhysics = w == 2;
     app.showVisuals = false;
     app.showSequencer = app.showGraph = w == 2;

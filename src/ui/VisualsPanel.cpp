@@ -53,30 +53,6 @@ void visualsPanel(App& app) {
         helpMarker("How solid the wireframe lines are. Lines behind other surfaces stay hidden.");
         endSection();
     }
-    if (beginSection("Camera lens")) {
-        lSliderFloat("Lens", &app.orbit.focalLength, 12.0f, 200.0f, "%.0f mm");
-        lSliderFloat("Chromatic aberration", &s.chromatic, 0.0f, 1.0f);
-        helpMarker("Colour fringes towards the edges of the frame, like a real camera lens. Renders include it.");
-        lSliderFloat("Exposure", &s.exposure, 0.1f, 4.0f);
-        lCheckbox("Filmic tonemap (ACES)", &s.aces);
-        helpMarker("Rolls off bright highlights smoothly like film. Realistic style only.");
-        lCheckbox("Depth of field", &s.dof);
-        helpMarker("Blurs what's nearer or further than the focus distance, like a real lens (Real-time and Stylized;\nrenders include it). Longer lenses and lower f-stops blur more.");
-        if (s.dof) {
-            bool autoF = s.focusDistance <= 0.0f;
-            if (lCheckbox("Focus on the model", &autoF)) s.focusDistance = autoF ? 0.0f : std::max(0.1f, length((app.boundsMin + app.boundsMax) * 0.5f - buildCamera(app, 1.0f).position));
-            if (!autoF) {
-                lSliderFloat("Focus distance", &s.focusDistance, 0.05f, 50.0f, "%.2f m", ImGuiSliderFlags_Logarithmic);
-                helpMarker("How far from the camera things are sharp.");
-            }
-            lSliderFloat("f-stop", &s.fStop, 1.0f, 22.0f, "f/%.1f", ImGuiSliderFlags_Logarithmic);
-            helpMarker("f/1.4: a creamy, very blurred background. f/8 - f/16: most things sharp.");
-        }
-        lSliderFloat("Lens flare", &s.lensFlare, 0.0f, 1.0f);
-        helpMarker("Coloured ghosts and a soft streak from the brightest spots (lights, glowing parts, the sun in an HDRI).");
-        if (s.lensFlare > 0.0f) lSliderFloat("Flare threshold", &s.flareThreshold, 0.3f, 0.98f);
-        endSection();
-    }
     if (beginSection("Motion smear", s.smear)) {
         lCheckbox("Smear fast motion", &s.smear);
         helpMarker("2D animation smear frames in 3D: the parts that move fastest stretch back along their motion,\n"

@@ -154,8 +154,10 @@ struct Material {
     int emissionMode = 0;             // 0 None, 1 Emissive, 2 Heat
     float heatKelvin = 1800.0f;
     int transparencyMode = 0;         // 0 None, 1 Cutout, 2 Dither, 3 Fade
-    // Texture module: 0 UV, 1 UDIM (tile sets load as one atlas), 2 Triplanar (no UVs needed)
+    // Texture module: 0 UV, 1 UDIM (tile sets load as one atlas), 2 Triplanar (no UVs needed), 3 Screen (maps fixed to the screen: halftone, comic dots)
     int texMode = 0;
+    float screenRepeats = 24.0f;     // Screen: repeats down the screen's height
+    bool screenFollow = true;        // Screen: the pattern moves with the model (else it stays fixed to the screen)
     int triplanarSpace = 0;           // 0 object (sticks to the model, also when it's skinned), 1 world
     float triplanarScale = 1.0f;      // repeats per meter
     float triplanarSharpness = 4.0f;  // how hard the three projections blend at the corners

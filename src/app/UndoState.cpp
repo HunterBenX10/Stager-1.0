@@ -275,6 +275,7 @@ static void visitState(App& app, Archive& ar) {
                 ar.pod(m.glintIntensity); ar.pod(m.glintDensity); ar.pod(m.glintScale); ar.pod(m.glintRoughness);
                 ar.pod(m.dispScale); ar.pod(m.dispMid); ar.pod(m.dispSubdiv); ar.pod(m.dispSmooth); ar.pod(m.dispRecalcNormals);
                 ar.pod(m.texVector); ar.pod(m.vectorSpace);
+                ar.pod(m.screenRepeats); ar.pod(m.screenFollow);
             }
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
