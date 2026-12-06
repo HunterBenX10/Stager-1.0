@@ -73,26 +73,27 @@ void sequencerWindow(App& app) {
             ImGui::EndCombo();
         }
         ImGui::SameLine();
-        if (ImGui::Checkbox("Play the sequence", &sc.sequenceOn)) { changed = true; app.playStart = app.playEnd = -1; }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("On: this character plays the clips on the track.\nOff: it plays the single clip picked in the Timeline.");
+        auto toggle = [&](const char* label, bool on, const char* tip) {
+            ImGui::PushStyleColor(ImGuiCol_Button, on ? ImGui::GetStyle().Colors[ImGuiCol_SliderGrab] : ImVec4(0, 0, 0, 0));
+            bool hit = ImGui::Button(label, ImVec2(ImGui::GetFrameHeight(), 0));
+            ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
+            return hit;
+        };
+        if (toggle(IC_PLAY "##seqon", sc.sequenceOn, sc.sequenceOn ? "Plays the track (click: the Timeline's clip instead)" : "Play this track")) { sc.sequenceOn = !sc.sequenceOn; changed = true; app.playStart = app.playEnd = -1; }
         ImGui::SameLine();
         int lenF = (int)std::lround(std::max(sc.sequenceLength(), sc.sequenceRange) * fps);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Length");
-        ImGui::SameLine();
         ImGui::SetNextItemWidth(fs * 5.5f);
         if (ImGui::DragInt("##seqlen", &lenF, 1.0f, 1, 100000, "%d f")) { sc.sequenceRange = lenF / fps; changed = true; app.playStart = app.playEnd = -1; }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("The track's length in frames. Make it longer to leave room,\nor drag the end marker on the track. It never cuts clips off.");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Track length");
         ImGui::SameLine();
-        if (ImGui::Button("Fit")) { g_seqPxPerSec = 0; g_seqView0 = 0; }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Show the whole track.\nZoom: Ctrl + mouse wheel. Scroll: mouse wheel or middle-drag.");
+        if (toggle("\xEE\x9D\x80##seqfit", false, "Fit (Ctrl+wheel zooms)")) { g_seqPxPerSec = 0; g_seqView0 = 0; }
         ImGui::SameLine();
-        if (ImGui::Button("Import animation...")) { if (g_seqChar == 0) importAnimationDialog(app); else importAnimationForDialog(app, g_seqChar - 1); }
+        if (toggle(IC_FOLDER "##seqimp", false, "Import animation")) { if (g_seqChar == 0) importAnimationDialog(app); else importAnimationForDialog(app, g_seqChar - 1); }
     }
     // clip palette: click to add at the end, or drag onto the track (onto a clip to swap it)
     {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Clips");
+        ImGui::Dummy(ImVec2(0, 0));
         const float right = ImGui::GetWindowContentRegionMax().x + ImGui::GetWindowPos().x;
         for (int c = 0; c < (int)sc.clips.size(); c++) {
             ImGui::PushID(c);
@@ -112,7 +113,7 @@ void sequencerWindow(App& app) {
             }
             ImGui::PopID();
         }
-        if (sc.clips.empty()) { ImGui::SameLine(); ImGui::TextDisabled("none yet: import an animation"); }
+
     }
     // the track
     const double clipsEnd = sc.sequenceLength();

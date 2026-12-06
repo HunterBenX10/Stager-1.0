@@ -425,7 +425,7 @@ void physicsEditPanel(App& app) {
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             if (ImGui::SmallButton("Reset")) { ph.bodyEdits.erase(key); ph.markDirty(); }
             if (ch) { ph.bodyEdits[key] = e; ph.applyBodyEdits(); ph.markDirty(); }
-        } else if (g_pe.editMode) ImGui::TextDisabled("Click a capsule in the viewport.");
+        }
         endSection();
     }
     if (beginSection("Bodies (bones and capsules)", false)) {

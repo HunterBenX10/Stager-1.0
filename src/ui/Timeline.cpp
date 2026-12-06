@@ -175,7 +175,7 @@ static void rangeBar(App& app, int first, int last, float width, float height) {
 }
 
 // Small curve pictures for the tangent types (Maya's key icons)
-static bool tangentIcon(const char* id, int type, const char* tip) {
+bool tangentIcon(const char* id, int type, const char* tip) {
     const float s = ImGui::GetFrameHeight();
     ImVec2 p = ImGui::GetCursorScreenPos();
     bool pressed = ImGui::InvisibleButton(id, ImVec2(s * 1.25f, s));
@@ -224,13 +224,11 @@ static void keyToolbar(App& app) {
     {
         const bool on = app.autoKey;
         if (on) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.16f, 0.14f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.22f, 0.2f, 1)); }
-        if (ImGui::Button("Auto key")) app.autoKey = !app.autoKey;
+        if (ImGui::Button("Auto")) app.autoKey = !app.autoKey;
         if (on) ImGui::PopStyleColor(2);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("On (red): changing something that already has keys keys it at the current frame.\nOff: a change holds until you go to another frame.");
     }
-    ImGui::SameLine(0, ImGui::GetFontSize());
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("Tangents");
+    ImGui::SameLine(0, ImGui::GetFontSize() * 0.6f);
     struct T { uint8_t t; const char* tip; } tans[] = {
         { TanAuto, "Auto: smooth, never overshoots" }, { TanFree, "Spline: smooth, keeps the handles you drag" },
         { TanLinear, "Linear: straight lines" }, { TanFlat, "Flat: eases in and out" }, { TanStep, "Stepped: holds until the next key (blocking)" } };
@@ -239,11 +237,11 @@ static void keyToolbar(App& app) {
         char id[16]; snprintf(id, sizeof(id), "##tan%d", i);
         if (tangentIcon(id, tans[i].t, tans[i].tip)) setTangents(app, tans[i].t);
     }
-    ImGui::SameLine(0, ImGui::GetFontSize());
-    if (ImGui::Button(app.showGraph ? "Graph Editor (open)" : "Graph Editor")) app.showGraph = !app.showGraph;
-    ImGui::SameLine();
-    if (ImGui::Button(app.cuts.empty() ? "Camera cuts" : app.useCuts ? "Camera cuts (on)" : "Camera cuts (off)")) ImGui::OpenPopup("##cuts");
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Switch between cameras over the shot (Unreal's Camera Cuts track): from frame X look through camera Y.");
+    ImGui::SameLine(0, ImGui::GetFontSize() * 0.6f);
+    if (app.useCuts && !app.cuts.empty()) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.7f, 0.3f, 1));
+    if (ImGui::Button(IC_CAMERA "##cutsbtn", ImVec2(ImGui::GetFrameHeight() * 1.2f, 0))) ImGui::OpenPopup("##cuts");
+    if (app.useCuts && !app.cuts.empty()) ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Camera cuts");
     if (ImGui::BeginPopup("##cuts")) {
         const double fps = std::max(1.0, app.scene.fps);
         const int f = frameOf(app, app.time);
@@ -369,87 +367,43 @@ void timelineWindow(App& app) {
     const double timeBefore = app.time;
     const int rs = playStartFrame(app), re = playEndFrame(app);
 
-    // Row 0: keys (like Maya's tangent buttons, above the time slider)
-    keyToolbar(app);
-    // Row 1 (Maya's Time Slider): frame bar | current frame | playback buttons
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const bool animating = g_workspace == 2 || g_workspace == 7;
     int frame = frameOf(app, app.time);
-    const float fieldW = fs * 4.0f, buttonsW = fs * 1.45f * 5 + 40.0f * ImGui::GetStyle().FontScaleDpi;
-    const float rulerH = fs * 2.2f;
+    const float isz = fs * 1.35f;
+    const float rulerH = fs * 1.9f;
     const float row1Y = ImGui::GetCursorPosY();
-    if (timeRuler(app, first, last, frame, std::max(100.0f, ImGui::GetContentRegionAvail().x - fieldW - buttonsW - ImGui::GetStyle().ItemSpacing.x * 2), rulerH)) {
+
+    // Row 1: transport | frame | time ruler | clip | options
+    ImGui::SetCursorPosY(row1Y + (rulerH - isz - 6) * 0.5f);
+    {
+        auto ib = [&](const char* id, int icon, const char* tip) { bool r = iconButton(id, icon, false, tip, isz); ImGui::SameLine(0, 1); return r; };
+        if (ib("##tostart", Icon_to_start, "Go to start|Home")) { app.time = rs * frameTime; app.playing = false; }
+        if (ib("##stepback", Icon_step_back, "Previous frame|Left arrow")) { app.time = std::max((double)rs, (double)frameOf(app, app.time) - 1) * frameTime; app.playing = false; }
+        if (ib("##play", app.playing ? Icon_pause : Icon_play, app.playing ? "Pause|Space" : "Play|Space")) app.playing = !app.playing;
+        if (ib("##stepfwd", Icon_step_forward, "Next frame|Right arrow")) { app.time = std::min((double)re, (double)frameOf(app, app.time) + 1) * frameTime; app.playing = false; }
+        if (iconButton("##toend", Icon_to_end, false, "Go to end|End", isz)) { app.time = re * frameTime; app.playing = false; }
+    }
+    ImGui::SameLine(0, 8 * dpi);
+    ImGui::SetCursorPosY(row1Y + (rulerH - ImGui::GetFrameHeight()) * 0.5f);
+    ImGui::SetNextItemWidth(fs * 3.4f);
+    if (ImGui::InputInt("##curframe", &frame, 0, 0)) { app.time = std::clamp(frame, first, last) * frameTime; app.playing = false; }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Current frame");
+    ImGui::SameLine(0, 8 * dpi);
+    const float clipW = sc.clips.empty() ? 0.0f : fs * 10.0f + 8 * dpi;
+    const float optW = ImGui::GetFrameHeight() + 6 * dpi;
+    ImGui::SetCursorPosY(row1Y);
+    if (timeRuler(app, first, last, frame, std::max(100.0f, ImGui::GetContentRegionAvail().x - clipW - optW), rulerH)) {
         app.time = frame * frameTime;
         app.playing = false;
     }
-    ImGui::SameLine();
-    ImGui::SetCursorPosY(row1Y + (rulerH - ImGui::GetFrameHeight()) * 0.5f);
-    ImGui::SetNextItemWidth(fieldW);
-    if (ImGui::InputInt("##curframe", &frame, 0, 0)) { app.time = std::clamp(frame, first, last) * frameTime; app.playing = false; }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Current frame (type a number)");
-    ImGui::SameLine();
-    // playback buttons, Maya order, drawn like the toolbar icons (play is green)
-    {
-        ImGui::SetCursorPosY(row1Y + (rulerH - fs * 1.45f - 6) * 0.5f);
-        const float isz = fs * 1.45f;
-        auto ib = [&](const char* id, int icon, const char* tip) { bool r = iconButton(id, icon, false, tip, isz); ImGui::SameLine(0, 1); return r; };
-        if (ib("##tostart", Icon_to_start, "Go to start|Home")) { app.time = rs * frameTime; app.playing = false; }
-        if (ib("##stepback", Icon_step_back, "Step back one frame|Left arrow")) { app.time = std::max((double)rs, (double)frameOf(app, app.time) - 1) * frameTime; app.playing = false; }
-        if (ib("##play", app.playing ? Icon_pause : Icon_play, app.playing ? "Pause|Space" : "Play|Space")) app.playing = !app.playing;
-        if (ib("##stepfwd", Icon_step_forward, "Step forward one frame|Right arrow")) { app.time = std::min((double)re, (double)frameOf(app, app.time) + 1) * frameTime; app.playing = false; }
-        if (iconButton("##toend", Icon_to_end, false, "Go to end|End", isz)) { app.time = re * frameTime; app.playing = false; }
-    }
-    ImGui::SetCursorPosY(row1Y + rulerH + ImGui::GetStyle().ItemSpacing.y);
-
-    // Row 2 (Maya's Range Slider): range start | range bar | range end | fps | loop / speed
-    ImGui::SetNextItemWidth(fs * 3.6f);
-    int ps = rs, pe = re;
-    if (ImGui::InputInt("##pstart", &ps, 0, 0)) app.playStart = std::clamp(ps, first, re);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback start frame");
-    ImGui::SameLine();
-    const float controlsW = fs * 17.0f;
-    float barW = std::max(fs * 8, ImGui::GetContentRegionAvail().x - controlsW - fs * 4.0f);
-    rangeBar(app, first, last, barW, ImGui::GetFrameHeight());
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(fs * 3.6f);
-    if (ImGui::InputInt("##pend", &pe, 0, 0)) app.playEnd = std::clamp(pe, rs, last);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback end frame");
-    ImGui::SameLine();
-    {
-        static const double rates[] = { 12, 15, 24, 25, 30, 48, 50, 60, 120 };
-        char cur[32]; snprintf(cur, sizeof(cur), "%g fps", sc.fps);
-        ImGui::SetNextItemWidth(fs * 5.2f);
-        if (ImGui::BeginCombo("##fps", cur)) {
-            char file[48]; snprintf(file, sizeof(file), "From the file");
-            if (ImGui::Selectable(file, sc.fpsOverride <= 0)) setSceneFps(app, 0);
-            for (double r : rates) {
-                char b[16]; snprintf(b, sizeof(b), "%g fps", r);
-                if (ImGui::Selectable(b, sc.fpsOverride == r)) setSceneFps(app, r);
-            }
-            ImGui::Separator();
-            ImGui::TextDisabled("When changing the rate:");
-            if (ImGui::RadioButton("Keep timing (same speed)", !g_keepFrames)) g_keepFrames = false;
-            if (ImGui::RadioButton("Keep frame numbers (re-time)", g_keepFrames)) g_keepFrames = true;
-            ImGui::TextDisabled("Re-time: frame 24 stays frame 24, so the motion\nspeeds up or slows down (Maya's keep keys).");
-            ImGui::EndCombo();
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-            ImGui::SetTooltip("Scene frame rate: playback, frame numbers and renders. Playback steps whole frames,\nso 12 fps looks like 12 fps (anime 'on twos' at 24 = 12). Turn on smooth playback in Preferences.");
-    }
-    ImGui::SameLine();
-    ImGui::Checkbox("Loop", &app.loop);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(fs * 4.5f);
-    ImGui::SliderFloat("##speed", &app.speed, 0.1f, 2.0f, "%.2fx");
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback speed");
-
-    // Row 3: clip, turntable, import
     if (!sc.clips.empty()) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(kLabelText, "Clip");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(fs * 14);
+        ImGui::SameLine(0, 8 * dpi);
+        ImGui::SetCursorPosY(row1Y + (rulerH - ImGui::GetFrameHeight()) * 0.5f);
+        ImGui::SetNextItemWidth(fs * 10.0f);
         char seqLabel[64];
-        snprintf(seqLabel, sizeof(seqLabel), "Sequence (%zu clips)", sc.sequence.size());
-        const char* clipLabel = (sc.sequenceOn && !sc.sequence.empty()) ? seqLabel : hasAnim ? sc.clips[sc.currentClip].name.c_str() : "(none)";
+        snprintf(seqLabel, sizeof(seqLabel), "Sequence (%zu)", sc.sequence.size());
+        const char* clipLabel = (sc.sequenceOn && !sc.sequence.empty()) ? seqLabel : hasAnim ? sc.clips[sc.currentClip].name.c_str() : "-";
         if (ImGui::BeginCombo("##clip", clipLabel)) {
             if (!sc.sequence.empty() && ImGui::Selectable(seqLabel, sc.sequenceOn)) { sc.sequenceOn = true; app.showSequencer = true; app.timeJumped = true; app.playStart = app.playEnd = -1; }
             for (int i = 0; i < (int)sc.clips.size(); i++)
@@ -464,21 +418,58 @@ void timelineWindow(App& app) {
                 }
             ImGui::EndCombo();
         }
-        ImGui::SameLine();
-        ImGui::TextDisabled("%d frames, %.2f s", last - first + 1, (last - first) / sc.fps);
-        ImGui::SameLine();
-    } else {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("No animation in this file."); ImGui::SameLine();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Clip: %d frames, %.2f s", last - first + 1, (last - first) / sc.fps);
     }
-    ImGui::Checkbox("Turntable", &app.turntable); ImGui::SameLine();
-    ImGui::SetNextItemWidth(fs * 6);
-    ImGui::SliderFloat("##spin", &app.turntableSpeed, -120.0f, 120.0f, "%.0f deg/s");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Reset spin")) app.turntableAngle = 0;
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Import animation...")) importAnimationDialog(app);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Play another FBX's animation on this skeleton (joints matched by name, like Unreal).");
+    ImGui::SameLine(0, 6 * dpi);
+    ImGui::SetCursorPosY(row1Y + (rulerH - ImGui::GetFrameHeight()) * 0.5f);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    if (ImGui::Button(IC_SETTINGS "##tlopts", ImVec2(ImGui::GetFrameHeight(), 0))) ImGui::OpenPopup("##tloptions");
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback options");
+    if (ImGui::BeginPopup("##tloptions")) {
+        static const double rates[] = { 12, 15, 24, 25, 30, 48, 50, 60, 120 };
+        char cur[32]; snprintf(cur, sizeof(cur), "%g fps", sc.fps);
+        leftLabel("Frame rate");
+        if (ImGui::BeginCombo("##fps", cur)) {
+            if (ImGui::Selectable("From the file", sc.fpsOverride <= 0)) setSceneFps(app, 0);
+            for (double r : rates) {
+                char b[16]; snprintf(b, sizeof(b), "%g fps", r);
+                if (ImGui::Selectable(b, sc.fpsOverride == r)) setSceneFps(app, r);
+            }
+            ImGui::EndCombo();
+        }
+        g_labelPending = false;
+        static const char* retime[] = { "Keep timing", "Keep frame numbers" };
+        int rt = g_keepFrames ? 1 : 0;
+        if (lCombo("On rate change", &rt, retime, 2)) g_keepFrames = rt == 1;
+        lSliderFloat("Speed", &app.speed, 0.1f, 2.0f, "%.2fx");
+        lCheckbox("Loop", &app.loop);
+        ImGui::Separator();
+        lCheckbox("Turntable", &app.turntable);
+        lSliderFloat("Spin", &app.turntableSpeed, -120.0f, 120.0f, "%.0f\xC2\xB0/s");
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) app.turntableAngle = 0;
+        ImGui::Separator();
+        if (ImGui::Selectable("Import animation...")) importAnimationDialog(app);
+        ImGui::EndPopup();
+    }
+    ImGui::SetCursorPosY(row1Y + rulerH + ImGui::GetStyle().ItemSpacing.y);
+
+    // Row 2 (Animate / Rig): keys and tangents | playback range
+    if (animating) {
+        keyToolbar(app);
+        ImGui::SameLine(0, fs);
+        ImGui::SetNextItemWidth(fs * 3.4f);
+        int ps = rs, pe = re;
+        if (ImGui::InputInt("##pstart", &ps, 0, 0)) app.playStart = std::clamp(ps, first, re);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback start");
+        ImGui::SameLine();
+        const float barW = std::max(fs * 6, ImGui::GetContentRegionAvail().x - fs * 3.4f - ImGui::GetStyle().ItemSpacing.x);
+        rangeBar(app, first, last, barW, ImGui::GetFrameHeight());
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(fs * 3.4f);
+        if (ImGui::InputInt("##pend", &pe, 0, 0)) app.playEnd = std::clamp(pe, rs, last);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback end");
+    }
     if (app.time != timeBefore) app.timeJumped = true;
     g_timelineMinH = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y;
     ImGui::End();

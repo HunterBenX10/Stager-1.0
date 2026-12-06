@@ -837,7 +837,8 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     }
 
     color *= gShading.x;
-    if (gShading.w > 0.5) color = ACES(color); else color = saturate(color);
+    if (gTexFlags2.w & 1u) color = albedo;   // Diffusion: Unlit - the albedo as it is, no lighting
+    if (gShading.w > 0.5 && !(gTexFlags2.w & 1u)) color = ACES(color); else color = saturate(color);
     float3 outC = pow(color, 1.0 / 2.2);
     if (gGlass.x > 0.001) {
         // Glass: what's behind, bent by the surface (more for a higher IOR), split by colour (dispersion),
@@ -1824,6 +1825,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
     if (s.film.x > 0.001 && s.metal < 0.5) s.albedo *= 1.0 - 0.55 * s.film.x;
     s.transCol = m.trans.rgb; s.trans = gClay.w >= 0 ? 0 : m.trans.w; s.transDepth = max(m.trans2.x, 1e-3);
     s.glass = gClay.w >= 0 ? 0 : m.glass.x; s.ior = max(m.glass.y, 1.0); s.disp = m.glass.z; s.glassCol = m.glassCol.rgb;
+    if ((m.flags.x & 256) && gClay.w < 0) { s.emissive += s.albedo; s.albedo = 0; s.spec = 0; s.metal = 0; s.sheen = 0; s.coat = 0; s.sss = 0; s.trans = 0; s.film = 0; }
     return s;
 }
 

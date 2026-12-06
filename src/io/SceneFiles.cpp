@@ -67,7 +67,12 @@ void newScene(App& app) {
     app.settings = fresh;
     applyPreset(app, 0);
     applyPrefs(app);
-    setBackground(app.settings, bg);
+    (void)bg;
+    // a truly empty stage: plain dark background, an invisible shadow floor, sky light only
+    setBackground(app.settings, 0);
+    app.settings.floorStyle = 0;
+    app.settings.key.removed = app.settings.fill.removed = app.settings.rim.removed = true;
+    app.settings.lightCount = 0;
     app.envPath.clear();
     app.scenePath.clear();
     app.showStartCard = false;
@@ -76,12 +81,14 @@ void newScene(App& app) {
 // Ready-made stages (File > New from preset). New stage itself is empty.
 const char* const kStagePresetNames[kStagePresetCount] = { "Character showcase", "Animation", "Still life (material spheres)", "Cloth test" };
 void newFromPreset(App& app, int preset) {
-    if (preset == 2) { newScene(app); loadDemo(app, false); return; }
-    if (preset == 3) { newScene(app); loadDemo(app, true); return; }
+    auto dress = [&](int bg) { applyPreset(app, 0); setBackground(app.settings, bg); };
+    if (preset == 2) { newScene(app); loadDemo(app, false); dress(savedBackground(g_bgPresetSaved) == 5 ? 0 : savedBackground(g_bgPresetSaved)); return; }
+    if (preset == 3) { newScene(app); loadDemo(app, true); dress(0); return; }
     const std::string sample = exeDirectory() + "samples\\Jigsaw.fbx";
     if (!fileExists(sample)) { app.message = "The sample character isn't next to Stager.exe (samples\\Jigsaw.fbx)."; return; }
     newScene(app);
     loadFile(app, sample);
+    dress(5);
     app.settings.clay = true;
     app.settings.clayRoughness = 0.45f;
     app.playing = false;

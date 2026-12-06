@@ -96,7 +96,14 @@ void importAnimationForDialog(App& app, int k) {
 void importFile(App& app, const std::string& p) {
     bool empty = true;
     for (const Mesh& m : app.scene.meshes) if (!m.deleted) empty = false;
-    if (empty) { loadFile(app, p); app.scenePath.clear(); addRecent(p); return; }
+    if (empty) {
+        // the first model on an empty stage gets the studio lights (unless you've added your own)
+        RenderSettings& st = app.settings;
+        bool lit = !st.key.removed || !st.fill.removed || !st.rim.removed || st.lightCount > 0;
+        loadFile(app, p); app.scenePath.clear(); addRecent(p);
+        if (!lit) applyPreset(app, 0);
+        return;
+    }
     g_importAsk = p;
 }
 

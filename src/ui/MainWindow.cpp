@@ -122,7 +122,7 @@ void drawUI(App& app) {
             addMenuItems(app);
             ImGui::Separator();
             for (int k = 0; k < 4; k++) {
-                static const char* pages[4] = { "Render settings", "Lighting & sky", "Viewport settings", "Physics settings" };
+                static const char* pages[4] = { "Render", "Lighting", "Viewport", "Physics" };
                 if (ImGui::MenuItem(pages[k])) openStagePage(app, k);
             }
             ImGui::EndMenu();
@@ -151,8 +151,6 @@ void drawUI(App& app) {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window")) {
-            for (int o = 0; o < kWorkspaceCount; o++) { const int i = kWorkspaceOrder[o]; if (ImGui::MenuItem(kWorkspaces[i], nullptr, g_workspace == i)) setWorkspace(app, i); }
-            ImGui::Separator();
             ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
             ImGui::MenuItem("Scene", nullptr, &app.showScene);
             ImGui::MenuItem("Materials", nullptr, &app.showMaterials);
@@ -162,13 +160,11 @@ void drawUI(App& app) {
             ImGui::MenuItem("Modeling Toolkit", nullptr, &app.showModeling);
             ImGui::MenuItem("UV Editor", nullptr, &app.showUV);
             ImGui::MenuItem("Rigging Toolkit", nullptr, &app.showRigging);
-            if (ImGui::BeginMenu("Settings as panels")) {
-                ImGui::MenuItem("Render", nullptr, &app.showExport);
-                ImGui::MenuItem("Lighting & sky", nullptr, &app.showLook);
-                ImGui::MenuItem("Viewport", nullptr, &app.showVisuals);
-                ImGui::MenuItem("Physics", nullptr, &app.showPhysics);
-                ImGui::EndMenu();
-            }
+            ImGui::Separator();
+            ImGui::MenuItem("Render", nullptr, &app.showExport);
+            ImGui::MenuItem("Lighting", nullptr, &app.showLook);
+            ImGui::MenuItem("Viewport", nullptr, &app.showVisuals);
+            ImGui::MenuItem("Physics", nullptr, &app.showPhysics);
             ImGui::PopItemFlag();
             ImGui::Separator();
             if (ImGui::MenuItem("Reset layout")) setWorkspace(app, g_workspace);
@@ -191,23 +187,28 @@ void drawUI(App& app) {
             if (ImGui::MenuItem("About Stager")) g_showAbout = true;
             ImGui::EndMenu();
         }
-        // workspace tabs, Marmoset-style, right after the menus
+        // workspace switcher, Premiere-style: a dropdown pinned to the right end of the menu bar
         {
             const float dpi = ImGui::GetStyle().FontScaleDpi;
-            ImGui::SameLine(0, 24 * dpi);
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            for (int o = 0; o < kWorkspaceCount; o++) {
-                const int i = kWorkspaceOrder[o];
-                const bool cur = g_workspace == i;
-                const ImVec2 ts = ImGui::CalcTextSize(kWorkspaces[i]);
-                ImGui::PushID(i);
-                ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.19f, 0.19f, 0.19f, 1));
-                ImGui::PushStyleColor(ImGuiCol_Text, cur ? ImVec4(1, 1, 1, 1) : ImVec4(0.62f, 0.62f, 0.62f, 1));
-                if (ImGui::Selectable(kWorkspaces[i], cur, 0, ImVec2(ts.x + 14 * dpi, 0)) && !cur) setWorkspace(app, i);
-                ImGui::PopStyleColor(2);
-                if (cur) { ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(); dl->AddLine(ImVec2(a.x, b.y - 1), ImVec2(b.x, b.y - 1), IM_COL32(255, 159, 28, 255), 2.0f * dpi); }
-                ImGui::PopID();
+            float w = 0;
+            for (int o = 0; o < kWorkspaceCount; o++) w = std::max(w, ImGui::CalcTextSize(kWorkspaces[kWorkspaceOrder[o]]).x);
+            w += ImGui::GetFontSize() * 3.0f;
+            ImGui::SameLine(ImGui::GetWindowWidth() - w - 10 * dpi);
+            ImGui::SetNextItemWidth(w);
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.20f, 0.20f, 0.22f, 1));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.26f, 0.26f, 0.29f, 1));
+            std::string cur = std::string(g_icons ? IC_LAYERS "  " : "") + kWorkspaces[std::clamp(g_workspace, 0, 7)];
+            if (ImGui::BeginCombo("##workspace", cur.c_str())) {
+                for (int o = 0; o < kWorkspaceCount; o++) {
+                    const int i = kWorkspaceOrder[o];
+                    if (ImGui::Selectable(kWorkspaces[i], g_workspace == i) && g_workspace != i) setWorkspace(app, i);
+                }
+                ImGui::Separator();
+                if (ImGui::Selectable("Reset layout")) setWorkspace(app, g_workspace);
+                ImGui::EndCombo();
             }
+            ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Workspace");
         }
         ImGui::EndMainMenuBar();
     }
@@ -231,7 +232,7 @@ void drawUI(App& app) {
                 char buf[64];
                 snprintf(buf, sizeof(buf), "Physics %.1f ms%s##phys", app.physicsMs, slow ? " (slow)" : "");
                 ImGui::PushStyleColor(ImGuiCol_Text, slow ? ImVec4(1.0f, 0.45f, 0.35f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                if (ImGui::Selectable(buf, false, 0, ImVec2(ImGui::CalcTextSize(buf, nullptr, true).x, 0))) { app.physics.settings.enabled = false; app.message = "Physics paused - click Physics off in the status bar (or Stage > Physics) to turn it back on."; }
+                if (ImGui::Selectable(buf, false, 0, ImVec2(ImGui::CalcTextSize(buf, nullptr, true).x, 0))) { app.physics.settings.enabled = false; app.message = "Physics paused - click Physics off in the status bar (or the Physics tab) to turn it back on."; }
                 ImGui::PopStyleColor();
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Time the cloth / hair simulation takes each frame. Click to pause physics.\n"
@@ -263,6 +264,12 @@ void drawUI(App& app) {
     ImGui::End();
 
     ImGuiID dock = ImGui::GetID("MainDockSpace");
+    {
+        static bool wasAnimated = false;
+        const bool animated = !app.scene.clips.empty() || !app.curves.empty();
+        if (animated && !wasAnimated && g_workspace == 0 && !app.showTimeline) setWorkspace(app, 0);
+        wasAnimated = animated;
+    }
     if (app.resetLayout || !ImGui::DockBuilderGetNode(dock)) { buildDefaultLayout(dock); app.resetLayout = false; }
     ImGui::DockSpaceOverViewport(dock, ImGui::GetMainViewport());
 

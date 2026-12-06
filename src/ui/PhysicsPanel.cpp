@@ -72,9 +72,7 @@ void physicsPanel(App& app) {
         }
     }
     const int clothN = ph.clothCount(), chainN = ph.springChainCount();
-    if (clothN == 0 && chainN == 0)
-        ImGui::TextWrapped("Nothing moves yet. Select a mesh and press Make it cloth, or type joint names under Hair & tails.");
-    else
+    if (clothN != 0 || chainN != 0)
         ImGui::TextDisabled("%d cloth, %d swinging chains", clothN, chainN);
     ImGui::Separator();
 
@@ -85,8 +83,7 @@ void physicsPanel(App& app) {
         if (meshSel && !selIsCloth) {
             if (ImGui::Button(("Make " + app.scene.meshes[app.selIndex].name + " cloth").c_str())) { startPaint(app, app.selIndex, 0); ph.markDirty(); }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Starts all pinned (black). Paint white where it hangs loose,\nor press Loose everywhere and pin just the top.");
-        } else if (!meshSel) ImGui::TextDisabled("Select a mesh to make it cloth.");
-        ImGui::TextDisabled("White = loose, black = pinned to the skin (the pins).");
+        }
         for (size_t mi = 0; mi < app.scene.meshes.size(); mi++) {
             ClothMeshSettings& cs = ph.clothMeshes[mi];
             const Mesh& mesh = app.scene.meshes[mi];
@@ -244,6 +241,7 @@ void physicsPanel(App& app) {
 
 void physicsWindow(App& app) {
     if (!app.showPhysics) return;
+    if (g_focusTab && std::strcmp(g_focusTab, "###physics") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
     if (!ImGui::Begin(IL(IC_BOLT, "Physics###physics"), &app.showPhysics)) { ImGui::End(); return; }
     physicsPanel(app);
     ImGui::End();

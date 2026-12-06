@@ -73,11 +73,14 @@ void buildDefaultLayout(ImGuiID dock) {
     const int w = g_workspace;
     const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7;
     ImGuiID center = dock;
-    ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.20f, nullptr, &center);
-    ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, model ? 0.22f : 0.21f, nullptr, &center);
-    ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, animate ? 0.36f : 0.13f, nullptr, &center);
+    ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.19f, nullptr, &center);
+    ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, model ? 0.22f : 0.20f, nullptr, &center);
+    // the bottom strip only when there's something to put in it (Stage: an animated scene)
+    const bool wantBottom = g_layoutWantsTimeline || animate;
+    ImGuiID bottom = wantBottom ? ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, animate ? 0.36f : 0.11f, nullptr, &center) : 0;
+    // left: Scene first, then the settings pages as tabs behind it (Marmoset's Scene / Tool Settings / History)
     ImGui::DockBuilderDockWindow("###outliner", left);
-    // the first panel docked is the first tab
+    for (const char* id : { "###render", "###lights", "###physics", "###visuals" }) ImGui::DockBuilderDockWindow(id, left);
     if (model) { ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###materials", right); }
     else if (rig) ImGui::DockBuilderDockWindow("###rigging", right);
     else if (right) ImGui::DockBuilderDockWindow("###materials", right);
@@ -85,21 +88,19 @@ void buildDefaultLayout(ImGuiID dock) {
         ImGuiID uv = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.50f, nullptr, &center);
         ImGui::DockBuilderDockWindow("###uveditor", uv);
     }
-    // the settings pages, if someone opens them as panels (Window menu): tabs on the right (or left)
-    const ImGuiID pages = right ? right : left;
-    for (const char* id : { "###visuals", "###lights", "###render", "###physics" }) ImGui::DockBuilderDockWindow(id, pages);
     if (animate) {
         ImGuiID below = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Down, 0.70f, nullptr, &bottom);
         ImGui::DockBuilderDockWindow("###timeline", bottom);
         ImGui::DockBuilderDockWindow("###graph", below);
         ImGui::DockBuilderDockWindow("###sequencer", below);
-    } else {
+    } else if (bottom) {
         ImGui::DockBuilderDockWindow("###timeline", bottom);
         ImGui::DockBuilderDockWindow("###sequencer", bottom);
         ImGui::DockBuilderDockWindow("###graph", bottom);
     }
     ImGui::DockBuilderDockWindow("###viewport", center);
     ImGui::DockBuilderFinish(dock);
+    g_focusSceneTab = true;   // Scene is the tab that shows
 }
 
 // Each workspace shows only the panels for that job (Window menu brings any back).
@@ -113,14 +114,18 @@ void setWorkspacePanels(App& app, int w) {
     if (w == 4 || w == 5) w = 0;
     if (w == 6) w = 2;
     g_workspace = w;
-    app.showScene = app.showTimeline = true;
-    app.showVisuals = app.showLook = app.showExport = app.showPhysics = false;
+    const bool animated = !app.scene.clips.empty() || !app.curves.empty();
+    app.showScene = true;
+    app.showTimeline = w == 2 || (w == 0 && animated) || w == 7;
+    g_layoutWantsTimeline = app.showTimeline;
+    app.showLook = app.showExport = true;
+    app.showPhysics = w == 2;
+    app.showVisuals = false;
     app.showSequencer = app.showGraph = w == 2;
     app.showModeling = w == 1;
     app.showRigging = w == 7;
     app.showUV = w == 3;
     app.showMaterials = w == 0 || w == 1;
-    if (w == 1 || w == 3) app.showTimeline = false;
     if (w == 7) app.settings.showJoints = true;
 }
 

@@ -592,7 +592,7 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         cb->texFlags2[0] = checker ? 0u : flags2;
         cb->texFlags2[1] = invert;
         cb->texFlags2[2] = (uint32_t)(mat.heightChannel & 3) | ((uint32_t)(mat.detailMaskChannel & 3) << 2);
-        cb->texFlags2[3] = 0;
+        cb->texFlags2[3] = (!checker && mat.diffusionMode == 2) ? 1u : 0u;   // 1: unlit
         m_ctx->Unmap(m_drawCB, 0);
     }
     ID3D11ShaderResourceView* srv = checker ? m_checker : hasTex ? m_textures[mat.texture] : m_whiteTex;

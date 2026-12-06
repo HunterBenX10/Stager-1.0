@@ -279,7 +279,6 @@ static void uvToolkit(App& app) {
         helpMarker("Used when the material has no texture yet (otherwise its texture's size).");
         if (ImGui::Button("Get")) g_uvTexel = cur;
         ImGui::SameLine(); if (ImGui::Button("Set")) uvShelfOp(app, 15);
-        ImGui::SameLine(); ImGui::TextDisabled("(on the selected shells)");
         endSection();
     }
 }

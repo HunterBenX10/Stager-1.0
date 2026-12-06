@@ -249,6 +249,19 @@ static void visitState(App& app, Archive& ar) {
             }
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
+    // Material module modes (1.1)
+    {
+        uint32_t tag = ar.load ? 0u : 0x3354414Du;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x3354414Du) {
+            uint32_t n = (uint32_t)app.scene.materials.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) {
+                Material tmp; Material& m = i < app.scene.materials.size() ? app.scene.materials[i] : tmp;
+                ar.pod(m.modesSet); ar.pod(m.diffusionMode); ar.pod(m.transMode); ar.pod(m.reflectivityMode); ar.pod(m.reflectiveIndex);
+                ar.pod(m.coatMode); ar.pod(m.emissionMode); ar.pod(m.heatKelvin); ar.pod(m.transparencyMode);
+            }
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
     rbVisit(app, ar);
 }
 

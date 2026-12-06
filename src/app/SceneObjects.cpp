@@ -23,61 +23,84 @@ void mapSlot(App& app, Material& m, const char* label, int& t, int offBit, bool 
     const float dpi = ImGui::GetStyle().FontScaleDpi;
     ImGui::PushID(label);
     const bool has = t >= 0 && t < (int)sc.textures.size();
-    const float th = ImGui::GetFrameHeight() * 1.6f;
-    // thumbnail (click: pick / replace)
+    const float fh = ImGui::GetFrameHeight();
+    const float th = fh * 2 + ImGui::GetStyle().ItemSpacing.y;
+    // thumbnail (click: pick / replace; hover: a big preview)
     ImVec2 p0 = ImGui::GetCursorPos();
     bool pick = false;
     if (has && app.renderer.textureSRV(t)) {
         ImGui::Image((ImTextureID)(intptr_t)app.renderer.textureSRV(t), ImVec2(th, th));
         pick |= ImGui::IsItemClicked();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && ImGui::BeginTooltip()) {
-            ImGui::Image((ImTextureID)(intptr_t)app.renderer.textureSRV(t), ImVec2(160 * dpi, 160 * dpi));
+            ImGui::Image((ImTextureID)(intptr_t)app.renderer.textureSRV(t), ImVec2(200 * dpi, 200 * dpi));
             ImGui::TextDisabled("%s  %dx%d", sc.textures[t].name.c_str(), sc.textures[t].width, sc.textures[t].height);
             ImGui::EndTooltip();
         }
     } else {
         ImVec2 sp = ImGui::GetCursorScreenPos();
-        ImGui::GetWindowDrawList()->AddRect(sp, ImVec2(sp.x + th, sp.y + th), IM_COL32(110, 110, 110, 160), 3.0f);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(sp, ImVec2(sp.x + th, sp.y + th), IM_COL32(32, 32, 34, 255), 3.0f);
+        dl->AddRect(sp, ImVec2(sp.x + th, sp.y + th), IM_COL32(85, 85, 90, 255), 3.0f);
+        const float c = th * 0.5f, k = th * 0.16f;
+        dl->AddLine(ImVec2(sp.x + c - k, sp.y + c), ImVec2(sp.x + c + k, sp.y + c), IM_COL32(120, 120, 125, 255), 1.5f);
+        dl->AddLine(ImVec2(sp.x + c, sp.y + c - k), ImVec2(sp.x + c, sp.y + c + k), IM_COL32(120, 120, 125, 255), 1.5f);
         pick |= ImGui::InvisibleButton("##thumb", ImVec2(th, th));
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
     }
     ImGui::SameLine();
     ImGui::BeginGroup();
-    // row 1: on / off + label + file name
+    // row 1: on / off, "Label: file"
     bool on = !(m.texOff & (1u << offBit));
-    if (has) { if (ImGui::Checkbox("##on", &on)) { if (on) m.texOff &= ~(1u << offBit); else m.texOff |= 1u << offBit; } ImGui::SameLine(); }
-    if (has && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Use this map (off keeps it here, unused)");
+    if (has) {
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2 * dpi, 2 * dpi));
+        if (ImGui::Checkbox("##on", &on)) { if (on) m.texOff &= ~(1u << offBit); else m.texOff |= 1u << offBit; }
+        ImGui::PopStyleVar();
+        ImGui::SameLine(0, 4 * dpi);
+    }
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, kLabelText);
-    ImGui::TextUnformatted(label);
+    ImGui::Text("%s:", label);
     ImGui::PopStyleColor();
-    ImGui::SameLine();
-    std::string name = has ? sc.textures[t].name : std::string("None");
-    const float clearW = has ? ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x : 0.0f;
-    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
-    if (!has || !on) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-    pick |= ImGui::Button((name + "##pick").c_str(), ImVec2(std::max(30.0f, ImGui::GetContentRegionAvail().x - clearW), 0));
-    if (!has || !on) ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s\n\n%s", has ? (sc.textures[t].path.empty() ? sc.textures[t].name.c_str() : sc.textures[t].path.c_str()) : "Click to load an image or reuse one already loaded.", tip);
-    if (has) {
-        ImGui::SameLine();
-        if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0))) t = -1;
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Remove this map");
+    ImGui::SameLine(0, 4 * dpi);
+    {
+        std::string name = has ? sc.textures[t].name : std::string("none");
+        const float room = ImGui::GetContentRegionAvail().x;
+        if (ImGui::CalcTextSize(name.c_str()).x > room) { while (name.size() > 3 && ImGui::CalcTextSize((name + "..").c_str()).x > room) name.pop_back(); name += ".."; }
+        ImGui::PushStyleColor(ImGuiCol_Text, (!has || !on) ? ImGui::GetStyle().Colors[ImGuiCol_TextDisabled] : ImVec4(0.92f, 0.92f, 0.92f, 1));
+        ImGui::TextUnformatted(name.c_str());
+        ImGui::PopStyleColor();
+        if (has && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", sc.textures[t].path.empty() ? sc.textures[t].name.c_str() : sc.textures[t].path.c_str());
     }
-    // row 2: channel + invert (single-value maps)
+    // row 2: icons (load, clear) then, for single-value maps, channel + invert on the right
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    if (ImGui::Button("\xEE\xA3\xA5##load", ImVec2(fh, 0))) pick = true;   // open-file glyph
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Load or pick an image");
+    if (has) {
+        ImGui::SameLine(0, 2 * dpi);
+        if (ImGui::Button("\xEE\x9C\x91##clear", ImVec2(fh, 0))) t = -1;   // cancel glyph
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Remove");
+    }
+    ImGui::PopStyleColor();
     if (t >= 0 && oneValue && channel) {
         static const char* ch[] = { "R", "G", "B", "A" };
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Channel");
-        for (int k = 0; k < 4; k++) {
-            ImGui::SameLine(0, k ? 2 * dpi : 6 * dpi);
-            const bool cur = (*channel & 3) == k;
-            if (cur) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
-            if (ImGui::SmallButton(ch[k])) *channel = (uint8_t)k;
-            if (cur) ImGui::PopStyleColor();
+        static const ImVec4 chCol[] = { ImVec4(0.95f, 0.40f, 0.40f, 1), ImVec4(0.45f, 0.85f, 0.45f, 1), ImVec4(0.45f, 0.62f, 1.0f, 1), ImVec4(0.85f, 0.85f, 0.85f, 1) };
+        const float invW = ImGui::GetFrameHeight() + ImGui::CalcTextSize("Invert").x + ImGui::GetStyle().ItemInnerSpacing.x;
+        const float chW = fh * 1.7f;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 6 * dpi, ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - chW - invW - 10 * dpi));
+        const int cur = *channel & 3;
+        ImGui::SetNextItemWidth(chW);
+        ImGui::PushStyleColor(ImGuiCol_Text, chCol[cur]);
+        if (ImGui::BeginCombo("##chan", ch[cur], ImGuiComboFlags_HeightSmall)) {
+            for (int k = 0; k < 4; k++) {
+                ImGui::PushStyleColor(ImGuiCol_Text, chCol[k]);
+                if (ImGui::Selectable(ch[k], cur == k)) *channel = (uint8_t)k;
+                ImGui::PopStyleColor();
+            }
+            ImGui::EndCombo();
         }
-        ImGui::SameLine(0, 10 * dpi);
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Channel");
+        ImGui::SameLine();
         bool inv = (m.texInvert >> offBit) & 1u;
         if (ImGui::Checkbox("Invert", &inv)) { if (inv) m.texInvert |= 1u << offBit; else m.texInvert &= ~(1u << offBit); }
     }

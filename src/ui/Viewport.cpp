@@ -84,7 +84,6 @@ static void viewportToolbar(App& app, ImVec2 origin) {
             if (ImGui::MenuItem("Off (base mesh)", "1", lvl == 0)) setSmoothPreview(app, 0);
             if (ImGui::MenuItem("Smooth", "2", lvl == 1)) setSmoothPreview(app, 1);
             if (ImGui::MenuItem("Smoother", "3", lvl >= 2)) setSmoothPreview(app, 2);
-            ImGui::TextDisabled("Only a preview - the mesh isn't changed.");
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Smoothing method")) {
@@ -172,22 +171,9 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         popStay();
         ImGui::EndPopup();
     }
-    // colour channels shown in the viewport (renders are never affected)
-    {
-        static const char* names[3] = { "R", "G", "B" };
-        static const ImVec4 cols[3] = { ImVec4(0.78f, 0.22f, 0.22f, 1), ImVec4(0.25f, 0.62f, 0.25f, 1), ImVec4(0.25f, 0.42f, 0.85f, 1) };
-        for (int c = 0; c < 3; c++) {
-            ImGui::SameLine(0, c ? 2 * dpi : 8 * dpi);
-            ImGui::PushID(c);
-            const bool on = app.viewChannels[c];
-            ImGui::PushStyleColor(ImGuiCol_Button, on ? cols[c] : ImVec4(0.2f, 0.2f, 0.2f, 0.85f));
-            ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1, 1, 1, 1) : ImVec4(0.55f, 0.55f, 0.55f, 1));
-            if (ImGui::Button(names[c], ImVec2(ImGui::GetFrameHeight(), 0))) app.viewChannels[c] = !app.viewChannels[c];
-            ImGui::PopStyleColor(2);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s channel in the viewport (click: on / off). Renders always have all three.", c == 0 ? "Red" : c == 1 ? "Green" : "Blue");
-            ImGui::PopID();
-        }
-    }
+    ImGui::SameLine();
+    if (ImGui::Button(IC_SETTINGS "##vpsettings", ImVec2(ImGui::GetFrameHeight(), 0))) openStagePage(app, 2);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Viewport settings");
     ImGui::EndGroup();
     ImGui::PopStyleVar(3);
 }
@@ -342,7 +328,6 @@ static void viewportContextMenu(App& app) {
         if (ImGui::MenuItem("Paint smear mask")) startPaint(app, app.selIndex, 1);
         if (m.skinned && ImGui::MenuItem("Paint skin weights")) startPaint(app, app.selIndex, 2);
         if (!m.skinned && !sc.joints.empty() && ImGui::MenuItem("Bind skin (to the skeleton)")) { app.showRigging = true; bindSkin(app, app.selIndex); }
-        if (!m.skinned && !sc.joints.empty()) ImGui::TextDisabled("Follow a joint: in its Properties (Scene panel).");
         ImGui::Separator();
         if (ImGui::MenuItem("Delete", "Del")) deleteSelected(app);
         break;
@@ -442,7 +427,7 @@ void viewportWindow(App& app) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (app.viewportRT.colorSRV)
         dl->AddImage((ImTextureID)(intptr_t)app.viewportRT.colorSRV, origin, vpMax, ImVec2(0, 0), ImVec2(1, 1),
-                     IM_COL32(app.viewChannels[0] ? 255 : 0, app.viewChannels[1] ? 255 : 0, app.viewChannels[2] ? 255 : 0, 255));
+                     IM_COL32(255, 255, 255, 255));
 
     // Gizmo on the selected object
     CameraView cam = buildCamera(app, (float)app.viewportW / app.viewportH);
@@ -763,10 +748,10 @@ void viewportWindow(App& app) {
                 w.lightsFollowCamera = w.lightsFollowModel = false;
                 w.key.follow = w.fill.follow = w.rim.follow = false;
                 for (int i = 0; i < w.lightCount; i++) w.lights[i].follow = false;
-                showToast(app, "Lights stay put now (Stage > Lighting & sky > Lights move with)");
+                showToast(app, "Lights stay put now (Lighting > Lights move with)");
             }
             ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to keep every light still in the world.\nThe setting: Stage > Lighting & sky > Lights move with.");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to keep every light still in the world.\nThe setting: Lighting > Lights move with.");
             ImGui::EndChild();
             ImGui::PopStyleVar();
         }

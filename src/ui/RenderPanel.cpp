@@ -52,8 +52,6 @@ void renderPanel(App& app) {
         }
         int wh[2] = { app.exportW, app.exportH };
         if (lInputInt2("Custom size", wh)) { app.exportW = std::clamp(wh[0], 16, 8192); app.exportH = std::clamp(wh[1], 16, 8192); }
-        if (app.outputFormat != 1 && ((app.exportW & 1) || (app.exportH & 1)))
-            ImGui::TextDisabled("Odd sizes lose 1 px in the MP4 (video needs even sizes).");
         lCheckbox("Show render frame in viewport", &app.matchRenderAspect);
         helpMarker("Crops the viewport to the render's aspect ratio so you can frame the shot.");
         lInputText("Folder", app.exportFolder, sizeof(app.exportFolder));
@@ -150,6 +148,7 @@ void renderPanel(App& app) {
 
 void renderWindow(App& app) {
     if (!app.showExport) return;
+    if (g_focusTab && std::strcmp(g_focusTab, "###render") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
     if (!ImGui::Begin(IL(IC_VIDEO, "Render###render"), &app.showExport)) { ImGui::End(); return; }
     renderPanel(app);
     ImGui::End();

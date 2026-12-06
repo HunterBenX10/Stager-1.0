@@ -70,9 +70,9 @@ void mainToolbar(App& app) {
         if (iconButton("##snv", Icon_snap_vertex, app.snapVertex, "Snap to vertex (V)|While moving, the selection jumps to the mesh vertex nearest the mouse - like holding V in Maya.", s)) app.snapVertex = !app.snapVertex;
         toolbarSeparator();
         // the rest lives where you'd look for it: import / add in File and Scene, display in the viewport's header
-        if (iconButton("##shot", Icon_screenshot, false, "Render still|The current view as a PNG (Stage > Render sets the size and quality).", s)) startExport(app, true);
+        if (iconButton("##shot", Icon_screenshot, false, "Render still|The current view as a PNG (the Render tab sets the size and quality).", s)) startExport(app, true);
         ImGui::SameLine();
-        if (iconButton("##rmp4", Icon_render_video, false, app.outputFormat == 1 ? "Render frames|The animation as numbered PNG frames (Stage > Render)." : "Render video|The animation (or a turntable) as an MP4 (Stage > Render).", s) && !app.job.active) startExport(app, false);
+        if (iconButton("##rmp4", Icon_render_video, false, app.outputFormat == 1 ? "Render frames|The animation as numbered PNG frames (the Render tab)." : "Render video|The animation (or a turntable) as an MP4 (the Render tab).", s) && !app.job.active) startExport(app, false);
     }
     ImGui::End();
     ImGui::PopStyleColor();

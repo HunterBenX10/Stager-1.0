@@ -122,7 +122,6 @@ void visualsPanel(App& app) {
         endSection();
     }
     if (beginSection("Stylized", s.mode == 1)) {
-        if (s.mode != 1) ImGui::TextDisabled("Switch Style to Stylized to see these.");
         lSliderInt("Tones", &s.toonBands, 2, 3);
         lSliderFloat("Edge softness", &s.toonSoftness, 0.0f, 0.3f);
         lColor3("Shadow tint", s.toonShadowTint);
@@ -182,7 +181,8 @@ void visualsPanel(App& app) {
 
 void visualsWindow(App& app) {
     if (!app.showVisuals) return;
-    if (!ImGui::Begin(IL(IC_EYE, "Visuals###visuals"), &app.showVisuals)) { ImGui::End(); return; }
+    if (g_focusTab && std::strcmp(g_focusTab, "###visuals") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
+    if (!ImGui::Begin(IL(IC_EYE, "Viewport###visuals"), &app.showVisuals)) { ImGui::End(); return; }
     visualsPanel(app);
     ImGui::End();
 }

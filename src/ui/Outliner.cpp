@@ -179,7 +179,6 @@ void addMenuItems(App& app) {
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", e.tip);
         }
         ImGui::Separator();
-        ImGui::TextDisabled("Placeholders - real assets coming.");
         if (ImGui::MenuItem("Your own (FBX / OBJ)...")) importPropDialog(app);
         ImGui::EndMenu();
     }
@@ -420,7 +419,6 @@ static void detailsPanel(App& app) {
                 lColor3("Line colour", m.outlineColor);
                 lSliderFloat("Line width", &m.outlineWidth, 0.0f, 4.0f, "%.2fx");
             }
-            if (m.autoUVs) ImGui::TextDisabled("No UVs in the file: Stager made cylindrical ones.");
         }
         helpMarker("Smooth preview, like Maya's 2 / 3 keys or Marmoset's subdivision. Each level is 4x the triangles.");
         lCheckbox("Show back faces", &m.twoSided);
@@ -472,7 +470,7 @@ static void detailsPanel(App& app) {
     case App::SelCollider: {
         App::Collider& c = app.colliders[app.selIndex];
         if (c.linkedMesh >= 0) {
-            ImGui::TextWrapped("Follows the mesh \"%s\" - select that mesh to move it.", sc.meshes[c.linkedMesh].name.c_str());
+            ImGui::TextDisabled("Follows %s", sc.meshes[c.linkedMesh].name.c_str());
             lSliderFloat("Radius", &c.radius, 0.01f, 5.0f, "%.3f");
             lCheckbox("Enabled", &c.enabled);
             break;
@@ -494,7 +492,7 @@ static void detailsPanel(App& app) {
         helpMarker("Sun: parallel light from far away. Spot: a cone. Point: a bulb shining every way.\nArea: a soft panel (like a softbox) shining one way - its Size makes the light and shadows softer.");
         lCheckbox("On", &l.enabled);
         lCheckbox("Turns with the model", &l.follow);
-        helpMarker("This light moves and turns with the character. All lights at once: Stage > Lighting & sky > Lights move with.");
+        helpMarker("This light moves and turns with the character. All lights at once: Lighting > Lights move with.");
         helpMarker("This light turns with the character even when the other lights stay fixed.");
         lColor3("Colour", l.color);
         lSliderFloat("Intensity", &l.intensity, 0.0f, l.type == LightDirectional ? 10.0f : 200.0f, "%.2f");
@@ -521,7 +519,6 @@ static void detailsPanel(App& app) {
         }
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Delete light")) deleteLight(app, app.selIndex);
-        ImGui::TextDisabled("Real time: no shadows from added lights. Ray traced: full shadows.");
         break;
     }
     case App::SelStudioLight: {
@@ -529,7 +526,7 @@ static void detailsPanel(App& app) {
         const char* tips[3] = { "The main light and the only one with real-time shadows.", "Softer light that lifts the dark side.", "Light from behind that outlines the silhouette." };
         lCheckbox("On", &ls[app.selIndex]->enabled);
         lCheckbox("Turns with the model", &ls[app.selIndex]->follow);
-        helpMarker("This light turns with the character. All lights at once: Stage > Lighting & sky > Lights move with.");
+        helpMarker("This light turns with the character. All lights at once: Lighting > Lights move with.");
         helpMarker("This light turns with the character (turntable, rotating it) even when the other lights stay fixed.\n"
                    "To make every light follow, use Lighting > Lights move > Follow the model.");
         lightUI(selectionName(app), tips[app.selIndex], *ls[app.selIndex]);
@@ -794,17 +791,18 @@ static void kindList(App& app, int kind, int count, const std::function<bool(int
 // Stage settings pages (Marmoset's Render / Sky / Camera objects): their row under Stage shows the page
 // in the Properties below. -1: none (the selected object's properties show instead).
 static int g_stagePage = -1;
-static const char* const kStagePages[4] = { "Render", "Lighting & sky", "Viewport", "Physics" };
+// Each settings page is its own tab (beside Scene): open it and bring it to the front
 void openStagePage(App& app, int page) {
-    app.selKind = App::SelNone; app.selIndex = -1; app.multi.clear();
     g_stagePage = page;
-    app.showScene = true;
-    ImGui::SetWindowFocus("###outliner");
+    bool* show[4] = { &app.showExport, &app.showLook, &app.showVisuals, &app.showPhysics };
+    static const char* ids[4] = { "###render", "###lights", "###visuals", "###physics" };
+    *show[std::clamp(page, 0, 3)] = true;
+    g_focusTab = ids[std::clamp(page, 0, 3)];
 }
 
 void outlinerWindow(App& app) {
     if (!app.showScene) return;
-    if (app.selKind != App::SelNone) g_stagePage = -1;   // selecting an object shows its properties
+    if (g_focusSceneTab) { ImGui::SetNextWindowFocus(); g_focusSceneTab = false; }
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f * ImGui::GetStyle().FontScaleDpi);
     const bool olOpen = ImGui::Begin(IL(IC_LIST, "Scene###outliner"), &app.showScene);
     if (!olOpen) { ImGui::End(); ImGui::PopStyleVar(); return; }
@@ -812,15 +810,21 @@ void outlinerWindow(App& app) {
     Scene& sc = app.scene;
     const float dpi = ImGui::GetStyle().FontScaleDpi;
 
-    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
-    if (ImGui::Button("+ Add", ImVec2(ImGui::GetFontSize() * 5, 0))) ImGui::OpenPopup("##addpopup");
-    ImGui::PopStyleColor();
-    if (ImGui::BeginPopup("##addpopup")) { addMenuItems(app); ImGui::EndPopup(); }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Add a character, prop, light, camera or collider.\nCtrl+click rows to select several; right-click to group them.");
-    if (app.multi.size() > 1) {
-        ImGui::SameLine();
-        if (ImGui::Button("Group selected")) newGroup(app, app.multiKind, app.multi);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Put the %zu Ctrl+clicked items in a group (Ctrl+G)", app.multi.size());
+    {
+        // icon row: add, import, group
+        auto icon = [&](const char* glyph, const char* tip) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+            bool hit = ImGui::Button(glyph, ImVec2(ImGui::GetFrameHeight(), 0));
+            ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
+            ImGui::SameLine(0, 2 * dpi);
+            return hit;
+        };
+        if (icon(IC_ADD "##add", "Add a light, camera, prop or collider")) ImGui::OpenPopup("##addpopup");
+        if (ImGui::BeginPopup("##addpopup")) { addMenuItems(app); ImGui::EndPopup(); }
+        if (icon(IC_FOLDER "##imp", "Import FBX / OBJ")) importDialog(app);
+        if (app.multi.size() > 1 && icon(IC_LAYERS "##grp", "Group selected (Ctrl+G)")) newGroup(app, app.multiKind, app.multi);
+        ImGui::NewLine();
     }
 
     float treeH = std::max(140.0f * dpi, ImGui::GetContentRegionAvail().y * 0.5f);
@@ -828,14 +832,6 @@ void outlinerWindow(App& app) {
     ImGui::BeginChild("##tree", ImVec2(0, treeH), ImGuiChildFlags_ResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4 * dpi, 1 * dpi));
 
-    // Stage: the settings for the whole scene, as rows like Marmoset's Render / Sky / Camera
-    if (outlinerCategory("Stage", Icon_render_video, -1)) {
-        const int icons[4] = { Icon_render_video, Icon_sun, Icon_eye, Icon_cloth };
-        for (int k = 0; k < 4; k++) {
-            char id[12]; snprintf(id, sizeof(id), "stg%d", k);
-            if (outlinerRow(id, icons[k], kStagePages[k], g_stagePage == k && app.selKind == App::SelNone, 0)) openStagePage(app, k);
-        }
-    }
     // the main character (gone once it's deleted: its meshes and skeleton are set aside)
     bool mainAlive = false;
     for (const Mesh& m : sc.meshes) if (m.owner == 0 && !m.deleted && !m.prop) { mainAlive = true; break; }
@@ -1039,7 +1035,7 @@ void outlinerWindow(App& app) {
             return rc;
         });
         std::string sky = app.settings.hdri ? std::string("Sky: ") + app.settings.hdriName : std::string("Sky (gradient)");
-        if (outlinerRow("sky", Icon_sky, sky.c_str(), g_stagePage == 1 && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, "The sky's light and background (Stage > Lighting & sky)")) openStagePage(app, 1);
+        if (outlinerRow("sky", Icon_sky, sky.c_str(), g_stagePage == 1 && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, "Sky light and background")) openStagePage(app, 1);
     }
     if (!app.colliders.empty() && outlinerCategory("Colliders", Icon_collider, (int)app.colliders.size())) {
         kindList(app, App::GroupColliders, (int)app.colliders.size(), [&](int i, float indent) {
@@ -1070,21 +1066,8 @@ void outlinerWindow(App& app) {
     ImGui::EndChild();
     ImGui::PopStyleColor();
 
-    // Properties: the selected object's, or the Stage page picked above (render, lighting, viewport, physics)
-    if (app.selKind == App::SelNone && g_stagePage >= 0) {
-        if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
-        ImGui::TextUnformatted(kStagePages[g_stagePage]);
-        if (g_fontBold) ImGui::PopFont();
-        ImGui::Separator();
-        ImGui::BeginChild("##stagepage", ImVec2(0, 0), ImGuiChildFlags_None);
-        switch (g_stagePage) {
-        case 0: renderPanel(app); break;
-        case 1: lightsPanel(app); break;
-        case 2: visualsPanel(app); break;
-        default: physicsPanel(app); break;
-        }
-        ImGui::EndChild();
-    } else if (beginSection("Properties")) {
+    // Properties of the selection
+    if (app.selKind != App::SelNone && beginSection("Properties")) {
         detailsPanel(app);
         endSection();
     }

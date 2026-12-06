@@ -489,7 +489,7 @@ void loadFile(App& app, const std::string& path) {
     app.renderer.releaseScene();
     if (!app.scene.loadFile(path, err)) {
         app.message = "Could not load:\n" + path + "\n\n" + err;
-        app.scene.makeDefault();
+        app.scene.makeEmpty();
     }
     sceneLoaded(app);
 }

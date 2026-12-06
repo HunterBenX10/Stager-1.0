@@ -233,7 +233,7 @@ void stepExport(App& app) {
             else snprintf(b, sizeof(b), "%d frame%s in %.0f s", j.count, j.count == 1 ? "" : "s", secs);
             app.message = std::string("Render finished - ") + b + ".\n\nSaved: " +
                           (hadVideo && !j.lastOutput.empty() ? j.lastOutput : (j.folder + "\\" + j.baseName + "_####.png")) +
-                          "\n\nStage > Render has Play video / Open folder buttons.";
+                          "\n\nthe Render tab has Play video / Open folder buttons.";
             FLASHWINFO fw = { sizeof(fw), app.hwnd, FLASHW_TRAY | FLASHW_TIMERNOFG, 3, 0 };
             FlashWindowEx(&fw);
         }

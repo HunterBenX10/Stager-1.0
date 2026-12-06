@@ -489,15 +489,12 @@ void paintPanel(App& app, ImVec2 origin) {
         const Mesh& pm = app.scene.meshes[mi];
         int node = app.paint.joint < (int)pm.boneNodes.size() ? pm.boneNodes[app.paint.joint] : -1;
         ImGui::Text("Skin weights: %s  -  joint %s", pm.name.c_str(), node >= 0 && node < (int)app.scene.nodeNames.size() ? app.scene.nodeNames[node].c_str() : "?");
-        ImGui::TextDisabled("White = fully on this joint. Pick joints in the Rigging Toolkit.");
         const char* ops[] = { "Replace", "Add", "Scale", "Smooth" };
         for (int i = 0; i < 4; i++) { if (i) ImGui::SameLine(); if (ImGui::RadioButton(ops[i], app.paint.op == i)) app.paint.op = i; }
     } else if (app.paint.target == 1) {
         ImGui::Text("Paint the smear mask: %s", app.scene.meshes[mi].name.c_str());
-        ImGui::TextDisabled("White = smears, black = never smears");
     } else {
         ImGui::Text("Paint cloth weights: %s", app.scene.meshes[mi].name.c_str());
-        ImGui::TextDisabled("White = simulated, black = stays on the skin");
     }
     if (app.paint.target == 0) {
         if (ImGui::RadioButton("Pin (black)", app.paint.value < 0.5f)) app.paint.value = 0.0f;

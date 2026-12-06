@@ -1,3 +1,4 @@
+bool tangentIcon(const char* id, int type, const char* tip);
 // Graph Editor: keyed attributes as editable curves.
 #include "StagerApp.h"
 
@@ -108,63 +109,61 @@ void graphEditorWindow(App& app) {
     else for (const ChanInfo& c : objectChannels(obj)) ids.push_back(c.id);
     // toolbar
     auto forSel = [&](auto fn) { for (auto& kv : app.curves) { bool any = false; for (Key& k : kv.second.keys) if (k.selected) { fn(k); any = true; } if (any) { kv.second.sort(); kv.second.update(); changed = true; } } };
-    auto tanBtn = [&](const char* label, uint8_t t, const char* tip) {
-        if (ImGui::Button(label)) forSel([&](Key& k) { k.tangent = t; });
+    // toolbar: tangent icons | weighted | frame | all keyed | the selected key's frame and value
+    {
+        struct T { uint8_t t; const char* tip; } tans[] = {
+            { TanAuto, "Auto" }, { TanFree, "Spline" }, { TanLinear, "Linear" }, { TanFlat, "Flat" }, { TanStep, "Stepped" } };
+        for (int i = 0; i < 5; i++) {
+            char id[16]; snprintf(id, sizeof(id), "##gtan%d", i);
+            if (tangentIcon(id, tans[i].t, tans[i].tip)) forSel([&](Key& k) { k.tangent = tans[i].t; });
+            ImGui::SameLine();
+        }
+    }
+    auto toggle = [&](const char* label, bool on, const char* tip) {
+        ImGui::PushStyleColor(ImGuiCol_Button, on ? ImGui::GetStyle().Colors[ImGuiCol_SliderGrab] : ImVec4(0, 0, 0, 0));
+        bool hit = ImGui::Button(label, ImVec2(std::max(ImGui::GetFrameHeight(), ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2), 0));
+        ImGui::PopStyleColor();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
         ImGui::SameLine();
+        return hit;
     };
-    tanBtn("Auto", TanAuto, "Smooth tangents that never overshoot (Maya's Auto)");
-    tanBtn("Spline", TanFree, "Keep the tangent as it is, so you can drag its handles");
-    tanBtn("Linear", TanLinear, "Straight lines between keys");
-    tanBtn("Flat", TanFlat, "Eases in and out of the key");
-    tanBtn("Stepped", TanStep, "Holds the value until the next key (blocking)");
     {
         bool anyW = false, anyN = false, anySel = false;
         for (auto& kv : app.curves) for (const Key& k : kv.second.keys) if (k.selected) { anySel = true; (kv.second.weighted ? anyW : anyN) = true; break; }
         if (!anySel) for (auto& kv : app.curves) (kv.second.weighted ? anyW : anyN) = true;
-        bool w = anyW && !anyN;
-        ImGui::SameLine(0, fs);
-        if (ImGui::Checkbox("Weighted", &w)) {
+        const bool w = anyW && !anyN;
+        ImGui::SameLine(0, fs * 0.5f);
+        if (toggle("W##weighted", w, "Weighted tangents")) {
             for (auto& kv : app.curves) {
                 bool has = !anySel;
                 for (const Key& k : kv.second.keys) has |= k.selected != 0;
-                if (has) { kv.second.weighted = w; changed = true; }
+                if (has) { kv.second.weighted = !w; changed = true; }
             }
         }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Weighted tangents (Maya): drag a handle longer or shorter to change how\nslowly the curve eases in or out, not just its angle. Off: handles only set the angle.\nApplies to the curves with selected keys (or all of them).");
     }
-    ImGui::SameLine(0, fs);
-    if (ImGui::Button("Frame (F)")) g_gNeedFrame = true;
-    ImGui::SameLine();
-    ImGui::Checkbox("All keyed", &g_gAll);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Show every keyed attribute in the scene, not just the selection's");
-    ImGui::SameLine();
-    {
-        const bool on = app.autoKey;
-        if (on) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.16f, 0.14f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.22f, 0.2f, 1)); }
-        if (ImGui::Button("Auto key##graph")) app.autoKey = !app.autoKey;
-        if (on) ImGui::PopStyleColor(2);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("On (red): changing an attribute that has keys keys it at the current frame.");
-    }
+    if (toggle("\xEE\x9D\x80##gframe", false, "Frame all (F)")) g_gNeedFrame = true;   // full-screen glyph
+    if (toggle(IC_LIST "##gall", g_gAll, "Every keyed attribute in the scene")) g_gAll = !g_gAll;
     // the selected key's numbers
     Key* one = nullptr; Curve* oneCurve = nullptr; int nSel = 0;
     for (auto& kv : app.curves) for (Key& k : kv.second.keys) if (k.selected) { one = &k; oneCurve = &kv.second; nSel++; }
     if (nSel == 1) {
-        ImGui::SameLine(0, fs);
+        ImGui::SameLine(0, fs * 0.5f);
         int f = (int)std::lround(one->t * fps);
-        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Frame"); ImGui::SameLine();
-        ImGui::SetNextItemWidth(fs * 4);
-        if (ImGui::DragInt("##kf", &f, 0.2f)) { one->t = f / fps; oneCurve->sort(); oneCurve->update(); changed = true; }
-        ImGui::SameLine(); ImGui::TextUnformatted("Value"); ImGui::SameLine();
-        ImGui::SetNextItemWidth(fs * 5);
-        if (ImGui::DragFloat("##kv", &one->v, 0.01f, 0, 0, "%.3f")) { oneCurve->update(); changed = true; }
-    } else if (nSel > 1) { ImGui::SameLine(0, fs); ImGui::TextDisabled("%d keys", nSel); }
+        ImGui::SetNextItemWidth(fs * 4.5f);
+        if (ImGui::DragInt("##kf", &f, 0.2f, 0, 0, "F %d")) { one->t = f / fps; oneCurve->sort(); oneCurve->update(); changed = true; }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Frame");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(fs * 6);
+        if (ImGui::DragFloat("##kv", &one->v, 0.01f, 0, 0, "V %.3f")) { oneCurve->update(); changed = true; }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Value");
+    }
+    ImGui::NewLine();
     // channel list (left)
     const float listW = fs * 17;
     ImGui::BeginChild("##chans", ImVec2(listW, 0), ImGuiChildFlags_Borders);
     {
         if (!g_gAll) {
-            ImGui::TextDisabled("%s", obj == "cam" ? "Camera (nothing selected)" : obj.empty() ? "(this can't be keyed)" : selectionName(app));
+            ImGui::TextDisabled("%s", obj == "cam" ? "Camera" : obj.empty() ? "-" : selectionName(app));
             const double tk = keyFrameTime(app, app.time);
             for (size_t i = 0; i < ids.size(); i++) {
                 const std::string& id = ids[i];
@@ -213,7 +212,6 @@ void graphEditorWindow(App& app) {
                 }
                 ImGui::PopID();
             }
-            if (ids.empty()) ImGui::TextWrapped("Select an object, a light, or nothing (the camera).");
         } else {
             for (size_t i = 0; i < ids.size(); i++) {
                 bool vis = !g_gHidden.count(ids[i]);
@@ -223,7 +221,6 @@ void graphEditorWindow(App& app) {
                 ImGui::PopStyleColor();
                 ImGui::PopID();
             }
-            if (ids.empty()) ImGui::TextWrapped("Nothing is keyed yet.");
         }
     }
     ImGui::EndChild();

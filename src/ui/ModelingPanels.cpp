@@ -77,7 +77,6 @@ void brushPanel(App& app, bool inUV) {
     lSliderFloat("Strength", &g_tp.strength, 0.02f, 1.0f, "%.2f");
     lSliderFloat("Hardness", &g_tp.hardness, 0.0f, 0.95f, "%.2f");
     if (g_tp.brush == 3) {
-        if (inUV) ImGui::TextDisabled("Projection works in the 3D viewport\n(here it paints the colour).");
         if (ImGui::Button(g_tp.stencil.empty() ? "Load image..." : "Change image...")) loadStencil(app);
         if (!g_tp.stencil.empty()) {
             ImGui::SameLine(); ImGui::TextDisabled("%s", g_tp.stencilName.c_str());
@@ -301,7 +300,6 @@ void modelingWindow(App& app) {
     const int selMesh = app.selKind == App::SelMesh ? app.selIndex : -1;
     const int mi = msOn() ? g_ms.mesh : selMesh;
     if (mi >= 0 && mi < (int)app.scene.meshes.size()) ImGui::Text("%s", app.scene.meshes[mi].name.c_str());
-    else ImGui::TextDisabled("Select a mesh (or add one: Shift+A)");
     const float dpi = ImGui::GetStyle().FontScaleDpi;
     // modes: four big tiles across
     {
@@ -323,7 +321,6 @@ void modelingWindow(App& app) {
             for (uint64_t e : g_ms.selE) for (uint64_t k : mdl::edgeLoop(g_ms.em, mdl::ekA(e), mdl::ekB(e))) add.insert(k);
             g_ms.selE.insert(add.begin(), add.end());
         }
-        if (g_ms.mode == 2) { ImGui::SameLine(); ImGui::TextDisabled("(or double-click an edge)"); }
         lCheckbox("Soft select (B)", &g_ms.soft);
         if (g_ms.soft) {
             lSliderFloat("Falloff radius", &g_ms.softRadius, 0.001f, 2.0f, "%.3f m", ImGuiSliderFlags_Logarithmic);

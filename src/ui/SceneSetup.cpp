@@ -85,7 +85,7 @@ static void importFileLights(App& app) {
         e.range = std::max(10.0f, length(p - (app.boundsMin + app.boundsMax) * 0.5f) * 3.0f);
         s.lights[s.lightCount++] = e;
     }
-    showToast(app, std::to_string(s.lightCount) + " lights from the file - your studio key / fill / rim are still on (Stage > Lighting & sky)");
+    showToast(app, std::to_string(s.lightCount) + " lights from the file - your studio key / fill / rim are still on (the Lighting tab)");
 }
 
 void sceneSetupWindow(App& app) {
@@ -146,7 +146,7 @@ void sceneSetupWindow(App& app) {
         ImGui::Text("%d light%s in the file", (int)sc.lights.size(), sc.lights.size() == 1 ? "" : "s");
         ImGui::SameLine();
         if (ImGui::Button("Use them")) importFileLights(app);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the extra lights (Stage > Lighting & sky) with the file's - placed and aimed like in Maya / Blender.\nBrightness is relative to the file's own (tweak to taste). Up to 8.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the extra lights (the Lighting tab) with the file's - placed and aimed like in Maya / Blender.\nBrightness is relative to the file's own (tweak to taste). Up to 8.");
     } else ImGui::TextDisabled("No lights in the file (Maya / Blender lights come across when the FBX export includes them).");
     if (!sc.cameras.empty()) {
         ImGui::Text("%d camera%s in the file:", (int)sc.cameras.size(), sc.cameras.size() == 1 ? "" : "s");

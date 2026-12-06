@@ -383,6 +383,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         set4(g.glassCol, srgbToLinear(m.glassTint[0]), srgbToLinear(m.glassTint[1]), srgbToLinear(m.glassTint[2]), m.uvOffset[1]);
         // a gloss map (or a roughness map marked Invert) reads as 1 - value
         if (m.glossMap != ((m.texInvert >> TexRoughness) & 1u)) g.flags[0] |= 128u;
+        if (m.diffusionMode == 2) g.flags[0] |= 256u;   // unlit
     }
     ensureSBuf(m_rtMats, mats.size(), sizeof(RtMat));
     if (m_rtMats.buf) {

@@ -954,7 +954,6 @@ void riggingWindow(App& app) {
             ImGui::PopID();
         }
         ImGui::EndChild();
-        ImGui::TextDisabled("Click a joint to paint it. White = fully on that joint.");
         endSection();
     }
     rigControlsPanel(app);
@@ -1197,10 +1196,6 @@ static void rigControlsPanel(App& app) {
             g_labelPending = false;
             helpMarker("What it follows. Switching keeps it where it is (Maya's space switch with matching).");
         }
-        if (x.kind == 3) ImGui::TextDisabled("Bend control: move it to curve the limb (bendy).");
-        if (x.kind == 7) ImGui::TextDisabled("Eyelid: move it down to close, up to open.");
-        if (x.kind == 5) ImGui::TextDisabled("Face ribbon driver: the joints around it follow smoothly.");
-        if (x.kind == 6) ImGui::TextDisabled("Eye aim: the eyes look at it.");
         endSection();
     }
     if (beginSection("Controls")) {

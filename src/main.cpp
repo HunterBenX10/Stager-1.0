@@ -134,7 +134,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         app.showStartCard = false;
     } else {
         // an empty stage (File > New from preset has the sample character, an animation stage, a still life)
-        app.scene.makeEmpty(); sceneLoaded(app);
+        newScene(app);
         app.playing = false;
     }
     if (argv) LocalFree(argv);

@@ -1258,7 +1258,6 @@ void rigBuilderPanel(App& app) {
                         ImGui::EndCombo();
                     }
                 }
-                if (m.type == RBFace) ImGui::TextDisabled("Jaw, eyes (aim), lids, brows and lips (ribbons), cheeks, nose.");
                 ImGui::TreePop();
             }
             ImGui::PopID();

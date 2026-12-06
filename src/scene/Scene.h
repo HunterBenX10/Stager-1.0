@@ -143,6 +143,17 @@ struct Material {
     float pomContrastCenter = 0.5f;
     float pomOffset = 0.0f;
     int pomQuality = 2;               // 0 low .. 3 very high (march steps)
+    // Module modes, Marmoset-style (what each module bar's picker is set to). modesSet = false: read them
+    // from the values (older files, imports, presets).
+    bool modesSet = false;
+    int diffusionMode = 0;            // 0 Lambertian, 1 Microfiber, 2 Unlit
+    int transMode = 0;                // 0 None, 1 Subsurface scattering, 2 Thin surface, 3 Refraction
+    int reflectivityMode = 0;         // 0 Metalness, 1 Reflective index (IOR)
+    float reflectiveIndex = 1.5f;
+    int coatMode = 0;                 // 0 None, 1 GGX, 2 Thin film (Newton's rings)
+    int emissionMode = 0;             // 0 None, 1 Emissive, 2 Heat
+    float heatKelvin = 1800.0f;
+    int transparencyMode = 0;         // 0 None, 1 Cutout, 2 Dither, 3 Fade
 };
 enum { TexExtraDetail = 16, TexExtraDetailMask = 17, TexExtraHeight = 18 };   // texOff / texInvert bits of the extra maps
 
