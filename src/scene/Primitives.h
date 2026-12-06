@@ -209,7 +209,7 @@ static const char* kMtl =
     "newmtl Brass\nKd 0.85 0.65 0.3\nNs 300\nPr 0.35\nPm 1\n"
     "newmtl Polymer\nKd 0.06 0.06 0.07\nNs 100\nPr 0.5\nPm 0\n"
     "newmtl String\nKd 0.85 0.82 0.74\nNs 30\nPr 0.8\nPm 0\n"
-    "newmtl Backdrop\nKd 0.42 0.42 0.42\nNs 10\nPr 0.9\nPm 0\n"
+    "newmtl Backdrop\nKd 0.30 0.30 0.31\nNs 2\nPr 1.0\nPm 0\n"
     "newmtl Chrome\nKd 0.95 0.95 0.95\nNs 1000\nPr 0.04\nPm 1\n"
     "newmtl Grey\nKd 0.46 0.46 0.46\nNs 20\nPr 0.75\nPm 0\n";
 

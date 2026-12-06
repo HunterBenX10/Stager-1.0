@@ -15,7 +15,7 @@ static void presetBase(RenderSettings& s) {
     d.hdri = s.hdri; d.hdriIntensity = s.hdriIntensity; d.hdriRotation = s.hdriRotation; d.hdriBackground = s.hdriBackground;
     d.hdriBlur = s.hdriBlur; std::memcpy(d.hdriName, s.hdriName, sizeof(d.hdriName));
     d.rayTraced = s.rayTraced; d.rtBounces = s.rtBounces; d.rtMaxSamples = s.rtMaxSamples; d.rtScale = s.rtScale; d.rtRenderSamples = s.rtRenderSamples;
-    d.wireframe = s.wireframe; std::memcpy(d.wireColor, s.wireColor, sizeof(d.wireColor)); d.wireOpacity = s.wireOpacity; d.wireInRenders = s.wireInRenders;
+    d.wireframe = s.wireframe; d.wireXray = s.wireXray; std::memcpy(d.wireColor, s.wireColor, sizeof(d.wireColor)); d.wireOpacity = s.wireOpacity; d.wireInRenders = s.wireInRenders;
     d.smear = s.smear; d.smearStrength = s.smearStrength; d.smearThreshold = s.smearThreshold; d.smearJagged = s.smearJagged; d.smearDensity = s.smearDensity; d.smearLength = s.smearLength;
     d.skyLighting = s.skyLighting; d.gridOpacity = s.gridOpacity; d.gridReach = s.gridReach;
     d.clayRoughness = s.clayRoughness; std::memcpy(d.clayColor, s.clayColor, sizeof(d.clayColor));
@@ -23,14 +23,18 @@ static void presetBase(RenderSettings& s) {
 }
 
 // Studio: the neutral defaults (dark studio, three-point light).
-void presetStudio(RenderSettings& s) { presetBase(s); s.key.intensity = 1.3f; }
+void presetStudio(RenderSettings& s) {
+    presetBase(s);
+    s.key.intensity = 1.1f; s.fill.intensity = 0.4f; s.rim.intensity = 1.2f;
+    s.ambient = 0.45f;
+}
 
 // Dramatic: dark and contrasty - strong low key and rim, very little fill.
 void presetDramatic(RenderSettings& s) {
     presetBase(s);
-    s.key = { 75, 30, 3.4f, { 1.0f, 0.95f, 0.88f } };
-    s.fill.intensity = 0.15f;
-    s.rim.intensity = 3.0f;
+    s.key = { 75, 30, 2.6f, { 1.0f, 0.95f, 0.88f } };
+    s.fill.intensity = 0.12f;
+    s.rim.intensity = 2.2f;
     s.ambient = 0.35f;
     s.floorColor[0] = s.floorColor[1] = s.floorColor[2] = 0.24f;
 }
@@ -38,10 +42,11 @@ void presetDramatic(RenderSettings& s) {
 // Soft: bright and soft - low contrast, soft shadows on light grey.
 void presetSoft(RenderSettings& s) {
     presetBase(s);
-    s.key.intensity = 2.0f;
+    s.key.intensity = 1.5f;
     s.key.pitch = 60;
     s.key.softness = 10.0f;
-    s.ambient = 1.0f;
+    s.rim.intensity = 1.0f;
+    s.ambient = 0.8f;
     applyBackgroundPreset(s, 1);
 }
 

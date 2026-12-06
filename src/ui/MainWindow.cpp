@@ -184,10 +184,7 @@ static void splashWindow(App& app) {
         if (row(IC_ADD, "Import FBX / OBJ...", nullptr)) { importDialog(app); close = true; }
         ImGui::EndGroup();
         ImGui::Dummy(ImVec2(W, 16 * dpi));
-        // click outside or Esc: close, like Blender
-        const bool inside = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByPopup);
-        if (!inside && ImGui::GetFrameCount() > shownAt + 1 && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))) close = true;
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) close = true;
+        // it closes with its x (or by picking something in it)
         if (close) g_showSplash = false;
     }
     ImGui::End();
@@ -309,6 +306,11 @@ void drawUI(App& app) {
             if (ImGui::MenuItem("Wireframe", "4", &wire)) app.settings.wireframe = wire ? 1 : 0;
             ImGui::MenuItem("Render frame", nullptr, &app.matchRenderAspect);
             ImGui::PopItemFlag();
+            if (ImGui::BeginMenu("Theme")) {
+                for (int i = 0; i < kThemeCount; i++)
+                    if (ImGui::MenuItem(kThemeNames[i], nullptr, g_theme == i)) { g_theme = i; applyThemeColors(i); saveSettingsFile(savedBackground(app.settings.bgPreset)); }
+                ImGui::EndMenu();
+            }
             if (ImGui::BeginMenu("Background")) {
                 const char* names[] = { "Dark", "Light grey", "Off-white", "Navy (reel)", "", "Studio (backdrop)" };
                 for (int i : { 5, 0, 2, 3 })

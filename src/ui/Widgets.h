@@ -2,10 +2,15 @@
 // Shared widgets: labelled rows, sections, icons, eyedropper, workspaces.
 
 // Panel colours
-inline const ImVec4 kLabelText(0.72f, 0.72f, 0.72f, 1.0f);
-inline const ImVec4 kSectionHeader(0.255f, 0.255f, 0.255f, 1.0f);
-inline const ImVec4 kSectionHeaderHover(0.30f, 0.30f, 0.30f, 1.0f);
-inline const ImVec4 kSectionBody(0.155f, 0.155f, 0.155f, 1.0f);
+// Panel colours: set by the theme (applyThemeColors)
+inline ImVec4 kLabelText(0.72f, 0.72f, 0.72f, 1.0f);
+inline ImVec4 kSectionHeader(0.255f, 0.255f, 0.255f, 1.0f);
+inline ImVec4 kSectionHeaderHover(0.30f, 0.30f, 0.30f, 1.0f);
+inline ImVec4 kSectionBody(0.155f, 0.155f, 0.155f, 1.0f);
+inline int g_theme = 0;
+inline const char* const kThemeNames[] = { "Studio Grey", "Charcoal", "Midnight", "Warm Graphite" };
+inline constexpr int kThemeCount = 4;
+void applyThemeColors(int theme);
 
 // UI
 // Small icons from the Segoe icon font that ships with Windows 10 (Segoe MDL2 Assets)

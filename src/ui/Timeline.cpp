@@ -453,6 +453,7 @@ void timelineWindow(App& app) {
         ImGui::EndPopup();
     }
     ImGui::SetCursorPosY(row1Y + rulerH + ImGui::GetStyle().ItemSpacing.y);
+    ImGui::Dummy(ImVec2(0, 0));   // an item after SetCursorPos, or ImGui stops with an error
 
     // Row 2 (Animate / Rig): keys and tangents | playback range
     if (animating) {

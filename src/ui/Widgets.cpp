@@ -29,38 +29,56 @@ void applyTheme(float dpi) {
     st.WindowMenuButtonPosition = ImGuiDir_None;
     st.WindowTitleAlign = ImVec2(0, 0.5f);
 
-    auto g = [](int hex, float a = 1.0f) {
-        return ImVec4(((hex >> 16) & 255) / 255.0f, ((hex >> 8) & 255) / 255.0f, (hex & 255) / 255.0f, a);
-    };
-    const ImVec4 blue = g(0x4772b3), blueHi = g(0x5680c2);
-    ImVec4* c = st.Colors;
-    c[ImGuiCol_Text] = g(0xececec);              c[ImGuiCol_TextDisabled] = g(0x8a8a8a);
-    c[ImGuiCol_WindowBg] = g(0x303030);          c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_PopupBg] = g(0x1f1f1f, 0.98f);
-    c[ImGuiCol_Border] = g(0x1a1a1a);            c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_FrameBg] = g(0x484848);           c[ImGuiCol_FrameBgHovered] = g(0x575757);
-    c[ImGuiCol_FrameBgActive] = g(0x606060);
-    c[ImGuiCol_TitleBg] = g(0x1d1d1d);           c[ImGuiCol_TitleBgActive] = g(0x1d1d1d); c[ImGuiCol_TitleBgCollapsed] = g(0x1d1d1d);
-    c[ImGuiCol_MenuBarBg] = g(0x232323);
-    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_ScrollbarGrab] = g(0x5a5a5a);     c[ImGuiCol_ScrollbarGrabHovered] = g(0x6a6a6a); c[ImGuiCol_ScrollbarGrabActive] = g(0x7a7a7a);
-    c[ImGuiCol_CheckMark] = g(0xffffff);
-    c[ImGuiCol_SliderGrab] = blue;               c[ImGuiCol_SliderGrabActive] = blueHi;
-    c[ImGuiCol_Button] = g(0x4f4f4f);            c[ImGuiCol_ButtonHovered] = g(0x606060);
-    c[ImGuiCol_ButtonActive] = blue;
-    c[ImGuiCol_Header] = g(0x3d3d3d);            c[ImGuiCol_HeaderHovered] = g(0x474747); c[ImGuiCol_HeaderActive] = blue;
-    c[ImGuiCol_Separator] = g(0x3a3a3a);         c[ImGuiCol_SeparatorHovered] = blue;     c[ImGuiCol_SeparatorActive] = blueHi;
-    c[ImGuiCol_ResizeGrip] = ImVec4(0, 0, 0, 0); c[ImGuiCol_ResizeGripHovered] = blue;    c[ImGuiCol_ResizeGripActive] = blueHi;
-    c[ImGuiCol_Tab] = g(0x232323);               c[ImGuiCol_TabHovered] = g(0x3d3d3d);
-    c[ImGuiCol_TabSelected] = g(0x303030);       c[ImGuiCol_TabSelectedOverline] = g(0xff9f1c);
-    c[ImGuiCol_TabDimmed] = g(0x232323);         c[ImGuiCol_TabDimmedSelected] = g(0x303030);
-    c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_DockingPreview] = g(0x4772b3, 0.5f); c[ImGuiCol_DockingEmptyBg] = g(0x1d1d1d);
-    c[ImGuiCol_TextSelectedBg] = g(0x4772b3, 0.5f); c[ImGuiCol_NavCursor] = blue;
-    c[ImGuiCol_PlotHistogram] = blue;            c[ImGuiCol_PlotLines] = blue;
+    applyThemeColors(g_theme);
 
     st.ScaleAllSizes(dpi);
     st.FontScaleDpi = dpi;
+}
+
+// Colour themes (View > Theme). Each is a handful of base colours; the rest is derived from them.
+void applyThemeColors(int theme) {
+    struct Th { int win, frame, menu, header, tab, border, accent, accentHi, text; };
+    static const Th th[kThemeCount] = {
+        { 0x303030, 0x484848, 0x232323, 0x3d3d3d, 0x232323, 0x1a1a1a, 0x4772b3, 0x5680c2, 0xececec },   // Studio Grey (Blender-like)
+        { 0x262626, 0x3a3a3a, 0x1b1b1b, 0x333333, 0x1b1b1b, 0x121212, 0xc98a32, 0xdc9c45, 0xe6e6e6 },   // Charcoal (Marmoset-like)
+        { 0x22252b, 0x353a45, 0x191b20, 0x2d313a, 0x191b20, 0x111317, 0x3d8bfd, 0x5c9dff, 0xe3e7ef },   // Midnight
+        { 0x2e2b28, 0x47423d, 0x211f1d, 0x3a3632, 0x211f1d, 0x161412, 0xd9823b, 0xe8954f, 0xeee8e2 },   // Warm Graphite
+    };
+    const Th& t = th[std::clamp(theme, 0, kThemeCount - 1)];
+    auto g = [](int hex, float a = 1.0f) {
+        return ImVec4(((hex >> 16) & 255) / 255.0f, ((hex >> 8) & 255) / 255.0f, (hex & 255) / 255.0f, a);
+    };
+    auto shade = [](ImVec4 c, float k) { return ImVec4(std::min(1.0f, c.x * k), std::min(1.0f, c.y * k), std::min(1.0f, c.z * k), c.w); };
+    const ImVec4 win = g(t.win), frame = g(t.frame), accent = g(t.accent), accentHi = g(t.accentHi);
+    ImVec4* c = ImGui::GetStyle().Colors;
+    c[ImGuiCol_Text] = g(t.text);                c[ImGuiCol_TextDisabled] = shade(g(t.text), 0.58f);
+    c[ImGuiCol_WindowBg] = win;                  c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_PopupBg] = ImVec4(shade(win, 0.66f).x, shade(win, 0.66f).y, shade(win, 0.66f).z, 0.98f);
+    c[ImGuiCol_Border] = g(t.border);            c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_FrameBg] = frame;                 c[ImGuiCol_FrameBgHovered] = shade(frame, 1.18f);
+    c[ImGuiCol_FrameBgActive] = shade(frame, 1.32f);
+    c[ImGuiCol_TitleBg] = g(t.menu);             c[ImGuiCol_TitleBgActive] = g(t.menu); c[ImGuiCol_TitleBgCollapsed] = g(t.menu);
+    c[ImGuiCol_MenuBarBg] = g(t.menu);
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_ScrollbarGrab] = shade(frame, 1.25f); c[ImGuiCol_ScrollbarGrabHovered] = shade(frame, 1.45f); c[ImGuiCol_ScrollbarGrabActive] = shade(frame, 1.65f);
+    c[ImGuiCol_CheckMark] = ImVec4(1, 1, 1, 1);
+    c[ImGuiCol_SliderGrab] = accent;             c[ImGuiCol_SliderGrabActive] = accentHi;
+    c[ImGuiCol_Button] = shade(frame, 1.08f);    c[ImGuiCol_ButtonHovered] = shade(frame, 1.32f);
+    c[ImGuiCol_ButtonActive] = accent;
+    c[ImGuiCol_Header] = g(t.header);            c[ImGuiCol_HeaderHovered] = shade(g(t.header), 1.18f); c[ImGuiCol_HeaderActive] = accent;
+    c[ImGuiCol_Separator] = shade(g(t.header), 0.95f); c[ImGuiCol_SeparatorHovered] = accent; c[ImGuiCol_SeparatorActive] = accentHi;
+    c[ImGuiCol_ResizeGrip] = ImVec4(0, 0, 0, 0); c[ImGuiCol_ResizeGripHovered] = accent;  c[ImGuiCol_ResizeGripActive] = accentHi;
+    c[ImGuiCol_Tab] = g(t.tab);                  c[ImGuiCol_TabHovered] = g(t.header);
+    c[ImGuiCol_TabSelected] = win;               c[ImGuiCol_TabSelectedOverline] = g(0xff9f1c);
+    c[ImGuiCol_TabDimmed] = g(t.tab);            c[ImGuiCol_TabDimmedSelected] = win;
+    c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_DockingPreview] = ImVec4(accent.x, accent.y, accent.z, 0.5f); c[ImGuiCol_DockingEmptyBg] = shade(win, 0.6f);
+    c[ImGuiCol_TextSelectedBg] = ImVec4(accent.x, accent.y, accent.z, 0.5f); c[ImGuiCol_NavCursor] = accent;
+    c[ImGuiCol_PlotHistogram] = accent;          c[ImGuiCol_PlotLines] = accent;
+    kLabelText = shade(g(t.text), 0.74f);
+    kSectionHeader = shade(g(t.header), 1.07f);
+    kSectionHeaderHover = shade(g(t.header), 1.18f);
+    kSectionBody = shade(win, 0.82f);
 }
 
 // Workspace layouts, Marmoset-style: the Scene (tree + Properties) on the left, the viewport in the

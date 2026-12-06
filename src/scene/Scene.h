@@ -48,7 +48,7 @@ struct Material {
     uint8_t texChannel[TexSlotCount] = {};   // single-value maps: which channel to read (0 R, 1 G, 2 B, 3 alpha)
     bool useTexture = true;
     bool alphaCutout = false;    // for hair cards / leaves
-    bool doubleSided = false;
+    bool doubleSided = true;      // both sides render (most imported meshes have open or flipped parts)
     // Normal map
     float normalStrength = 1.0f;
     bool normalFlipY = false;    // DirectX-style normal maps (Unreal, some Substance presets)

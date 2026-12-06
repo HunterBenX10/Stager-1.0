@@ -127,6 +127,7 @@ struct RenderSettings {
 
     int msaa = 4;
     bool backfaceCulling = true;
+    bool wireXray = false;          // wireframe also shows through the meshes (hidden lines fainter)
 
     ExtraLight lights[kMaxExtraLights];
     int lightCount = 0;
@@ -313,6 +314,7 @@ private:
 
     ID3D11RasterizerState *m_rsBack = nullptr, *m_rsNone = nullptr, *m_rsFront = nullptr, *m_rsShadow = nullptr;
     ID3D11DepthStencilState *m_dsWrite = nullptr, *m_dsRead = nullptr, *m_dsOff = nullptr;
+    bool m_wireHidden = false;   // drawing the hidden lines of an x-ray wireframe
     ID3D11BlendState* m_blendAlpha = nullptr;
     ID3D11SamplerState *m_sampLinear = nullptr, *m_sampShadow = nullptr;
 

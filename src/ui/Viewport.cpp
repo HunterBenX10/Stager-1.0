@@ -163,6 +163,9 @@ static void viewportToolbar(App& app, ImVec2 origin) {
     if (toolDropdown("Show", "##tbShow", "Viewport helpers")) {
         stayOpen();
         ImGui::MenuItem("Helper grid", "G", &s.grid);
+        bool wire = s.wireframe > 0;
+        if (ImGui::MenuItem("Wireframe", "4", &wire)) s.wireframe = wire ? 1 : 0;
+        if (ImGui::MenuItem("Wireframe through meshes", nullptr, &s.wireXray) && s.wireXray && s.wireframe == 0) s.wireframe = 1;
         ImGui::MenuItem("Joints", "J", &s.showJoints);
         ImGui::MenuItem("Joints X-ray", nullptr, &s.jointsXRay);
         ImGui::MenuItem("Light / camera icons", nullptr, &app.showIcons);

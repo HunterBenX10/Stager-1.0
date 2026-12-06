@@ -18,6 +18,13 @@ static int addStudioPiece(App& app, const char* id) {
         if (!ball) { sc.m[0][0] = sc.m[1][1] = sc.m[2][2] = k; }
         Vec3 at = ball ? Vec3(bmax.x + 0.35f * k, app.scene.groundHeight, c.z + 0.25f * k) : Vec3(c.x, app.scene.groundHeight, c.z);
         app.scene.meshes[i].userXform = translation(at) * sc;
+        // the paper backdrop is matte: a faint, wide highlight only
+        if (!ball)
+            for (const MeshPart& p : app.scene.meshes[i].parts)
+                if (p.material >= 0 && p.material < (int)app.scene.materials.size()) {
+                    Material& m = app.scene.materials[p.material];
+                    m.roughness = 0.95f; m.specular = 0.25f;
+                }
     }
     return before;
 }

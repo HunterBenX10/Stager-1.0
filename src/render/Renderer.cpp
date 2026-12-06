@@ -626,6 +626,7 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         } else if (pass == Pass::Wire) {
             std::memcpy(cb->baseColor, s.wireColor, sizeof(float) * 3);
             cb->baseColor[3] = s.wireframe == 2 ? std::min(1.0f, s.wireOpacity * 2.0f) : s.wireOpacity;
+            if (m_wireHidden) cb->baseColor[3] *= 0.4f;
         }
         cb->material[2] = texMode;
         cb->material[3] = alphaMode;
@@ -725,7 +726,7 @@ void Renderer::drawMeshes(const Scene& scene, const RenderSettings& s, Pass pass
                 for (size_t pi = 0; pi < mesh.parts.size(); pi++) {
                     const MeshPart& part = mesh.parts[pi];
                     const Material& mat = scene.materials[part.material];
-                    if (pass == Pass::Outline && (mat.alphaCutout || mat.doubleSided || mat.shading == 2)) continue;
+                    if (pass == Pass::Outline && (mat.alphaCutout || mat.shading == 2)) continue;
                     const bool seeThrough = mat.opacity < 0.999f || (mat.transmission > 0.001f && !s.clay);
                     if (seeThrough != (pass == Pass::Transparent) && (pass == Pass::Main || pass == Pass::Transparent || pass == Pass::Depth || pass == Pass::Outline)) continue;
                     if (pass == Pass::Shadow && (mat.opacity < 0.5f || (mat.transmission > 0.6f && !s.clay))) continue;
@@ -1306,6 +1307,14 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
             m_ctx->RSSetState(m_rsWire);
             m_ctx->VSSetShader(m_vsWire, nullptr, 0);
             m_ctx->PSSetShader(m_psWire, nullptr, 0);
+            if (s.wireXray) {
+                // the lines behind the surface first, fainter, then the visible ones on top
+                m_ctx->OMSetDepthStencilState(m_dsOff, 0);
+                m_wireHidden = true;
+                drawMeshes(scene, s, Pass::Wire);
+                m_wireHidden = false;
+                m_ctx->OMSetDepthStencilState(m_dsRead, 0);
+            }
             drawMeshes(scene, s, Pass::Wire);
             m_ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
         }
