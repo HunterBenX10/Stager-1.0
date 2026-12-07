@@ -1,6 +1,9 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Simulate workspace** (the workspace menu, top right): the Physics panel on the right, the timeline below to play the simulation.
+- **Picking controls:** in the Rig workspace a click on the character's body no longer takes the selection from the controls (it just lets go of them - pick meshes in the Scene panel); controls are easier to hit.
+- **Timeline strip** is just tall enough for its rows (no empty space under the ruler).
 - **Rigging Toolkit flows down the process:** 1 Build the rig, 2 Skin (bind, paint weights), 3 Controls, 4 Animate (inbetweening, bake to rig), 5 Extras (curves), Sockets, Export (Unreal Control Rig). The older no-guides auto-rig is folded away at the bottom.
 - **Animation plays through the rig:** a clip that's playing when the rig is built, or an animation imported onto a rigged character, is plotted onto the controls - tweak it, key over it, delete keys (Reduce keys cleans it up), like Maya / MotionBuilder.
 - **Rig controls:** Shift / Ctrl + click picks several (viewport or Scene tree) - the gizmo moves or turns them together, S keys them all. **Edit shape** moves / turns / scales a control's drawing with the gizmo without touching its pivot, orientation or the joint (plus *Shape turn*). The COG is a flat box turned to the world; clavicles are arrows over the shoulders (outside the mesh); the head's box floats above it - from either builder.

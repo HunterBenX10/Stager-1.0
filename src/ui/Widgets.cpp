@@ -89,7 +89,7 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dock, ImGui::GetMainViewport()->WorkSize);
     const int w = g_workspace;
-    const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7;
+    const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7, sim = w == 6;
     ImGuiID center = dock;
     ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.19f, nullptr, &center);
     ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.205f, nullptr, &center);
@@ -112,6 +112,7 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderDockWindow("###outliner", left);
     if (model) { ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###materials", right); }
     else if (rig) ImGui::DockBuilderDockWindow("###rigging", right);
+    else if (sim) ImGui::DockBuilderDockWindow("###physics", right);
     else if (right) ImGui::DockBuilderDockWindow("###materials", right);
     for (const char* id : { "###lights", "###camera", "###render", "###physics", "###visuals" }) ImGui::DockBuilderDockWindow(id, right ? right : left);
     if (texture) {
@@ -131,7 +132,7 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderDockWindow("###viewport", center);
     ImGui::DockBuilderFinish(dock);
     g_focusSceneTab = true;   // Scene is the tab that shows
-    g_focusTab = model ? "###modeling" : rig ? "###rigging" : right ? "###materials" : nullptr;
+    g_focusTab = model ? "###modeling" : rig ? "###rigging" : sim ? "###physics" : right ? "###materials" : nullptr;
     g_focusTabFrames = 4;   // and the job's panel on the right
 }
 
@@ -144,14 +145,13 @@ void setWorkspace(App& app, int w) {
 
 void setWorkspacePanels(App& app, int w) {
     if (w == 4 || w == 5) w = 0;
-    if (w == 6) w = 2;
     g_workspace = w;
     const bool animated = !app.scene.clips.empty() || !app.curves.empty();
     app.showScene = true;
-    app.showTimeline = w == 2 || (w == 0 && animated) || w == 7;
+    app.showTimeline = w == 2 || (w == 0 && animated) || w == 7 || w == 6;   // simulations play on the timeline
     g_layoutWantsTimeline = app.showTimeline;
     app.showLook = app.showExport = app.showCamera = true;
-    app.showPhysics = w == 2;
+    app.showPhysics = w == 2 || w == 6;
     app.showVisuals = false;
     app.showSequencer = app.showGraph = w == 2;
     app.showModeling = w == 1;

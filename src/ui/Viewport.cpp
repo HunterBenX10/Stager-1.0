@@ -623,6 +623,10 @@ void viewportWindow(App& app) {
             } else {
             app.multi.clear();
             if (col >= 0 && colT < meshT) selectItem(app, App::SelCollider, col);
+            // animating a rig (Rig workspace, controls showing): a click on the body doesn't take the selection
+            // away from the controls - it just lets go of them (Maya's selection mask). Pick meshes in the Scene panel.
+            else if (inst == 0 && g_workspace == 7 && g_rig.show && !g_rig.controls.empty() && mesh >= 0 && mesh < (int)app.scene.meshes.size() && app.scene.meshes[mesh].skinned)
+                { g_rig.sel = -1; g_rigMulti.clear(); }
             else if (inst == 0) selectItem(app, App::SelMesh, mesh);
             else if (inst > 0) selectItem(app, App::SelSnapshot, inst - 1);
             else selectItem(app, App::SelNone, -1);

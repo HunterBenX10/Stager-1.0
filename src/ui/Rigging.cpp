@@ -1409,7 +1409,7 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
     std::vector<char> hid;
     rigModeHidden(hid);
     const ImVec2 mp = io.MousePos;
-    int hover = -1; float hd = 7.0f * dpi;
+    int hover = -1; float hd = 10.0f * dpi;
     std::vector<Vec3> seg;
     for (int i = 0; i < (int)g_rig.controls.size(); i++) {
         const RigControl& c = g_rig.controls[i];
