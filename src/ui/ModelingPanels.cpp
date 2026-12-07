@@ -295,7 +295,7 @@ template <size_t N> static void tileGrid(App& app, const ShelfItem (&items)[N], 
 // Modeling Toolkit panel (like Maya's, laid out as icon boxes like Blender's)
 void modelingWindow(App& app) {
     if (!app.showModeling) return;
-    if (g_focusTab && std::strcmp(g_focusTab, "###modeling") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
+    if (g_focusTab && std::strcmp(g_focusTab, "###modeling") == 0) { ImGui::SetNextWindowFocus(); }
     if (!ImGui::Begin(IL(IC_EDIT, "Modeling Toolkit###modeling"), &app.showModeling)) { ImGui::End(); return; }
     const float fs = ImGui::GetFontSize();
     const int selMesh = app.selKind == App::SelMesh ? app.selIndex : -1;

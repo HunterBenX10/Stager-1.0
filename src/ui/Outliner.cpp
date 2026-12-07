@@ -285,16 +285,23 @@ static bool outlinerCategory(const char* name, int icon, int count) {
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kSectionHeaderHover);
     bool clicked = ImGui::Selectable("##cat", true, ImGuiSelectableFlags_None, ImVec2(0, h));
     ImGui::PopStyleColor(2);
-    ImGui::SetCursorPos(ImVec2(p.x + 4 * dpi, p.y + 3 * dpi));
-    ImGui::TextDisabled("%s", it->second ? "v" : ">");
-    ImGui::SameLine(0, 6 * dpi);
+    {
+        // the same arrow as the panels' section headers on the right
+        const ImVec2 sp = ImGui::GetCursorScreenPos();
+        const float fs = ImGui::GetFontSize();
+        const ImVec2 ac(sp.x + 4 * dpi + fs * 0.35f, sp.y + h * 0.5f);
+        const float ar = fs * 0.22f;
+        const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        if (it->second) dl->AddTriangleFilled(ImVec2(ac.x - ar, ac.y - ar * 0.6f), ImVec2(ac.x + ar, ac.y - ar * 0.6f), ImVec2(ac.x, ac.y + ar * 0.7f), col);
+        else dl->AddTriangleFilled(ImVec2(ac.x - ar * 0.6f, ac.y - ar), ImVec2(ac.x + ar * 0.7f, ac.y), ImVec2(ac.x - ar * 0.6f, ac.y + ar), col);
+    }
+    ImGui::SetCursorPos(ImVec2(p.x + 4 * dpi + ImGui::GetFontSize() * 0.9f, p.y + 3 * dpi));
     ImGui::SetCursorPosY(p.y + 2 * dpi);
     iconImage(icon, h - 4 * dpi);
     ImGui::SameLine(0, 6 * dpi);
     ImGui::SetCursorPosY(p.y + 3 * dpi);
-    if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
     ImGui::Text("%s", name);
-    if (g_fontBold) ImGui::PopFont();
     if (count >= 0) { ImGui::SameLine(); ImGui::TextDisabled("%d", count); }
     ImGui::SetCursorPos(p);
     ImGui::Dummy(ImVec2(1.0f, h));
@@ -868,6 +875,7 @@ void openStagePage(App& app, int page) {
     static const char* ids[4] = { "###render", "###lights", "###visuals", "###physics" };
     *show[std::clamp(page, 0, 3)] = true;
     g_focusTab = ids[std::clamp(page, 0, 3)];
+    g_focusTabFrames = 2;
 }
 
 void outlinerWindow(App& app) {
@@ -879,21 +887,42 @@ void outlinerWindow(App& app) {
     struct PopSV { ~PopSV() { ImGui::PopStyleVar(); } } popSV;
     Scene& sc = app.scene;
     const float dpi = ImGui::GetStyle().FontScaleDpi;
+    // a little smaller than the rest, like a tree list (Maya / Marmoset outliners)
+    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.9f);
+    struct PopFont { ~PopFont() { ImGui::PopFont(); } } popFont;
 
     {
         // icon row: add, import, group
-        auto icon = [&](const char* glyph, const char* tip) {
+        // drawn (not font glyphs, which sit off centre and got clipped at the top)
+        auto icon = [&](const char* id, int kind, const char* tip) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-            bool hit = ImGui::Button(glyph, ImVec2(ImGui::GetFrameHeight(), 0));
+            const float sz = ImGui::GetFrameHeight();
+            bool hit = ImGui::Button(id, ImVec2(sz, sz));
             ImGui::PopStyleColor();
+            const ImVec2 a0 = ImGui::GetItemRectMin(), a1 = ImGui::GetItemRectMax();
+            const ImVec2 c((a0.x + a1.x) * 0.5f, (a0.y + a1.y) * 0.5f);
+            const float r = (a1.y - a0.y) * 0.28f, t = std::max(1.2f, 1.4f * dpi);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImU32 col = IM_COL32(215, 215, 215, 255);
+            if (kind == 0) { dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), col, t); dl->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), col, t); }
+            else if (kind == 1) {
+                // a folder: tab on top-left, body below
+                const float w = r * 1.15f, h = r * 0.85f;
+                dl->AddRect(ImVec2(c.x - w, c.y - h * 0.6f), ImVec2(c.x + w, c.y + h), col, 1.5f * dpi, 0, t);
+                dl->AddLine(ImVec2(c.x - w, c.y - h * 0.6f), ImVec2(c.x - w, c.y - h), col, t);
+                dl->AddLine(ImVec2(c.x - w, c.y - h), ImVec2(c.x - w * 0.15f, c.y - h), col, t);
+                dl->AddLine(ImVec2(c.x - w * 0.15f, c.y - h), ImVec2(c.x + w * 0.1f, c.y - h * 0.6f), col, t);
+            } else {
+                for (int k = 0; k < 3; k++) { const float y = c.y - r * 0.6f + k * r * 0.6f; dl->AddRect(ImVec2(c.x - r, y - r * 0.22f), ImVec2(c.x + r, y + r * 0.22f), col, 1.0f, 0, t * 0.8f); }
+            }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
             ImGui::SameLine(0, 2 * dpi);
             return hit;
         };
-        if (icon(IC_ADD "##add", "Add a light, camera, prop or collider")) ImGui::OpenPopup("##addpopup");
+        if (icon("##add", 0, "Add a light, camera, prop or collider")) ImGui::OpenPopup("##addpopup");
         if (ImGui::BeginPopup("##addpopup")) { addMenuItems(app); ImGui::EndPopup(); }
-        if (icon(IC_FOLDER "##imp", "Import FBX / OBJ")) importDialog(app);
-        if (app.multi.size() > 1 && icon(IC_LAYERS "##grp", "Group selected (Ctrl+G)")) newGroup(app, app.multiKind, app.multi);
+        if (icon("##imp", 1, "Import FBX / OBJ")) importDialog(app);
+        if (app.multi.size() > 1 && icon("##grp", 2, "Group selected (Ctrl+G)")) newGroup(app, app.multiKind, app.multi);
         ImGui::NewLine();
     }
 

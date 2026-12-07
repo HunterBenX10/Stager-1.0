@@ -753,7 +753,7 @@ void applyBackgroundPreset(RenderSettings& s, int preset) {
     case 1: set(0.66f, 0.67f, 0.70f, 0.46f, 0.47f, 0.50f, 0.3f); break;
     case 2: set(0.22f, 0.22f, 0.22f, 0.70f, 0.695f, 0.68f, 0.12f); break;
     case 3: set(0.012f, 0.020f, 0.040f, 0.19f, 0.225f, 0.285f, 0.35f); break;
-    case 5: set(0.05f, 0.05f, 0.052f, 0.07f, 0.07f, 0.072f, 0.3f); break;
+    case 5: set(0.17f, 0.17f, 0.18f, 0.21f, 0.21f, 0.22f, 0.3f); break;   // a soft dark grey around the backdrop (not black)
     default: break;
     }
 }

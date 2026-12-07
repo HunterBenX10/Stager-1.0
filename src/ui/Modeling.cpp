@@ -498,7 +498,8 @@ bool modelViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
             ImU32 colU = ImGui::ColorConvertFloat4ToU32(ImVec4(g_tp.color[0], g_tp.color[1], g_tp.color[2], 1));
             dl->AddCircle(c, r, IM_COL32(255, 255, 255, 220), 48, 2.0f);
             dl->AddCircle(c, r * (0.2f + 0.8f * g_tp.hardness), colU, 32, 1.5f);
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && (g_tp.stroke || ImGui::IsMouseClicked(ImGuiMouseButton_Left))) {
+            if (brushResizeDrag(g_tp.radius, 0.002f, 2.0f)) used = true;
+            else if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && (g_tp.stroke || ImGui::IsMouseClicked(ImGuiMouseButton_Left))) {
                 const Mesh& m = app.scene.meshes[mi];
                 int part = -1;
                 for (size_t k = 0; k < m.parts.size(); k++) if (g_pickIndex >= m.parts[k].indexStart && g_pickIndex < m.parts[k].indexStart + m.parts[k].indexCount) part = (int)k;

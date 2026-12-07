@@ -19,7 +19,7 @@ void applyMaterialPreset(Material& m, int p) {
     case 2: m.roughness = 0.22f; m.specular = 1.0f; break;
     case 3: m.metallic = 1.0f; m.roughness = 0.3f; break;
     case 4: m.roughness = 0.45f; m.coat = 1.0f; m.coatRoughness = 0.04f; break;
-    case 5: m.roughness = 0.9f; m.specular = 0.3f; m.sheen = 0.5f; m.sheenRoughness = 0.6f; break;
+    case 5: m.roughness = 0.88f; m.specular = 0.3f; m.sheen = 0.12f; m.sheenRoughness = 0.85f; break;   // a hint of sheen at the edges, not a glow
     case 6: m.shading = 1; m.roughness = 0.6f; m.specular = 0.6f; m.alphaCutout = true; m.alphaToCoverage = true; m.doubleSided = true;
             m.subsurface = 0.3f; m.subsurfaceRadius = 0.5f; m.subsurfaceColor[0] = 0.85f; m.subsurfaceColor[1] = 0.55f; m.subsurfaceColor[2] = 0.35f;
             m.translucency = 0.5f; m.translucencyDepth = 0.05f;
@@ -587,7 +587,7 @@ static void deleteMaterial(App& app, int mi) {
 
 void materialsWindow(App& app) {
     if (!app.showMaterials) return;
-    if (g_focusTab && std::strcmp(g_focusTab, "###materials") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
+    if (g_focusTab && std::strcmp(g_focusTab, "###materials") == 0) { ImGui::SetNextWindowFocus(); }
     if (!ImGui::Begin(IL(IC_COLOR, "Materials###materials"), &app.showMaterials)) { ImGui::End(); return; }
     Scene& sc = app.scene;
     const float dpi = ImGui::GetStyle().FontScaleDpi;

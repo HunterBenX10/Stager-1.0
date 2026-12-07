@@ -1156,6 +1156,7 @@ static void rbBuild(App& app) {
             ribbon(lipLowJ, { 1 / 6.0f, 2 / 6.0f, 0.5f, 4 / 6.0f, 5 / 6.0f }, dl);
         }
     }
+    rigLookPolish(app, H);
     // remember every control's rest (this character's new ones), and whose they are
     rigControlWorlds();
     for (int i = firstCtrl; i < (int)g_rig.controls.size(); i++) {
@@ -1177,6 +1178,7 @@ static void rbBuild(App& app) {
              rbCharName(app, owner).c_str(), nj, (int)g_rig.controls.size() - firstCtrl,
              fileSkel ? " on the file's own skeleton and skin" : g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
     app.message = b;
+    afterRigBuilt(app);
 }
 
 // IK / FK matching and space switching (keep the pose where it is)
@@ -1348,7 +1350,7 @@ static void rbRetargetMocap(App& app, int owner) {
 
 // The panel
 void rigBuilderPanel(App& app) {
-    if (!beginSection("Rig Builder (guides -> skeleton -> controls)")) return;
+    if (!beginSection("1  Build the rig")) return;
     Scene& sc = app.scene;
     // which character: any on the stage can have its own rig
     {
@@ -1538,12 +1540,23 @@ void rbVisit(App& app, Archive& ar) {
     for (uint32_t i = 0; i < n; i++) ar.pod(g_rigX[i]);
     // control looks and attributes (1.1). The first 1.1 betas kept just opacity and width.
     {
-        uint32_t tag = ar.load ? 0u : 0x324B4F4Cu;
+        uint32_t tag = ar.load ? 0u : 0x334B4F4Cu;
         ar.pod(tag);
-        if (!ar.load || tag == 0x324B4F4Cu) {
+        if (!ar.load || tag == 0x334B4F4Cu) {
             uint32_t m = (uint32_t)g_rigLook.size(); ar.pod(m);
             if (ar.load) { if (m > 100000) m = 0; g_rigLook.assign(m, RigLook()); }
             for (uint32_t k = 0; k < m; k++) ar.pod(g_rigLook[k]);
+        } else if (tag == 0x324B4F4Cu) {
+            uint32_t m = 0; ar.pod(m);
+            if (m > 100000) m = 0;
+            g_rigLook.assign(m, RigLook());
+            for (uint32_t k = 0; k < m; k++) {
+                RigLookV2 o; ar.pod(o);
+                RigLook& l = g_rigLook[k];
+                l.opacity = o.opacity; l.width = o.width; for (int q = 0; q < 3; q++) { l.off[q] = o.off[q]; l.scl[q] = o.scl[q]; }
+                l.xray = o.xray; l.fist = o.fist; l.cup = o.cup; l.spread = o.spread; l.relax = o.relax;
+                l.bank = o.bank; l.heelTwist = o.heelTwist; l.toeTwist = o.toeTwist; l.toeTap = o.toeTap; l.flipCurl = o.flipCurl;
+            }
         } else if (tag == 0x4B4F4F4Cu) {
             uint32_t m = 0; ar.pod(m);
             if (m > 100000) m = 0;

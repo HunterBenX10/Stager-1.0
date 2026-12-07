@@ -180,6 +180,7 @@ void importAnimationDialog(App& app) {
     if (added == 0) { app.message = "Could not use that animation:\n\n" + err; return; }
     app.scene.selectClip((int)app.scene.clips.size() - added);
     app.time = app.scene.timeBegin();
+    afterAnimationImported(app);
     app.exportStart = frameOf(app, app.scene.timeBegin());
     app.exportEnd = frameOf(app, app.scene.timeEnd());
     app.playing = true;

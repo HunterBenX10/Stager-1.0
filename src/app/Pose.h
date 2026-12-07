@@ -56,7 +56,14 @@ struct RigLook {
     float bank = 0, heelTwist = 0, toeTwist = 0, toeTap = 0;  // IK foot (degrees)
     int flipCurl = 0;              // curl the other way (a hand whose palm the rig guessed wrong)
     float scl[3] = { 1, 1, 1 };    // the shape stretched along the control's own axes (boxes)
+    // (1.1 beta 3)
+    float rot[3] = { 0, 0, 0 };    // the shape turned (degrees, control space) - its pivot and the joint stay
+    int stretch = 0;               // IK limb: stretches past its length to reach the handle
+    float upperLen = 1, lowerLen = 1;   // IK limb: the upper / lower bone's length (x)
+    float spare2[4] = { 0, 0, 0, 0 };
 };
+// the 1.1 beta 2 layout (read from scenes saved then)
+struct RigLookV2 { float opacity, width, off[3]; int xray; float fist, cup, spread, relax, bank, heelTwist, toeTwist, toeTap; int flipCurl; float scl[3]; };
 // the controls as triangles for the renderer: depth tested, and on top (x-ray)
 inline std::vector<OverlayVertex> g_ctrlTris, g_ctrlTrisTop;
 // the IK spine curves (drawn faintly)
@@ -88,6 +95,8 @@ struct RigCorrective {
     Mat4 restLocal2 = Mat4::identity();   // rest, relative to pivot (mode 1)
 };
 inline std::vector<RigCorrective> g_correctives;
+// more controls picked with Shift / Ctrl + click (g_rig.sel is the one the gizmo sits on)
+inline std::vector<int> g_rigMulti;
 // Curves (Maya: CV / EP curves): drawn in the viewport, then used as control shapes, motion paths,
 // spline IK and point-on-curve (lips, brows - a ribbon). Smooth curves pass through their points.
 struct RigCurve {

@@ -148,7 +148,7 @@ void renderPanel(App& app) {
 
 void renderWindow(App& app) {
     if (!app.showExport) return;
-    if (g_focusTab && std::strcmp(g_focusTab, "###render") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
+    if (g_focusTab && std::strcmp(g_focusTab, "###render") == 0) { ImGui::SetNextWindowFocus(); }
     if (!ImGui::Begin(IL(IC_VIDEO, "Render###render"), &app.showExport)) { ImGui::End(); return; }
     renderPanel(app);
     ImGui::End();

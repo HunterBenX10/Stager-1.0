@@ -80,3 +80,4 @@ void paintStrokeEnd(App& app);
 bool modelViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered);
 void modelingMenuItems(App& app);
 bool modelingKeys(App& app);
+inline bool texturePainting() { return g_ms.tool == 3; }

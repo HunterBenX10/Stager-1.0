@@ -559,6 +559,9 @@ bool Scene::loadFile(const std::string& filePath, std::string& error) {
         m.baseColor[1] = std::min(1.0f, (float)c.y * factor);
         m.baseColor[2] = std::min(1.0f, (float)c.z * factor);
         m.baseColor[3] = 1.0f;
+        // plain white with nothing on it (a material never coloured) reads as glare: a soft light grey instead
+        if (m.baseColor[0] > 0.97f && m.baseColor[1] > 0.97f && m.baseColor[2] > 0.97f && !fm->pbr.base_color.texture && !fm->fbx.diffuse_color.texture)
+            m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 0.78f;
         if (fm->pbr.roughness.has_value) m.roughness = std::clamp((float)fm->pbr.roughness.value_real, 0.04f, 1.0f);
         if (fm->pbr.metalness.has_value) m.metallic = std::clamp((float)fm->pbr.metalness.value_real, 0.0f, 1.0f);
         const ufbx_texture* tex = fm->pbr.base_color.texture ? fm->pbr.base_color.texture : fm->fbx.diffuse_color.texture;
@@ -2476,9 +2479,40 @@ bool Scene::applySubdivision(int meshIndex) {
             for (size_t p = 0; p < parts.size(); p++)
                 if (idx >= parts[p].indexStart && idx < parts[p].indexStart + parts[p].indexCount) { FP[f] = (int)p; break; }
         }
+        // the wireframe stays at the first level (like Marmoset): smooth shading, a light cage of lines
+        std::vector<uint32_t> keepWire;
+        auto faceEdges = [&](std::vector<uint32_t>& out) {
+            out.clear();
+            std::set<uint64_t> seenE;
+            size_t s0 = 0;
+            for (size_t f = 0; f < FS.size(); f++) {
+                for (uint32_t k = 0; k < FS[f]; k++) {
+                    uint32_t a = FV[s0 + k], b = FV[s0 + (k + 1) % FS[f]];
+                    uint64_t key = a < b ? ((uint64_t)a << 32 | b) : ((uint64_t)b << 32 | a);
+                    if (seenE.insert(key).second) { out.push_back(a); out.push_back(b); }
+                }
+                s0 += FS[f];
+            }
+        };
         for (int l = 0; l < m.subdivLevel; l++) {
             if (FV.size() * 4 > 16000000) { m.subdivLevel = l; break; }
             ccOnce(V, FS, FV, FP, colors, stride, cp);
+            if (l == 0) faceEdges(keepWire);
+            else {
+                // each kept edge a-b is now a-e-b: e is the one vertex joined to both
+                std::vector<uint32_t> E; faceEdges(E);
+                std::unordered_map<uint32_t, std::vector<uint32_t>> adj;
+                for (size_t k = 0; k + 1 < E.size(); k += 2) { adj[E[k]].push_back(E[k + 1]); adj[E[k + 1]].push_back(E[k]); }
+                std::vector<uint32_t> next;
+                for (size_t k = 0; k + 1 < keepWire.size(); k += 2) {
+                    const uint32_t a = keepWire[k], b = keepWire[k + 1];
+                    auto ia = adj.find(a), ib = adj.find(b);
+                    if (ia == adj.end() || ib == adj.end()) continue;
+                    for (uint32_t e : ia->second)
+                        if (std::find(ib->second.begin(), ib->second.end(), e) != ib->second.end()) { next.push_back(a); next.push_back(e); next.push_back(e); next.push_back(b); break; }
+                }
+                keepWire.swap(next);
+            }
         }
         std::vector<std::vector<uint32_t>> perPart(parts.size());
         std::set<uint64_t> seen;
@@ -2500,6 +2534,7 @@ bool Scene::applySubdivision(int meshIndex) {
             I.insert(I.end(), perPart[p].begin(), perPart[p].end());
         }
         smoothNormals(V, I);
+        if (m.subdivLevel >= 2 && !keepWire.empty()) newWire.swap(keepWire);
     } else {
         const int mode = m.subdivMode == 0 ? 0 : m.subdivMode;
         for (int l = 0; l < m.subdivLevel; l++) {

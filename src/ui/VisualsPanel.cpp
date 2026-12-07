@@ -156,7 +156,7 @@ void visualsPanel(App& app) {
 
 void visualsWindow(App& app) {
     if (!app.showVisuals) return;
-    if (g_focusTab && std::strcmp(g_focusTab, "###visuals") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
+    if (g_focusTab && std::strcmp(g_focusTab, "###visuals") == 0) { ImGui::SetNextWindowFocus(); }
     if (!ImGui::Begin(IL(IC_EYE, "Viewport###visuals"), &app.showVisuals)) { ImGui::End(); return; }
     visualsPanel(app);
     ImGui::End();

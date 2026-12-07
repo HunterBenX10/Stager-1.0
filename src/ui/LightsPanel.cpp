@@ -219,7 +219,7 @@ void lightsPanel(App& app) {
 
 void lightsWindow(App& app) {
     if (!app.showLook) return;
-    if (g_focusTab && std::strcmp(g_focusTab, "###lights") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
+    if (g_focusTab && std::strcmp(g_focusTab, "###lights") == 0) { ImGui::SetNextWindowFocus(); }
     if (!ImGui::Begin(IL(IC_LIGHT, "Lighting###lights"), &app.showLook)) { ImGui::End(); return; }
     lightsPanel(app);
     ImGui::End();

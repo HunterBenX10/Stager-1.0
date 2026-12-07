@@ -313,7 +313,8 @@ bool paintViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
         }
     }
     // Brush: the hit point under the mouse
-    float nx = (io.MousePos.x - origin.x) / app.viewportW * 2.0f - 1.0f, ny = 1.0f - (io.MousePos.y - origin.y) / app.viewportH * 2.0f;
+    const ImVec2 bmp = brushCursorPos();
+    float nx = (bmp.x - origin.x) / app.viewportW * 2.0f - 1.0f, ny = 1.0f - (bmp.y - origin.y) / app.viewportH * 2.0f;
     Vec3 ro, rd;
     mouseRay(cam, nx, ny, ro, rd);
     float best = 1e30f;
@@ -338,7 +339,8 @@ bool paintViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
         ImU32 ring = io.KeyCtrl ? IM_COL32(90, 160, 255, 230) : io.KeyShift ? IM_COL32(120, 230, 140, 230) : IM_COL32(255, 170, 60, 230);
         dl->AddCircle(c, r, ring, 48, 2.0f);
         dl->AddCircle(c, r * 0.5f, (ring & 0x00FFFFFF) | 0x60000000, 32, 1.0f);
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !io.KeyAlt && (app.paint.stroke || ImGui::IsMouseClicked(ImGuiMouseButton_Left))) {
+        if (brushResizeDrag(app.paint.radius, 0.005f, 1.0f)) used = true;
+        else if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !io.KeyAlt && (app.paint.stroke || ImGui::IsMouseClicked(ImGuiMouseButton_Left))) {
             if (!app.paint.stroke) pushGeoUndo(app, mi, app.paint.target == 2 ? "skin weights" : app.paint.target == 1 ? "smear paint" : "cloth paint");
             app.paint.stroke = true;
             used = true;

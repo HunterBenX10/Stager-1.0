@@ -114,14 +114,15 @@ float* chanFloat(App& app, const std::string& obj, const std::string& a) {
         int i = atoi(obj.c_str() + 5);
         if (i < 0 || i >= (int)g_rig.controls.size()) return nullptr;
         if ((int)g_rigX.size() < (int)g_rig.controls.size()) g_rigX.resize(g_rig.controls.size());
-        if (a == "ikfk") return &g_rigX[i].ikfk;
+        if (a == "ikfk") { const int k = g_rigX[i].kind == 9 ? handSwitchIK(i) : i; return k >= 0 ? &g_rigX[k].ikfk : nullptr; }
         if (a == "space") return &g_rigX[i].space;
         if (a == "roll") return &g_rigX[i].roll;
         if (a == "pathU") return curvePathU(i);
         RigLook& lk = rigLook(i);
         const std::pair<const char*, float*> attrs[] = {
             { "fist", &lk.fist }, { "cup", &lk.cup }, { "spread", &lk.spread }, { "relax", &lk.relax },
-            { "bank", &lk.bank }, { "heelTwist", &lk.heelTwist }, { "toeTwist", &lk.toeTwist }, { "toeTap", &lk.toeTap } };
+            { "bank", &lk.bank }, { "heelTwist", &lk.heelTwist }, { "toeTwist", &lk.toeTwist }, { "toeTap", &lk.toeTap },
+            { "upperLen", &lk.upperLen }, { "lowerLen", &lk.lowerLen } };
         for (const auto& [name, value] : attrs) if (a == name) return value;
         return nullptr;
     }
@@ -178,10 +179,11 @@ std::vector<ChanInfo> objectChannels(const std::string& obj) {
         if (obj.rfind("ctrl:", 0) == 0) {
             int i = atoi(obj.c_str() + 5);
             if (i >= 0 && i < (int)g_rigX.size()) {
-                if (g_rigX[i].kind == 1 || g_rigX[i].kind == 8) add("ikfk", "IK / FK");
+                if (g_rigX[i].kind == 1 || g_rigX[i].kind == 8) { add("ikfk", "IK / FK"); add("upperLen", "Upper length"); add("lowerLen", "Lower length"); }
                 if (g_rigX[i].spaces[1] != -1 || g_rigX[i].spaces[2] != -1) add("space", "Space");
                 if (g_rigX[i].kind == 8) { add("roll", "Foot roll"); add("bank", "Bank"); add("heelTwist", "Heel twist"); add("toeTwist", "Toe twist"); add("toeTap", "Toe tap"); }
                 if (curvePathU(i)) add("pathU", "Path position");
+                if (g_rigX[i].kind == 9 && handSwitchIK(i) >= 0) add("ikfk", "IK / FK");
                 if (g_rigX[i].kind == 9) { add("fist", "Fist"); add("cup", "Cup"); add("spread", "Spread"); add("relax", "Relax"); }
             }
         }

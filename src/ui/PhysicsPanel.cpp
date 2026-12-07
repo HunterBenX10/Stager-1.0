@@ -241,7 +241,7 @@ void physicsPanel(App& app) {
 
 void physicsWindow(App& app) {
     if (!app.showPhysics) return;
-    if (g_focusTab && std::strcmp(g_focusTab, "###physics") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
+    if (g_focusTab && std::strcmp(g_focusTab, "###physics") == 0) { ImGui::SetNextWindowFocus(); }
     if (!ImGui::Begin(IL(IC_BOLT, "Physics###physics"), &app.showPhysics)) { ImGui::End(); return; }
     physicsPanel(app);
     ImGui::End();

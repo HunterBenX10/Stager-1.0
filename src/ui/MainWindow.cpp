@@ -232,6 +232,12 @@ static void shortcutsWindow() {
     ImGui::End();
 }
 
+// S / Shift+W E R: key what's picked (every picked rig control)
+static void keySelection(App& app, int which) {
+    keyObject(app, selChanObject(app), which);
+    for (int m : g_rigMulti) if (m != g_rig.sel && m >= 0 && m < (int)g_rig.controls.size()) keyObject(app, "ctrl:" + std::to_string(m), which);
+}
+
 void drawUI(App& app) {
     // Menus: each command once, where you'd look for it. Settings live in the Scene panel (Stage rows).
     if (ImGui::BeginMainMenuBar()) {
@@ -513,14 +519,14 @@ void drawUI(App& app) {
         }
         if (ImGui::IsKeyPressed(ImGuiKey_G, false) && !io.KeyCtrl) app.settings.grid = !app.settings.grid;
         if (ImGui::IsKeyPressed(ImGuiKey_J, false)) app.settings.showJoints = !app.settings.showJoints;
-        if (!modelKeys && ImGui::IsKeyPressed(ImGuiKey_B, false)) { int b = app.settings.bgPreset; setBackground(app.settings, b == 5 ? 0 : b == 0 ? 2 : b == 2 ? 3 : 5); }
+        if (!modelKeys && !app.paint.active && !texturePainting() && ImGui::IsKeyPressed(ImGuiKey_B, false)) { int b = app.settings.bgPreset; setBackground(app.settings, b == 5 ? 0 : b == 0 ? 2 : b == 2 ? 3 : 5); }
         if (io.KeyShift && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) takeSnapshot(app);
         // keys (Maya): S keys the selection (nothing selected: the camera), Shift+W / E / R only move / turn / scale
-        if (!io.KeyShift && !io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_S, false)) keyObject(app, selChanObject(app), -1);
+        if (!io.KeyShift && !io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_S, false)) keySelection(app, -1);
         if (io.KeyShift && !io.KeyCtrl) {
-            if (ImGui::IsKeyPressed(ImGuiKey_W, false)) keyObject(app, selChanObject(app), 0);
-            if (ImGui::IsKeyPressed(ImGuiKey_E, false)) keyObject(app, selChanObject(app), 1);
-            if (ImGui::IsKeyPressed(ImGuiKey_R, false)) keyObject(app, selChanObject(app), 2);
+            if (ImGui::IsKeyPressed(ImGuiKey_W, false)) keySelection(app, 0);
+            if (ImGui::IsKeyPressed(ImGuiKey_E, false)) keySelection(app, 1);
+            if (ImGui::IsKeyPressed(ImGuiKey_R, false)) keySelection(app, 2);
         }
         // Ctrl+C / Ctrl+V outside the Graph Editor: the selection's keys on this frame (copy a pose to another frame / object)
         if (io.KeyCtrl && !g_graphFocused && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_C, false)) {

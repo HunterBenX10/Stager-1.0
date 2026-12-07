@@ -92,7 +92,7 @@ void buildDefaultLayout(ImGuiID dock) {
     const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7;
     ImGuiID center = dock;
     ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.19f, nullptr, &center);
-    ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.235f, nullptr, &center);
+    ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.205f, nullptr, &center);
     // the bottom strip only when there's something to put in it (Stage: an animated scene)
     const bool wantBottom = g_layoutWantsTimeline || animate;
     ImGuiID bottom = wantBottom ? ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, animate ? 0.36f : 0.11f, nullptr, &center) : 0;
@@ -119,7 +119,8 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderDockWindow("###viewport", center);
     ImGui::DockBuilderFinish(dock);
     g_focusSceneTab = true;   // Scene is the tab that shows
-    g_focusTab = model ? "###modeling" : rig ? "###rigging" : right ? "###materials" : nullptr;   // and the job's panel on the right
+    g_focusTab = model ? "###modeling" : rig ? "###rigging" : right ? "###materials" : nullptr;
+    g_focusTabFrames = 4;   // and the job's panel on the right
 }
 
 // Each workspace shows only the panels for that job (Window menu brings any back).
@@ -586,3 +587,17 @@ void drawGear(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
 // Outlines as the person sees them: on in the Stylized renderer, or in every renderer when asked for
 bool outlinesShown(const RenderSettings& s) { return s.outline && (s.mode == 1 || s.outlineEverywhere); }
 void setOutlines(RenderSettings& s, bool on) { s.outline = on; if (s.mode != 1 && on) s.outlineEverywhere = true; }
+
+// Hold B and move the mouse sideways (a button held or not): the brush grows / shrinks (Maya's B + drag).
+// The brush stays where it was when B went down, so it's easy to judge.
+static ImVec2 g_brushAnchor;
+static bool g_brushHeld = false;
+bool brushResizeDrag(float& radius, float lo, float hi) {
+    if (!ImGui::IsKeyDown(ImGuiKey_B) || ImGui::GetIO().WantTextInput) { g_brushHeld = false; return false; }
+    if (!g_brushHeld) { g_brushHeld = true; g_brushAnchor = ImGui::GetIO().MousePos; }
+    radius = std::clamp(radius * std::exp(ImGui::GetIO().MouseDelta.x * 0.01f), lo, hi);
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    return true;
+}
+// where the brush is drawn while B resizes it (else the mouse)
+ImVec2 brushCursorPos() { return g_brushHeld && ImGui::IsKeyDown(ImGuiKey_B) ? g_brushAnchor : ImGui::GetIO().MousePos; }

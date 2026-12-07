@@ -208,6 +208,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGuizmo::BeginFrame();
         drawUI(app);
         appLogFrame(app);
+        if (g_focusTab && --g_focusTabFrames <= 0) g_focusTab = nullptr;
         {
             static std::string lastTitle;
             std::string t = "Stager " + std::string(kVersion) + "  -  " + (app.scenePath.empty() ? (app.scene.displayName.empty() ? std::string("Untitled") : app.scene.displayName) : nameOf(app.scenePath));

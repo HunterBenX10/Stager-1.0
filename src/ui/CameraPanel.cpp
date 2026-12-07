@@ -78,7 +78,7 @@ void cameraPanel(App& app) {
 
 void cameraWindow(App& app) {
     if (!app.showCamera) return;
-    if (g_focusTab && std::strcmp(g_focusTab, "###camera") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
+    if (g_focusTab && std::strcmp(g_focusTab, "###camera") == 0) { ImGui::SetNextWindowFocus(); }
     if (!ImGui::Begin(IL(IC_CAMERA, "Camera###camera"), &app.showCamera)) { ImGui::End(); return; }
     cameraPanel(app);
     ImGui::End();

@@ -2,6 +2,8 @@
 #include "StagerApp.h"
 
 static void rigControlsPanel(App& app);
+static void quickAutoRigPanel(App& app);
+static void bakeToRigPanel(App& app);
 static void riggingDisplay(App& app);
 
 // Rigging Toolkit: bind a mesh to the skeleton, paint skin weights
@@ -598,6 +600,13 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
     if (h.thumb >= 0) turnsFor(h.chains[h.thumb], 0, true);
 }
 
+// Edit shape mode, and the shape's own placement (offset, turn, scale) in the control's space
+bool g_editShape = false;
+Mat4 shapeMatrix(const RigLook& lk) {
+    const float trs[9] = { lk.off[0], lk.off[1], lk.off[2], lk.rot[0], lk.rot[1], lk.rot[2], lk.scl[0], lk.scl[1], lk.scl[2] };
+    return trsMatrix(trs, 0);
+}
+
 // A control drawn as a box of these half sizes (world axes at rest), its centre moved by a world offset
 void ctrlBoxLook(int i, const Vec3& half, const Vec3& worldOff) {
     if (i < 0 || i >= (int)g_rig.controls.size()) return;
@@ -618,6 +627,73 @@ void ctrlBoxLook(int i, const Vec3& half, const Vec3& worldOff) {
     lk.off[0] = lo.x; lk.off[1] = lo.y; lk.off[2] = lo.z;
 }
 
+// A control's frame turned to the world (its pivot kept, the joint it drives left exactly as it was):
+// the COG, like an animator expects it. Its child controls keep where they are.
+void ctrlWorldAligned(int i) {
+    if (i < 0 || i >= (int)g_rig.controls.size()) return;
+    rigControlWorlds();
+    const std::vector<Mat4> before = g_ctrlWorld;
+    RigControl& c = g_rig.controls[i];
+    const Mat4 oldW = before[i];
+    const Mat4 nw = translation(oldW.translation());
+    c.offset = inverse(nw) * oldW * c.offset;
+    c.local = c.bindLocal = inverse(ctrlParentWorld(i)) * nw;
+    rigControlWorlds();
+    for (int k = 0; k < (int)g_rig.controls.size(); k++)
+        if (g_rig.controls[k].parent == i && ctrlFollowNode(k) < 0) {
+            g_rig.controls[k].local = g_rig.controls[k].bindLocal = inverse(ctrlParentWorld(k)) * before[k];
+        }
+    rigControlWorlds();
+}
+
+// the shape moved by a world offset (its pivot stays)
+void ctrlOffsetWorld(int i, const Vec3& w) {
+    if (i < 0 || i >= (int)g_rig.controls.size()) return;
+    rigControlWorlds();
+    const Mat4 R = rotOnly(g_ctrlWorld[i]);
+    RigLook& lk = rigLook(i);
+    lk.off[0] = R.m[0][0] * w.x + R.m[1][0] * w.y + R.m[2][0] * w.z;
+    lk.off[1] = R.m[0][1] * w.x + R.m[1][1] * w.y + R.m[2][1] * w.z;
+    lk.off[2] = R.m[0][2] * w.x + R.m[1][2] * w.y + R.m[2][2] * w.z;
+}
+
+// The finishing looks both builders share (Maya-rig style): a flat world-aligned box for the COG, an arrow
+// over each shoulder for the clavicles (outside the mesh), the head's box floating above it
+void rigLookPolish(App& app, float H) {
+    const Scene& sc = app.scene;
+    for (int i = 0; i < (int)g_rig.controls.size(); i++) {
+        RigControl& c = g_rig.controls[i];
+        std::string nm = c.name;
+        for (char& ch : nm) ch = (char)std::tolower((unsigned char)ch);
+        const std::string jn = c.joint >= 0 && c.joint < sc.nodeCount() ? sc.nodeNames[c.joint] : "";
+        std::string jl = jn; for (char& ch : jl) ch = (char)std::tolower((unsigned char)ch);
+        if (nm.find("cog") != std::string::npos) {
+            ctrlWorldAligned(i);
+            ctrlBoxLook(i, Vec3(0.14f * H, 0.035f * H, 0.10f * H), Vec3(0, 0, 0));
+        } else if (jl.find("clavicle") != std::string::npos || jl.find("shoulder") != std::string::npos) {
+            if (c.ikUpper >= 0) continue;
+            c.shape = 10;
+            c.size = std::max(c.size, 0.045f * H);
+            ctrlOffsetWorld(i, Vec3(0, 0.07f * H, 0));
+        } else if ((jl.find("head") != std::string::npos && jl.find("end") == std::string::npos && jl.find("top") == std::string::npos) && c.shape != 2 && c.ikUpper < 0) {
+            const Vec3 hp = app.nodeWorld[c.joint].translation();
+            Vec3 top = hp + Vec3(0, 0.12f * H, 0);
+            for (int n = 0; n < sc.nodeCount(); n++) if (sc.nodeParents[n] == c.joint) { std::string cn = sc.nodeNames[n]; for (char& ch : cn) ch = (char)std::tolower((unsigned char)ch); if (cn.find("end") != std::string::npos || cn.find("top") != std::string::npos) top = app.nodeWorld[n].translation(); }
+            ctrlBoxLook(i, Vec3(0.065f * H, 0.022f * H, 0.065f * H), (top - hp) + Vec3(0, 0.04f * H, 0));
+        }
+    }
+    rigControlWorlds();
+}
+
+// the arm IK a hand switch control (kind 9) switches: the IK handle at its hand
+int handSwitchIK(int ctrl) {
+    if (ctrl < 0 || ctrl >= (int)g_rigX.size() || g_rigX[ctrl].kind != 9) return -1;
+    const int hand = g_rigX[ctrl].joint2;
+    for (int k = 0; k < (int)g_rig.controls.size() && k < (int)g_rigX.size(); k++)
+        if (g_rigX[k].kind == 1 && g_rig.controls[k].joint == hand && g_rig.controls[k].ikUpper >= 0) return k;
+    return -1;
+}
+
 // a settings control on the hand (fist, cup, spread, relax), riding on it above the back of the hand
 int addFingerAttrCtrl(App& app, int hand, int side, float H) {
     const Scene& sc = app.scene;
@@ -629,7 +705,7 @@ int addFingerAttrCtrl(App& app, int hand, int side, float H) {
     rigControlWorlds();
     const Vec3 hp = app.nodeWorld[hand].translation();
     const Vec3 p = hp + h.D * (h.len * 0.55f) - h.n * (h.len * 0.75f);
-    int c = addLocator((nm + "_fingers_ctrl").c_str(), p, 6, H * 0.014f, col, -1);
+    int c = addLocator((nm + "_switch_ctrl").c_str(), p, 6, H * 0.016f, col, -1);
     if (c < 0) return -1;
     if ((int)g_rigX.size() < (int)g_rig.controls.size()) g_rigX.resize(g_rig.controls.size());
     RigControlX& x = g_rigX[c];
@@ -815,10 +891,15 @@ void rigApply(App& app, std::vector<Mat4>& W) {
             }
         }
         Vec3 pa = W[c.ikUpper].translation(), pb = W[c.ikLower].translation(), pc = W[c.joint].translation();
-        const float l1 = length(pb - pa), l2 = length(pc - pb);
-        if (l1 < 1e-5f || l2 < 1e-5f) return;
+        const float l1r = length(pb - pa), l2r = length(pc - pb);
+        if (l1r < 1e-5f || l2r < 1e-5f) return;
         Vec3 t = handle.translation();
         Vec3 toT = t - pa;
+        // the animator's lengths, then stretch to reach the handle (when on)
+        const RigLook& sl = rigLook(i);
+        float l1 = l1r * std::clamp(sl.upperLen, 0.05f, 10.0f), l2 = l2r * std::clamp(sl.lowerLen, 0.05f, 10.0f);
+        if (sl.stretch && length(toT) > l1 + l2) { const float k = length(toT) / (l1 + l2); l1 *= k; l2 *= k; }
+        const bool lengthsChanged = std::fabs(l1 - l1r) > 1e-6f || std::fabs(l2 - l2r) > 1e-6f;
         float d = std::clamp(length(toT), std::fabs(l1 - l2) + 1e-4f, l1 + l2 - 1e-4f);
         Vec3 dir = normalize(toT);
         Vec3 pole = (c.pole >= 0 && c.pole < (int)g_ctrlWorld.size()) ? g_ctrlWorld[c.pole].translation() : pb;
@@ -831,10 +912,12 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         Vec3 nb = pa + (dir * cosA + bend * std::sqrt(1 - cosA * cosA)) * l1;
         Mat4 R1 = translation(pa) * rotBetween(pb - pa, nb - pa) * translation(pa * -1.0f);
         setNodeWorld(sc, W, c.ikUpper, R1 * W[c.ikUpper]);
+        if (lengthsChanged) { Mat4 lw = W[c.ikLower]; lw.m[0][3] = nb.x; lw.m[1][3] = nb.y; lw.m[2][3] = nb.z; setNodeWorld(sc, W, c.ikLower, lw); }
         Vec3 pb2 = W[c.ikLower].translation(), pc2 = W[c.joint].translation();
         Vec3 goal = pa + dir * d;
         Mat4 R2 = translation(pb2) * rotBetween(pc2 - pb2, goal - pb2) * translation(pb2 * -1.0f);
         setNodeWorld(sc, W, c.ikLower, R2 * W[c.ikLower]);
+        if (lengthsChanged) { Mat4 ew = W[c.joint]; ew.m[0][3] = goal.x; ew.m[1][3] = goal.y; ew.m[2][3] = goal.z; setNodeWorld(sc, W, c.joint, ew); }
         {
             Mat4 nw = W[c.joint];
             for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) nw.m[r][k] = handle.m[r][k];
@@ -1074,6 +1157,11 @@ static void ctrlSegments(const RigControl& c, std::vector<Vec3>& seg) {
         break;
     }
     case 9: break;   // its shape is a curve (drawn with the curves)
+    case 10: {   // an arrow down the bone (clavicles), flat
+        const float a[][2] = { {-0.15f,0}, {-0.15f,0.9f}, {-0.42f,0.9f}, {0,1.45f}, {0.42f,0.9f}, {0.15f,0.9f}, {0.15f,0} };
+        for (int i = 0; i < 7; i++) { const int j = (i + 1) % 7; seg.push_back(P(0, a[i][0], a[i][1])); seg.push_back(P(0, a[j][0], a[j][1])); }
+        break;
+    }
     case 8: {   // dashed ring (master / global)
         ring(c.axis);
         std::vector<Vec3> d;
@@ -1170,7 +1258,7 @@ int addIK(App& app, int upper, int lower, int end, float size, int parent) {
 
 // Auto-rig a biped (Mixamo / Unreal / HumanIK / Advanced Skeleton names): modules for the
 // root, spine, neck / head, clavicles, arms (FK or IK), legs (IK or FK), fingers and toes.
-static bool g_arIKArms = false, g_arIKLegs = true, g_arFingers = true, g_arOther = false;
+static bool g_arIKArms = true, g_arIKLegs = true, g_arFingers = true, g_arOther = false;
 
 static float g_arSize = 1.0f;
 
@@ -1250,9 +1338,11 @@ static void autoRig(App& app) {
         std::sort(rest.begin(), rest.end(), [&](int a, int b) { return depthOf(a) < depthOf(b); });
         for (int n : rest) addControl(app, n, 2, 0, H * 0.03f);
     }
+    rigLookPolish(app, H / std::max(0.1f, g_arSize));
     g_rig.on = true;
     app.settings.showJoints = false;
     showToast(app, "Rig built: " + std::to_string(g_rig.controls.size()) + " controls");
+    afterRigBuilt(app);
 }
 
 // viewport: draw the controls, pick them, move them with the gizmo
@@ -1326,7 +1416,7 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         if (!c.visible || hid[i]) continue;
         ctrlSegments(c, seg);
         Mat4 w = g_ctrlWorld[i];
-        const bool sel = g_rig.sel == i;
+        const bool sel = g_rig.sel == i || rigInMulti(i);
         const RigLook& lk = rigLook(i);
         const Vec3 off(lk.off[0], lk.off[1], lk.off[2]);
         const float op = std::clamp(lk.opacity, 0.05f, 1.0f);
@@ -1336,8 +1426,8 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         std::vector<OverlayVertex>& out = (sel || ctrlDrawnOnTop(i)) ? g_ctrlTrisTop : g_ctrlTris;
         for (size_t k = 0; k + 1 < seg.size(); k += 2) {
             ImVec2 a, b;
-            const Vec3 S(lk.scl[0], lk.scl[1], lk.scl[2]);
-            auto shp = [&](const Vec3& v) { return Vec3(v.x * S.x, v.y * S.y, v.z * S.z) * c.size + off; };
+            const Mat4 SM = shapeMatrix(lk);
+            auto shp = [&](const Vec3& v) { return SM.transformPoint(v * c.size); };
             Vec3 pa = w.transformPoint(shp(seg[k])), pb = w.transformPoint(shp(seg[k + 1]));
             strip(out, pa, pb, th, col);
             if (!proj(pa, a) || !proj(pb, b)) continue;
@@ -1362,21 +1452,59 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
     if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size() && app.gizmoOp != 3 && !hid[g_rig.sel]) {
         RigControl& c = g_rig.controls[g_rig.sel];
         float view[16], pr[16], m16[16];
-        toGL(cam.view, view); toGL(cam.proj, pr); toGL(g_ctrlWorld[g_rig.sel], m16);
+        toGL(cam.view, view); toGL(cam.proj, pr);
         ImGuizmo::OPERATION op = app.gizmoOp == 0 ? ImGuizmo::TRANSLATE : app.gizmoOp == 1 ? ImGuizmo::ROTATE : ImGuizmo::SCALE;
+        if (g_editShape) {
+            // Edit shape (like Maya's CV editing): the gizmo moves / turns / scales the drawing only - the
+            // control's pivot, its orientation and the joint stay exactly where they are
+            RigLook& lk = rigLook(g_rig.sel);
+            Mat4 sw = g_ctrlWorld[g_rig.sel] * shapeMatrix(lk);
+            toGL(sw, m16);
+            ImGuizmo::PushID(4243);
+            if (ImGuizmo::Manipulate(view, pr, op, app.gizmoOp == 2 ? ImGuizmo::LOCAL : (app.gizmoLocal ? ImGuizmo::LOCAL : ImGuizmo::WORLD), m16)) {
+                const Mat4 local = inverse(g_ctrlWorld[g_rig.sel]) * fromGL(m16);
+                float trs[9]; matrixTRS(local, trs, 0);
+                for (int k = 0; k < 3; k++) { lk.off[k] = trs[k]; lk.rot[k] = trs[3 + k]; lk.scl[k] = std::max(0.02f, trs[6 + k]); }
+            }
+            const bool busy = ImGuizmo::IsUsing() || ImGuizmo::IsOver();
+            g_overlayGizmoBusy |= busy;
+            ImGuizmo::PopID();
+            if (busy) return true;
+        }
+        toGL(g_ctrlWorld[g_rig.sel], m16);
         ImGuizmo::PushID(4242);
         // World / Object (toolbar): rotate and move along the world's axes or the control's own; scale is always its own
-        bool changed = ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp == 2 ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16);
+        bool changed = !g_editShape && ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp == 2 ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16);
         bool freeBusy = false;
-        if (!changed && app.gizmoOp == 1) {
+        if (!changed && app.gizmoOp == 1 && !g_editShape) {
             Mat4 w = fromGL(m16);
             if (freeRotate(app, dl, cam, origin, w, 2, hovered, ImGuizmo::IsUsing() || ImGuizmo::IsOver(), freeBusy)) { toGL(w, m16); changed = true; }
         }
         if (changed) {
             Mat4 nw = fromGL(m16);
+            const Mat4 w0 = g_ctrlWorld[g_rig.sel];
             Mat4 pw = ctrlParentWorld(g_rig.sel);
             c.local = inverse(pw) * nw;
             rigControlWorlds();
+            // the other picked controls: the same move, or the same turn about their own pivots
+            if (!g_rigMulti.empty()) {
+                const Vec3 dt = nw.translation() - w0.translation();
+                const Mat4 dr = rotOnly(nw) * inverse(rotOnly(w0));
+                std::set<int> picked(g_rigMulti.begin(), g_rigMulti.end());
+                picked.insert(g_rig.sel);
+                for (int m : g_rigMulti) {
+                    if (m == g_rig.sel || m < 0 || m >= (int)g_rig.controls.size()) continue;
+                    bool under = false;   // a picked parent already carries it
+                    for (int p = g_rig.controls[m].parent; p >= 0 && p < (int)g_rig.controls.size(); p = g_rig.controls[p].parent) if (picked.count(p)) { under = true; break; }
+                    if (under) continue;
+                    Mat4 wm = g_ctrlWorld[m];
+                    if (app.gizmoOp == 1) { const Vec3 pm = wm.translation(); wm = translation(pm) * dr * translation(pm * -1.0f) * wm; }
+                    else if (app.gizmoOp == 0) { wm.m[0][3] += dt.x; wm.m[1][3] += dt.y; wm.m[2][3] += dt.z; }
+                    else continue;
+                    g_rig.controls[m].local = inverse(ctrlParentWorld(m)) * wm;
+                    rigControlWorlds();
+                }
+            }
             app.timeJumped = true;
         }
         const bool busy = ImGuizmo::IsUsing() || ImGuizmo::IsOver() || freeBusy;
@@ -1387,21 +1515,41 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
     if (hover >= 0 && hovered && !io.KeyAlt) {
         ImGui::SetTooltip("%s", g_rig.controls[hover].name);
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            g_rig.sel = hover;
+            rigPick(hover);
             app.selKind = App::SelNone; app.selIndex = -1;
             if (app.gizmoOp == 3) app.gizmoOp = 1;
             used = true;
         }
-    } else if (hovered && !io.KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && g_rig.sel >= 0) {
-        g_rig.sel = -1;
+    } else if (hovered && !io.KeyAlt && !io.KeyShift && !io.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && g_rig.sel >= 0) {
+        g_rig.sel = -1; g_rigMulti.clear();
     }
     return used;
+}
+
+// Click: pick one. Shift / Ctrl + click: add it to the picked ones (or take it out), like Maya
+bool rigInMulti(int i) { return std::find(g_rigMulti.begin(), g_rigMulti.end(), i) != g_rigMulti.end(); }
+void rigPick(int i) {
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyShift || io.KeyCtrl) {
+        if (g_rigMulti.empty() && g_rig.sel >= 0 && g_rig.sel != i) g_rigMulti.push_back(g_rig.sel);
+        auto it = std::find(g_rigMulti.begin(), g_rigMulti.end(), i);
+        if (it != g_rigMulti.end() && io.KeyCtrl) {
+            g_rigMulti.erase(it);
+            if (g_rig.sel == i) g_rig.sel = g_rigMulti.empty() ? -1 : g_rigMulti.back();
+            return;
+        }
+        if (it == g_rigMulti.end()) g_rigMulti.push_back(i);
+        g_rig.sel = i;
+        return;
+    }
+    g_rigMulti.clear();
+    g_rig.sel = i;
 }
 
 bool rigKeys(App& app) {
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || g_rig.sel < 0) return false;
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { g_rig.sel = -1; return true; }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { g_rig.sel = -1; g_rigMulti.clear(); return true; }
     (void)app;
     return false;
 }
@@ -1409,6 +1557,7 @@ bool rigKeys(App& app) {
 static void rigResetPose() { for (RigControl& c : g_rig.controls) c.local = c.bindLocal; rigControlWorlds(); }
 
 static void deleteControl(int i) {
+    g_rigMulti.clear();
     if (i < 0 || i >= (int)g_rig.controls.size()) return;
     // children move up to its parent (keeping where they are)
     rigControlWorlds();
@@ -1435,39 +1584,10 @@ static void deleteControl(int i) {
     rigControlWorlds();
 }
 
-void riggingWindow(App& app) {
-    if (!app.showRigging) return;
-    if (g_focusTab && std::strcmp(g_focusTab, "###rigging") == 0) { ImGui::SetNextWindowFocus(); g_focusTab = nullptr; }
-    if (!ImGui::Begin(IL(IC_PEOPLE, "Rigging Toolkit###rigging"), &app.showRigging)) { ImGui::End(); return; }
-    rigBuilderPanel(app);
-    socketsPanel(app);
-    if (beginSection("Curves", false)) { curvesPanel(app); endSection(); }
-    if (!g_rig.controls.empty() && beginSection("Inbetweening", false)) { inbetweenPanel(app); endSection(); }
+static void skinPaintPanel(App& app, Mesh& m, int mi) {
     Scene& sc = app.scene;
-    const int mi = app.paint.active && app.paint.target == 2 ? app.paint.mesh : (app.selKind == App::SelMesh ? app.selIndex : -1);
-    if (mi < 0 || mi >= (int)sc.meshes.size()) {
-        rigControlsPanel(app);
-        riggingDisplay(app);
-        ImGui::End();
-        return;
-    }
-    Mesh& m = sc.meshes[mi];
-    ImGui::Text("%s", m.name.c_str());
-    ImGui::SameLine();
-    ImGui::TextDisabled(m.skinned ? "(skinned, %zu joints)" : "(not skinned)", m.boneNodes.size());
-    if (beginSection("Bind Skin")) {
-        if (!m.skinned) {
-            lSliderInt("Max influences", &g_bindMaxInf, 1, 4);
-            lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
-            lSliderInt("Smoothing", &g_bindSmooth, 0, 30);
-            helpMarker("How quickly a joint's pull fades with distance. Low = soft, blended joints; high = stiff, each part on its nearest bone.");
-            if (ImGui::Button("Bind to the skeleton", ImVec2(-FLT_MIN, 0))) bindSkin(app, mi);
-        } else {
-            if (ImGui::Button("Unbind (freeze in this pose)")) unbindSkin(app, mi);
-        }
-        endSection();
-    }
-    if (m.skinned && beginSection("Paint Skin Weights")) {
+    subHeading("Paint weights");
+    {
         const bool painting = app.paint.active && app.paint.target == 2 && app.paint.mesh == mi;
         if (ImGui::Button(painting ? "Done painting (Enter)" : "Paint skin weights", ImVec2(-FLT_MIN, 0))) { if (painting) endPaint(app); else startPaint(app, mi, 2); }
         const char* ops[] = { "Replace", "Add", "Scale", "Smooth" };
@@ -1514,9 +1634,58 @@ void riggingWindow(App& app) {
             ImGui::PopID();
         }
         ImGui::EndChild();
+    }
+}
+
+void riggingWindow(App& app) {
+    if (!app.showRigging) return;
+    if (g_focusTab && std::strcmp(g_focusTab, "###rigging") == 0) { ImGui::SetNextWindowFocus(); }
+    if (!ImGui::Begin(IL(IC_PEOPLE, "Rigging Toolkit###rigging"), &app.showRigging)) { ImGui::End(); return; }
+    // the steps in order: build -> skin -> controls -> animate, then the extras
+    rigBuilderPanel(app);
+    Scene& sc = app.scene;
+    const int mi = app.paint.active && app.paint.target == 2 ? app.paint.mesh : (app.selKind == App::SelMesh ? app.selIndex : -1);
+    if (beginSection("2  Skin", false)) {
+        if (mi < 0 || mi >= (int)sc.meshes.size()) {
+            ImGui::TextDisabled("Pick a mesh to bind it or paint its weights.");
+            ImGui::TextDisabled("(Build rig binds a new skeleton's skin for you.)");
+        } else {
+            Mesh& m = sc.meshes[mi];
+            ImGui::Text("%s", m.name.c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled(m.skinned ? "(skinned, %zu joints)" : "(not skinned)", m.boneNodes.size());
+            if (!m.skinned) {
+                lSliderInt("Max influences", &g_bindMaxInf, 1, 4);
+                lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
+                lSliderInt("Smoothing", &g_bindSmooth, 0, 30);
+                helpMarker("Falloff: how quickly a joint's pull fades. Smoothing: passes over the surface so weights blend.");
+                if (ImGui::Button("Bind to the skeleton", ImVec2(-FLT_MIN, 0))) bindSkin(app, mi);
+            } else {
+                if (ImGui::Button("Unbind (freeze in this pose)", ImVec2(-FLT_MIN, 0))) unbindSkin(app, mi);
+                skinPaintPanel(app, m, mi);
+            }
+        }
         endSection();
     }
     rigControlsPanel(app);
+    if (!g_rig.controls.empty() && beginSection("4  Animate", false)) {
+        subHeading("Inbetweening");
+        inbetweenPanel(app);
+        subHeading("Bake the clip onto the rig");
+        bakeToRigPanel(app);
+        endSection();
+    }
+    if (beginSection("5  Extras", false)) {
+        subHeading("Curves");
+        curvesPanel(app);
+        endSection();
+    }
+    socketsPanel(app);
+    if (!g_rig.controls.empty() && beginSection("Export", false)) {
+        if (ImGui::Button("Unreal Control Rig (Python)...", ImVec2(-FLT_MIN, 0))) exportControlRigDialog(app);
+        endSection();
+    }
+    quickAutoRigPanel(app);
     riggingDisplay(app);
     ImGui::End();
 }
@@ -1653,6 +1822,23 @@ void bakeClipToRig(App& app, int owner) {
     app.message = b;
 }
 
+// Animation and the rig together (Maya / MotionBuilder style): a clip that's playing is plotted onto the
+// controls, so it plays with the rig on - tweak, key over or delete keys, and Reduce keys cleans it up.
+static bool anyControlKeys(const App& app) {
+    for (const auto& kv : app.curves) if (kv.first.rfind("ctrl:", 0) == 0 && !kv.second.keys.empty()) return true;
+    return false;
+}
+void afterRigBuilt(App& app) {
+    if (g_rig.controls.empty() || app.scene.currentClip < 0 || app.scene.clips.empty() || anyControlKeys(app)) return;
+    bakeClipToRig(app, -1);
+    showToast(app, "The clip is on the rig: tweak it, key over it, delete keys");
+}
+void afterAnimationImported(App& app) {
+    if (g_rig.controls.empty() || !g_rig.on || app.scene.currentClip < 0) return;
+    bakeClipToRig(app, -1);
+    showToast(app, "Plotted onto the rig: tweak it, key over it, delete keys");
+}
+
 // Rotate order (Maya's rotateOrder). Keys are converted so the animation looks the same.
 static void setRotOrder(App& app, int i, int order) {
     const int old = std::clamp((int)std::lround(rx(i).pad[3]), 0, 5);
@@ -1692,9 +1878,8 @@ static void setRotOrder(App& app, int i, int order) {
 }
 
 // Controls / auto-rig part of the toolkit (works without a mesh selected)
-static void rigControlsPanel(App& app) {
-    Scene& sc = app.scene;
-    if (beginSection("Auto-Rig (biped)")) {
+static void quickAutoRigPanel(App& app) {
+    if (beginSection("Quick auto-rig (no guides)", false)) {
         lCheckbox("IK legs", &g_arIKLegs);
         lCheckbox("IK arms", &g_arIKArms);
         helpMarker("IK: a handle at the hand / foot and a pole for the elbow / knee. Off: FK circles on each bone.");
@@ -1704,7 +1889,10 @@ static void rigControlsPanel(App& app) {
         if (ImGui::Button(g_rig.controls.empty() ? "Build rig" : "Rebuild rig", ImVec2(-FLT_MIN, 0))) autoRig(app);
         endSection();
     }
-    if (beginSection("Edit the animation (bake to rig)")) {
+}
+
+static void bakeToRigPanel(App& app) {
+    {
         lCheckbox("Reduce keys", &g_bakeReduce);
         helpMarker("Off: a key on every frame (exact, like Maya's bake). On: keys the curve doesn't need are removed,\nso the curves are easy to edit, staying within these tolerances of the original.");
         if (g_bakeReduce) {
@@ -1713,9 +1901,12 @@ static void rigControlsPanel(App& app) {
         }
         if (ImGui::Button("Bake clip to rig", ImVec2(-FLT_MIN, 0))) bakeClipToRig(app, -1);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the controls' keys with the current clip (whole clip range).");
-        endSection();
     }
-    if (beginSection("Controls")) {
+}
+
+static void rigControlsPanel(App& app) {
+    Scene& sc = app.scene;
+    if (beginSection("3  Controls")) {
         lCheckbox("Rig drives the skeleton", &g_rig.on);
         helpMarker("On: the controls pose the joints (the clip is ignored where a control drives a joint). Off: the animation plays as it was.");
         lCheckbox("Show controls", &g_rig.show);
@@ -1782,14 +1973,23 @@ void rigControlProperties(App& app) {
     RigLook& lk = rigLook(i);
     lInputText("Name", c.name, sizeof(c.name));
     subHeading("Look");
-    const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle", "Curve (drawn)" };
-    lCombo("Shape", &c.shape, shapes, 10);
+    const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle", "Curve (drawn)", "Arrow" };
+    lCombo("Shape", &c.shape, shapes, 11);
     const char* axes[] = { "X", "Y", "Z" };
     lCombo("Facing", &c.axis, axes, 3);
     lSliderFloat("Size", &c.size, 0.002f, 3.0f, "%.3f m", ImGuiSliderFlags_Logarithmic);
     lColor3("Colour", c.color);
     lSliderFloat("Opacity", &lk.opacity, 0.05f, 1.0f, "%.2f");
     lSliderFloat("Thickness", &lk.width, 0.25f, 4.0f, "%.2fx");
+    {
+        // Edit shape: the gizmo reshapes the drawing without moving the pivot or the rig's orientation
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+        if (g_editShape) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
+        if (ImGui::Button(g_editShape ? "Editing shape (click when done)" : "Edit shape", ImVec2(-FLT_MIN, 0))) g_editShape = !g_editShape;
+        if (g_editShape) ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Move / rotate / scale the control's drawing with the gizmo (W E R).\nIts pivot, orientation and the joint don't move.");
+    }
+    lDragFloat3("Shape turn", lk.rot, 0.5f, -360.0f, 360.0f, "%.0f");
     lDragFloat3("Shape scale", lk.scl, 0.01f, 0.05f, 20.0f, "%.2f");
     lDragFloat3("Shape offset", lk.off, std::max(0.0005f, c.size * 0.01f), -10.0f, 10.0f, "%.3f");
     {
@@ -1810,6 +2010,8 @@ void rigControlProperties(App& app) {
     // attributes
     int ik = (x.kind == 1 || x.kind == 8) ? i : -1;
     if (ik < 0) for (int k = 0; k < (int)g_rig.controls.size() && ik < 0; k++) { const RigControlX& o = rx(k); if ((o.kind == 1 || o.kind == 8) && (o.fk[0] == i || o.fk[1] == i || o.fk[2] == i || g_rig.controls[k].pole == i)) ik = k; }
+    // the hand's switch control: the arm's IK / FK lives here too (like the Maya rig's switch ctrl)
+    if (ik < 0 && x.kind == 9) ik = handSwitchIK(i);
     const bool spaces = x.spaces[1] != -1 || x.spaces[2] != -1 || x.spaces[3] != -1;
     curvesPathProperties(app, i);
     subHeading("Attributes");
@@ -1844,11 +2046,18 @@ void rigControlProperties(App& app) {
         ImGui::SameLine();
         if (modeBtn("IK", isIK) && !isIK) {
             rbMatchIKtoFK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time);
-            if (i != ik) g_rig.sel = ik;
+            if (i != ik && x.kind != 9) g_rig.sel = ik;
         }
         g_labelPending = false;
         helpMarker("Switching keeps the pose; the other set's controls hide.");
         if (lSliderFloat("IK / FK blend", &kx.ikfk, 0.0f, 1.0f, kx.ikfk >= 0.999f ? "IK" : kx.ikfk <= 0.001f ? "FK" : "%.2f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); }
+        {
+            RigLook& il = rigLook(ik);
+            bool st = il.stretch != 0;
+            if (lCheckbox("Stretchy", &st)) { il.stretch = st ? 1 : 0; app.timeJumped = true; }
+            if (lSliderFloat("Upper length", &il.upperLen, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".upperLen", app.time); }
+            if (lSliderFloat("Lower length", &il.lowerLen, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".lowerLen", app.time); }
+        }
         if (kx.kind == 8) {
             if (lSliderFloat("Foot roll", &kx.roll, -60.0f, 90.0f, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".roll", app.time); }
             helpMarker("+ rolls onto the ball (the heel lifts), - rocks back onto the heel.");
@@ -1915,8 +2124,8 @@ void rigControlsTree(App& app) {
         ImVec2 p = ImGui::GetCursorPos();
         const float right = ImGui::GetContentRegionAvail().x;
         const float eyeW = h;
-        if (ImGui::Selectable("##r", g_rig.sel == i, ImGuiSelectableFlags_AllowOverlap, ImVec2(std::max(10.0f, right - eyeW), h))) {
-            g_rig.sel = i; app.selKind = App::SelNone; app.selIndex = -1; app.multi.clear();
+        if (ImGui::Selectable("##r", g_rig.sel == i || rigInMulti(i), ImGuiSelectableFlags_AllowOverlap, ImVec2(std::max(10.0f, right - eyeW), h))) {
+            rigPick(i); app.selKind = App::SelNone; app.selIndex = -1; app.multi.clear();
             if (app.gizmoOp == 3) app.gizmoOp = 1;
         }
         float x = p.x + depth * 12 * dpi;

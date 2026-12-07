@@ -221,13 +221,19 @@ static void setTangents(App& app, uint8_t type) {
 }
 
 static void keyToolbar(App& app) {
-    if (ImGui::Button("Key")) keyObject(app, selChanObject(app), -1);
+    if (ImGui::Button("Key")) { keyObject(app, selChanObject(app), -1); for (int m : g_rigMulti) if (m != g_rig.sel) keyObject(app, "ctrl:" + std::to_string(m), -1); }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Key the selection at this frame (S).\nNothing selected: keys the camera. Shift+W / E / R: only move / turn / scale.\n, and . jump to the previous / next key.");
     ImGui::SameLine();
     {
         const bool on = app.autoKey;
         if (on) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.16f, 0.14f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.22f, 0.2f, 1)); }
-        if (ImGui::Button("Auto")) app.autoKey = !app.autoKey;
+        // a record dot, then the name: plain to see whether it's on
+        if (ImGui::Button("     Auto key")) app.autoKey = !app.autoKey;
+        {
+            const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+            const float rad = (r1.y - r0.y) * 0.2f;
+            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(r0.x + ImGui::GetStyle().FramePadding.x + rad + 2, (r0.y + r1.y) * 0.5f), rad, on ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 60, 50, 255), 16);
+        }
         if (on) ImGui::PopStyleColor(2);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("On (red): changing something that already has keys keys it at the current frame.\nOff: a change holds until you go to another frame.");
     }

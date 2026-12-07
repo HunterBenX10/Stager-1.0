@@ -42,7 +42,9 @@ inline int g_deleteMaterial = -1;
 inline bool g_showSplash = true;                // the start-up splash (Help > Splash screen)
 inline bool g_layoutWantsTimeline = false;   // the layout being built has a bottom strip for the timeline
 inline bool g_focusSceneTab = false;
-inline const char* g_focusTab = nullptr;       // a settings tab to bring to the front next frame          // after a layout reset: bring the Scene tab to the front
+inline const char* g_focusTab = nullptr;       // (kept a few frames: a tab that appears later would take the front otherwise)
+inline int g_focusTabFrames = 0;
+// a settings tab to bring to the front
 inline int g_lastPreset = 0;   // the lighting setup last applied
 inline bool g_overlayGizmoBusy = false;
 // Workspaces (tabs at the top left, like Marmoset): panel layouts for different jobs.
@@ -115,3 +117,5 @@ void resetStudioLight(App& app, int i);
 void drawGear(ImDrawList* dl, ImVec2 c, float r, ImU32 col);
 bool outlinesShown(const RenderSettings& s);
 void setOutlines(RenderSettings& s, bool on);
+bool brushResizeDrag(float& radius, float lo, float hi);
+ImVec2 brushCursorPos();
