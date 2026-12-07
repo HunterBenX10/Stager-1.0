@@ -162,13 +162,14 @@ bool bindSkin(App& app, int mi) {
     for (const RigCorrective& cr : g_correctives) {
         int cj = -1;
         for (int j : js) if (sc.joints[j].node == cr.node) cj = j;
-        if (cj < 0 || cr.pivot < 0 || cr.child < 0) continue;
+        if (cj < 0 || cr.pivot < 0) continue;
         const Vec3 c = jointWorld(app, cr.node);
-        const float r = std::max(1e-3f, 0.35f * length(jointWorld(app, cr.child) - jointWorld(app, cr.pivot)));
+        const int other = cr.child >= 0 ? cr.child : cr.parent;
+        const float r = std::max(1e-3f, 0.3f * length(jointWorld(app, other) - jointWorld(app, cr.pivot)));
         for (int v = 0; v < nW; v++) {
             const float d = length(wp[firstV[v]] - c);
             if (d >= r) continue;
-            const float f = 0.6f * (1 - d / r) * (1 - d / r);
+            const float f = 0.45f * (1 - d / r) * (1 - d / r);
             for (auto& p : Wd[v]) p.second *= (1 - f);
             Wd[v].push_back({ cj, f });
         }
@@ -912,27 +913,32 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         Vec3 p = base.translation();
         W[tw.node] = translation(p) * rotAxisAngle(axis, ang) * translation(p * -1.0f) * base;
     }
-    // corrective joints: a share of the pivot's turn, pushed out of the bend as it closes
+    // corrective joints (pivot: a share of the joint's bend about the joint; anchor: between two carriers)
     for (const RigCorrective& cr : g_correctives) {
         if (cr.node < 0 || cr.node >= nN || cr.parent < 0 || cr.parent >= nN || cr.pivot < 0 || cr.pivot >= nN) continue;
         const Mat4 base = W[cr.parent] * cr.restLocal;
-        // the pivot's own turn (what its parent didn't carry), as axis + angle
-        const int pp = sc.nodeParents[cr.pivot];
-        const Mat4 dP = pp >= 0 && pp < nN ? rotOnly(W[pp]) * inverse(rotOnly(sc.restWorld(pp))) : Mat4::identity();
-        const Mat4 dJ = rotOnly(W[cr.pivot]) * inverse(rotOnly(sc.restWorld(cr.pivot)));
-        Vec3 ax; const float ang = axisAngleOf(dJ * inverse(dP), ax);
-        Mat4 nw = rotOnly(rotAxisAngle(ax, ang * cr.follow) * rotOnly(base));
-        Vec3 pos = base.translation();
-        if (std::fabs(cr.push) > 1e-6f && cr.child >= 0 && cr.child < nN && pp >= 0 && pp < nN) {
+        Mat4 nw;
+        if (cr.mode == 1) {
+            const Vec3 pa = base.translation(), pb = (W[cr.pivot] * cr.restLocal2).translation();
+            nw = rotOnly(base);
+            const Vec3 pos = pa + (pb - pa) * cr.follow;
+            nw.m[0][3] = pos.x; nw.m[1][3] = pos.y; nw.m[2][3] = pos.z;
+        } else {
+            // the pivot's turn beyond what the parent carries, as axis + angle; a share of it about the joint
+            const Mat4 dF = rotOnly(W[cr.parent]) * inverse(rotOnly(sc.restWorld(cr.parent)));
+            const Mat4 dJ = rotOnly(W[cr.pivot]) * inverse(rotOnly(sc.restWorld(cr.pivot)));
+            Vec3 ax; const float ang = axisAngleOf(dJ * inverse(dF), ax);
             const Vec3 pv = W[cr.pivot].translation();
-            Vec3 a = W[pp].translation() - pv, b = W[cr.child].translation() - pv;
-            if (length(a) > 1e-6f && length(b) > 1e-6f) {
-                Vec3 in = normalize(a) + normalize(b);   // into the crease
-                const float bend = kPi - std::acos(std::clamp(dot(normalize(a), normalize(b)), -1.0f, 1.0f));
-                if (length(in) > 1e-5f) pos = pos - normalize(in) * (cr.push * bend / (kPi * 0.5f));
+            nw = aboutPoint(pv, ax, ang * cr.follow) * base;
+            if (std::fabs(cr.push) > 1e-6f && cr.child >= 0 && cr.child < nN) {
+                Vec3 a2 = W[cr.parent].translation() - pv, b2 = W[cr.child].translation() - pv;
+                if (length(a2) > 1e-6f && length(b2) > 1e-6f) {
+                    Vec3 in = normalize(a2) + normalize(b2);   // into the crease
+                    const float bend = kPi - std::acos(std::clamp(dot(normalize(a2), normalize(b2)), -1.0f, 1.0f));
+                    if (length(in) > 1e-5f) { const Vec3 d = normalize(in) * (-cr.push * bend / (kPi * 0.5f)); nw.m[0][3] += d.x; nw.m[1][3] += d.y; nw.m[2][3] += d.z; }
+                }
             }
         }
-        nw.m[0][3] = pos.x; nw.m[1][3] = pos.y; nw.m[2][3] = pos.z;
         setNodeWorld(sc, W, cr.node, nw);
     }
     // bendy limbs: each bend control sits mid-segment; moving it curves the twist joints of that segment

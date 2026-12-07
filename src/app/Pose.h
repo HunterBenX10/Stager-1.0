@@ -71,14 +71,21 @@ struct RigRibbon { std::vector<int> joints; std::vector<float> ju; std::vector<M
 struct RigSpineIK { std::vector<int> joints; int hips = -1, mid = -1, chest = -1; std::vector<Mat4> rest; };
 // corrective joints (_cor): take part of a joint's turn and push out as it bends, so elbows, knees,
 // chest and back keep their volume
+// Two kinds, as in the Biped Rig Builder (Jigsaw) rig:
+//  mode 0 pivot: rides on `parent` (thigh for the knee) and turns about the pivot joint (the knee) by a share
+//         of the pivot's bend - Maya's half-way pivot (point constraint 0.5 / 0.5 between rest and now)
+//  mode 1 anchor: its spot blends between where `parent` (the chest) and `pivot` (the upper arm) carry it
+//         (pec, lat, chest: 0.8 / 0.2), turning with the parent
 struct RigCorrective {
     int node = -1;      // the _cor joint
-    int parent = -1;    // its parent joint (it rides on it)
-    int pivot = -1;     // the joint whose turn drives it (calf for the knee, upper arm for the chest)
+    int parent = -1;    // the joint it rides on
+    int pivot = -1;     // the joint whose turn drives it
     int child = -1;     // the pivot's child (measures the bend)
-    float follow = 0.5f;   // share of the pivot's turn it takes
+    float follow = 0.5f;   // share of the pivot's turn (mode 0) / of the pivot's carry (mode 1)
     float push = 0;        // metres it moves out of the bend per 90 degrees (- into the crease)
-    Mat4 restLocal = Mat4::identity();
+    Mat4 restLocal = Mat4::identity();    // rest, relative to parent
+    int mode = 0;
+    Mat4 restLocal2 = Mat4::identity();   // rest, relative to pivot (mode 1)
 };
 inline std::vector<RigCorrective> g_correctives;
 inline std::vector<RigTwist> g_twists;

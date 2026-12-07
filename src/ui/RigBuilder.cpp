@@ -805,54 +805,75 @@ static void rbBuild(App& app) {
             for (int k = 1; k <= 5; k++) { std::string nm = "lip_lower_0" + std::to_string(k); mk(nm, "jaw", rbCatmull(lo, k / 6.0f), rbCatmull(lo, k / 6.0f) + FWD, UP); lipLowJ.push_back(nm); }
         }
     }
-    // corrective joints (_cor): elbow / knee keep their point, the bicep bulges, chest and back follow the arm
+    // corrective joints (_cor), the Biped Rig Builder set: pivots at the hips, knees, elbows, wrists, shoulders
+    // (delts) and traps that take half the bend, and pec / lat anchors on the chest that lean 20% with the arm
     const size_t corFirst = g_correctives.size();
-    auto addCor = [&](int nodeN, int parentN, int pivotN, int childN, float follow, float push) {
+    auto addCor = [&](int nodeN, int parentN, int pivotN, int childN, float follow, int mode) {
         if (nodeN < 0 || parentN < 0 || pivotN < 0) return;
-        RigCorrective cr; cr.node = nodeN; cr.parent = parentN; cr.pivot = pivotN; cr.child = childN; cr.follow = follow; cr.push = push;
+        RigCorrective cr; cr.node = nodeN; cr.parent = parentN; cr.pivot = pivotN; cr.child = childN; cr.follow = follow; cr.mode = mode;
         g_correctives.push_back(cr);
     };
+    auto nodeOf = [&](const std::string& n) { auto it = node.find(n); return it == node.end() ? -1 : it->second; };
     if (!fileSkel && g_rbCorrectives) {
         for (const RBModule& m : g_rb.mods) {
             if (!m.on) continue;
             const std::string s = rbSide(m.side);
+            const std::string q = m.side == 1 ? "_l" : "_r";
             if (m.type == RBArm && node.count("upperarm" + s) && node.count("lowerarm" + s) && node.count("hand" + s)) {
                 const Vec3 ua = G("upperarm" + s)->pos, la = G("lowerarm" + s)->pos, ha = G("hand" + s)->pos;
-                addCor(mk("elbow_cor" + s, "upperarm" + s, la, ha, UP), node["upperarm" + s], node["lowerarm" + s], node["hand" + s], 0.5f, 0.012f * H);
-                const Vec3 bp = (ua + la) * 0.5f + FWD * (0.02f * H);
-                addCor(mk("bicep_cor" + s, "upperarm" + s, bp, la, UP), node["upperarm" + s], node["lowerarm" + s], node["hand" + s], 0.0f, -0.008f * H);
-                addCor(mk("chest_cor" + s, chestJ, ua + FWD * (0.06f * H) - UP * (0.05f * H) + Vec3((pel.x - ua.x) * 0.35f, 0, 0), ua + FWD, UP), node[chestJ], node["upperarm" + s], node["lowerarm" + s], 0.3f, 0.0f);
-                addCor(mk("back_cor" + s, chestJ, ua - FWD * (0.07f * H) - UP * (0.05f * H) + Vec3((pel.x - ua.x) * 0.3f, 0, 0), ua - FWD, UP), node[chestJ], node["upperarm" + s], node["lowerarm" + s], 0.3f, 0.0f);
+                const float arm = length(la - ua);
+                const int up = nodeOf("upperarm" + s), lo = nodeOf("lowerarm" + s), hd = nodeOf("hand" + s), cl = nodeOf("clavicle" + s);
+                addCor(mk("elbow_front" + q + "_cor", "lowerarm" + s, la + FWD * (0.12f * arm), ha, UP), up, lo, hd, 0.5f, 0);
+                addCor(mk("elbow_back" + q + "_cor", "lowerarm" + s, la - FWD * (0.14f * arm), ha, UP), up, lo, hd, 0.5f, 0);
+                addCor(mk("wrist_front" + q + "_cor", "hand" + s, ha + FWD * (0.08f * arm), ha + (ha - la), UP), lo, hd, -1, 0.5f, 0);
+                addCor(mk("wrist_back" + q + "_cor", "hand" + s, ha - FWD * (0.08f * arm), ha + (ha - la), UP), lo, hd, -1, 0.5f, 0);
+                if (cl >= 0) {
+                    addCor(mk("delt_up" + q + "_cor", "upperarm" + s, ua + UP * (0.16f * arm), la, UP), cl, up, lo, 0.5f, 0);
+                    addCor(mk("delt_back" + q + "_cor", "upperarm" + s, ua - FWD * (0.16f * arm), la, UP), cl, up, lo, 0.5f, 0);
+                    const Vec3 cp = G("clavicle" + s)->pos;
+                    addCor(mk("trap_up" + q + "_cor", "clavicle" + s, (cp + ua) * 0.5f + UP * (0.12f * arm), ua, UP), node[chestJ], cl, up, 0.5f, 0);
+                }
+                const Vec3 pecP = Vec3(ua.x + (pel.x - ua.x) * 0.4f, ua.y - 0.45f * arm, ua.z) + FWD * (0.3f * arm);
+                const Vec3 latP = Vec3(ua.x + (pel.x - ua.x) * 0.2f, ua.y - 0.6f * arm, ua.z) - FWD * (0.28f * arm);
+                addCor(mk("pec" + q + "_cor", chestJ, pecP, pecP + FWD, UP), node[chestJ], up, lo, 0.2f, 1);
+                addCor(mk("lat" + q + "_cor", chestJ, latP, latP - FWD, UP), node[chestJ], up, lo, 0.2f, 1);
             }
             if (m.type == RBLeg && node.count("thigh" + s) && node.count("calf" + s) && node.count("foot" + s)) {
-                addCor(mk("knee_cor" + s, "thigh" + s, G("calf" + s)->pos, G("foot" + s)->pos, FWD), node["thigh" + s], node["calf" + s], node["foot" + s], 0.5f, 0.012f * H);
+                const Vec3 th = G("thigh" + s)->pos, ca = G("calf" + s)->pos, ft = G("foot" + s)->pos;
+                const float leg = length(ca - th);
+                const int t = nodeOf("thigh" + s), c = nodeOf("calf" + s), f = nodeOf("foot" + s), pv = nodeOf("pelvis");
+                addCor(mk("knee_front" + q + "_cor", "calf" + s, ca + FWD * (0.12f * leg), ft, FWD), t, c, f, 0.5f, 0);
+                addCor(mk("hip_front" + q + "_cor", "thigh" + s, th + FWD * (0.2f * leg) - UP * (0.05f * leg), ca, FWD), pv, t, c, 0.5f, 0);
+                addCor(mk("hip_back" + q + "_cor", "thigh" + s, th - FWD * (0.25f * leg) - UP * (0.05f * leg), ca, FWD), pv, t, c, 0.5f, 0);
             }
         }
     }
     if (fileSkel) {
-        // the file's own correctives (Jigsaw-style "_cor" joints): driven by the joint they sit at
+        // the file's own correctives (Biped Rig Builder / Jigsaw names: knee_front_l_cor, delt_up_r_cor, pec_l_cor ...)
         auto F = [&](const std::string& n) { auto it = fileNode.find(n); return it == fileNode.end() ? -1 : it->second; };
+        auto parentOf = [&](int n) { return n >= 0 && n < (int)sc.nodeParents.size() ? sc.nodeParents[n] : -1; };
         for (const Joint& j : sc.joints) {
             if (j.owner != owner || j.node < 0) continue;
             std::string nm = sc.nodeNames[j.node];
+            const size_t colon = nm.find_last_of(':'); if (colon != std::string::npos) nm = nm.substr(colon + 1);
             std::string low; for (char ch : nm) low += (char)std::tolower((unsigned char)ch);
-            if (low.find("cor") == std::string::npos) continue;
-            const bool already = std::any_of(g_correctives.begin(), g_correctives.end(), [&](const RigCorrective& c) { return c.node == j.node; });
-            if (already) continue;
-            const bool left = low.find("_l") != std::string::npos || low.find("l_") == 0 || low.find("left") != std::string::npos;
-            const bool right = low.find("_r") != std::string::npos || low.find("r_") == 0 || low.find("right") != std::string::npos;
-            std::string s = left && !right ? "_l" : right && !left ? "_r" : "";
+            if (low.size() < 5 || (low.find("_cor") == std::string::npos && low.find("corrective") == std::string::npos)) continue;
+            if (std::any_of(g_correctives.begin(), g_correctives.end(), [&](const RigCorrective& c) { return c.node == j.node; })) continue;
+            auto hasTok = [&](const char* t) { return low.find(t) != std::string::npos; };
+            const bool L = hasTok("_l_") || hasTok("left") || low.rfind("l_", 0) == 0, R = hasTok("_r_") || hasTok("right") || low.rfind("r_", 0) == 0;
+            std::string s = L && !R ? "_l" : R && !L ? "_r" : "";
             if (s.empty()) { const Vec3 p = restW[j.node].translation(); const int pv = F("pelvis"); s = pv >= 0 && p.x < restW[pv].m[0][3] ? "_r" : "_l"; }
-            const int par = sc.nodeParents[j.node];
-            if (par < 0) continue;
-            if (low.find("knee") != std::string::npos || low.find("calf") != std::string::npos || low.find("leg") != std::string::npos)
-                addCor(j.node, par, F("calf" + s), F("foot" + s), 0.5f, 0.0f);
-            else if (low.find("bicep") != std::string::npos)
-                addCor(j.node, par, F("lowerarm" + s), F("hand" + s), 0.0f, 0.0f);
-            else if (low.find("elbow") != std::string::npos || low.find("lowerarm") != std::string::npos || low.find("forearm") != std::string::npos)
-                addCor(j.node, par, F("lowerarm" + s), F("hand" + s), 0.5f, 0.0f);
-            else if (low.find("chest") != std::string::npos || low.find("pec") != std::string::npos || low.find("back") != std::string::npos || low.find("scap") != std::string::npos || low.find("lat") != std::string::npos)
-                addCor(j.node, par, F("upperarm" + s), F("lowerarm" + s), 0.3f, 0.0f);
+            const int up = F("upperarm" + s), lo = F("lowerarm" + s), hd = F("hand" + s), cl = F("clavicle" + s);
+            const int th = F("thigh" + s), ca = F("calf" + s), ft = F("foot" + s);
+            if (hasTok("knee")) addCor(j.node, th, ca, ft, 0.5f, 0);
+            else if (hasTok("hip")) addCor(j.node, parentOf(th), th, ca, 0.5f, 0);
+            else if (hasTok("elbow")) addCor(j.node, up, lo, hd, 0.5f, 0);
+            else if (hasTok("wrist")) addCor(j.node, lo, hd, -1, 0.5f, 0);
+            else if (hasTok("delt") || hasTok("shoulder")) addCor(j.node, cl, up, lo, 0.5f, 0);
+            else if (hasTok("trap")) addCor(j.node, parentOf(cl), cl, up, 0.5f, 0);
+            else if (hasTok("bicep")) addCor(j.node, up, lo, hd, 0.25f, 0);
+            else if (hasTok("pec") || hasTok("lat") || hasTok("chest") || hasTok("back") || hasTok("scap"))
+                addCor(j.node, parentOf(j.node), up, lo, 0.2f, 1);
         }
     }
     g_twists.insert(g_twists.end(), twists.begin(), twists.end());
@@ -861,6 +882,8 @@ static void rbBuild(App& app) {
         RigCorrective& cr = g_correctives[k];
         const Mat4 pw = fileSkel ? restW[cr.parent] : sc.restWorld(cr.parent), cw = fileSkel ? restW[cr.node] : sc.restWorld(cr.node);
         cr.restLocal = inverse(pw) * cw;
+        const Mat4 qw = fileSkel ? restW[cr.pivot] : sc.restWorld(cr.pivot);
+        cr.restLocal2 = inverse(qw) * cw;
     }
     app.physics.setup(sc);
     computePose(app, app.time, 0.0f);
