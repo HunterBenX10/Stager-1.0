@@ -117,6 +117,11 @@ float* chanFloat(App& app, const std::string& obj, const std::string& a) {
         if (a == "ikfk") return &g_rigX[i].ikfk;
         if (a == "space") return &g_rigX[i].space;
         if (a == "roll") return &g_rigX[i].roll;
+        RigLook& lk = rigLook(i);
+        const std::pair<const char*, float*> attrs[] = {
+            { "fist", &lk.fist }, { "cup", &lk.cup }, { "spread", &lk.spread }, { "relax", &lk.relax },
+            { "bank", &lk.bank }, { "heelTwist", &lk.heelTwist }, { "toeTwist", &lk.toeTwist }, { "toeTap", &lk.toeTap } };
+        for (const auto& [name, value] : attrs) if (a == name) return value;
         return nullptr;
     }
     if (obj.rfind("studio:", 0) == 0) {
@@ -174,7 +179,8 @@ std::vector<ChanInfo> objectChannels(const std::string& obj) {
             if (i >= 0 && i < (int)g_rigX.size()) {
                 if (g_rigX[i].kind == 1 || g_rigX[i].kind == 8) add("ikfk", "IK / FK");
                 if (g_rigX[i].spaces[1] != -1 || g_rigX[i].spaces[2] != -1) add("space", "Space");
-                if (g_rigX[i].kind == 8) add("roll", "Foot roll");
+                if (g_rigX[i].kind == 8) { add("roll", "Foot roll"); add("bank", "Bank"); add("heelTwist", "Heel twist"); add("toeTwist", "Toe twist"); add("toeTap", "Toe tap"); }
+                if (g_rigX[i].kind == 9) { add("fist", "Fist"); add("cup", "Cup"); add("spread", "Spread"); add("relax", "Relax"); }
             }
         }
     } else if (obj.rfind("studio:", 0) == 0) { add("intensity", "Intensity"); add("yaw", "Turn"); add("pitch", "Height"); add("softness", "Softness"); }

@@ -20,3 +20,8 @@ int addIK(App& app, int upper, int lower, int end, float size, int parent);
 bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered);
 bool rigKeys(App& app);
 void riggingWindow(App& app);
+int addFingerAttrCtrl(App& app, int hand, int side, float H);
+void rigModeHidden(std::vector<char>& hid);
+bool ctrlDrawnOnTop(int i);
+bool ctrlDrawnOnTopDefault(int i);
+void ctrlBoxLook(int i, const Vec3& half, const Vec3& worldOff);

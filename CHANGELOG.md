@@ -1,6 +1,19 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Rig controls, like a Maya rig's:**
+  - **Master and global:** a master control (big dashed green circle) now sits above global; both lie flat on the ground.
+  - **IK / FK hides the set not in use:** in IK the FK controls hide; in FK the IK handle and pole hide (both show while blending). Switching keeps the pose and moves the selection to the matching control.
+  - **Controls are solid:** they hide behind the meshes like any object. Pole vectors, bend controls, the IK feet (and face controls) still draw on top; each control can be set to *Behind meshes* or *On top*.
+  - **Look:** thinner lines, box controls for the hips, chest and head (the head's floats above it), diamond poles and IK feet, target pivots on the balls of the feet. *Shape scale* and *Shape offset* per control.
+  - **Controls face down their bone:** a control picks the child that carries the bone on (the neck from the chest, the middle finger from the wrist), so the chest and wrist controls no longer face the wrong way.
+  - **Undo works on control moves** (an IK/FK follow that changed the rig every frame flooded the undo history).
+  - **Hand settings control** on each hand (a cross above the back of the hand): **Fist, Cup, Spread, Relax**, keyable. FK finger controls follow the curl. *Curl the other way* if a hand curls backwards.
+  - **Reverse foot:** the IK foot gets **Bank, Heel twist, Toe twist and Toe tap** beside Foot roll, keyable.
+  - **Spline IK spine:** the spine follows a smooth curve whose ends leave along the hips and chest, bent by the mid control. The joints sit along it by length and turn with it; the curve shows faintly in the viewport.
+  - **Corrective joints (_cor):** a new skeleton gets elbow, knee, bicep, chest and back correctives (Rig Builder > *Corrective joints*). The elbow and knee take half the bend and push out to keep their point; the bicep bulges; chest and back follow the arm. A file skeleton's own _cor joints (Jigsaw) are driven the same way.
+- **Better skin binding:** each joint owns its bone (twist joints split theirs into slices), weights fall off sharply by distance, are smoothed over the surface (welded across UV seams) so they don't jump to a nearby limb, correctives take a share around them, then at most 4 influences, tiny weights pruned, normalized. *Smoothing* sets how many passes.
+- **Splash banner:** the art's subject on the left third, the name and logo at the bottom right.
 - **Materials work like Marmoset Toolbag's:** the editor is a stack of modules - Texture, Displacement, Surface, Albedo, Microsurface, Reflectivity, Diffusion, Transmission, Reflection, Clearcoat, Occlusion, Emission, Transparency, Extra - and each bar has a picker on the right for its mode:
   - Texture: **UV / UDIM / Triplanar**. Displacement: **None / Height / Vector / Parallax**. Surface: Normals / Detail Normals. Microsurface: Roughness / Gloss. Reflectivity: Metalness / Reflective Index. Diffusion: Lambertian / Microfiber / Unlit. Transmission: None / Subsurface Scattering / Thin Surface / Refraction. Reflection: GGX / **Anisotropic / Glint** / Hair / Stylized Hair. Clearcoat: None / GGX / Thin Film. Emission: None / Emissive / Heat / **Fluorescent**. Transparency: None / Cutout / Dither / Fade.
   - **Maps:** each has a thumbnail (hover for a bigger preview), an on / off box that keeps the map but stops using it, load / remove icons and - for single-value maps - a channel picker (R G B A) and Invert.

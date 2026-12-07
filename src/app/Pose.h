@@ -47,7 +47,20 @@ struct RigControlX {
 };
 inline std::vector<RigControlX> g_rigX;
 // how each control looks (beside RigControl so older saved rigs still load)
-struct RigLook { float opacity = 1.0f; float width = 1.0f; };
+// (and its animator attributes: fingers on a hand settings control, reverse-foot pivots on an IK foot)
+struct RigLook {
+    float opacity = 1.0f; float width = 1.0f;
+    float off[3] = { 0, 0, 0 };    // the shape drawn this far from the pivot (control's own space)
+    int xray = -1;                 // drawn through meshes: -1 by kind (poles, bends, feet), 0 no, 1 yes
+    float fist = 0, cup = 0, spread = 0, relax = 0;           // hand settings control (0..10)
+    float bank = 0, heelTwist = 0, toeTwist = 0, toeTap = 0;  // IK foot (degrees)
+    int flipCurl = 0;              // curl the other way (a hand whose palm the rig guessed wrong)
+    float scl[3] = { 1, 1, 1 };    // the shape stretched along the control's own axes (boxes)
+};
+// the controls as triangles for the renderer: depth tested, and on top (x-ray)
+inline std::vector<OverlayVertex> g_ctrlTris, g_ctrlTrisTop;
+// the IK spine curves (drawn faintly)
+inline std::vector<std::vector<Vec3>> g_spineCurves;
 inline std::vector<RigLook> g_rigLook;
 inline RigLook& rigLook(int i) { if (i >= (int)g_rigLook.size()) g_rigLook.resize(i + 1); return g_rigLook[i]; }
 // twist joints: take a share of the end joint's twist around the bone
@@ -56,6 +69,18 @@ struct RigTwist { int node = -1, start = -1, end = -1; float t = 0.5f; int mode 
 struct RigRibbon { std::vector<int> joints; std::vector<float> ju; std::vector<Mat4> restLocal; std::vector<int> drivers; std::vector<float> du; };
 // IK spine: joints along a curve from the hips control through the mid to the chest
 struct RigSpineIK { std::vector<int> joints; int hips = -1, mid = -1, chest = -1; std::vector<Mat4> rest; };
+// corrective joints (_cor): take part of a joint's turn and push out as it bends, so elbows, knees,
+// chest and back keep their volume
+struct RigCorrective {
+    int node = -1;      // the _cor joint
+    int parent = -1;    // its parent joint (it rides on it)
+    int pivot = -1;     // the joint whose turn drives it (calf for the knee, upper arm for the chest)
+    int child = -1;     // the pivot's child (measures the bend)
+    float follow = 0.5f;   // share of the pivot's turn it takes
+    float push = 0;        // metres it moves out of the bend per 90 degrees (- into the crease)
+    Mat4 restLocal = Mat4::identity();
+};
+inline std::vector<RigCorrective> g_correctives;
 inline std::vector<RigTwist> g_twists;
 inline std::vector<RigRibbon> g_ribbons;
 inline std::vector<RigSpineIK> g_spineIKs;   // one per rigged character

@@ -4,6 +4,7 @@
 static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "Hand", "Leg", "Face", "Chain" };
 
 static RigBuilder g_rb;
+static bool g_rbCorrectives = true;   // add _cor joints (elbows, knees, biceps, chest, back) to a new skeleton
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
 static int g_rbOwner = 0;
@@ -804,8 +805,63 @@ static void rbBuild(App& app) {
             for (int k = 1; k <= 5; k++) { std::string nm = "lip_lower_0" + std::to_string(k); mk(nm, "jaw", rbCatmull(lo, k / 6.0f), rbCatmull(lo, k / 6.0f) + FWD, UP); lipLowJ.push_back(nm); }
         }
     }
+    // corrective joints (_cor): elbow / knee keep their point, the bicep bulges, chest and back follow the arm
+    const size_t corFirst = g_correctives.size();
+    auto addCor = [&](int nodeN, int parentN, int pivotN, int childN, float follow, float push) {
+        if (nodeN < 0 || parentN < 0 || pivotN < 0) return;
+        RigCorrective cr; cr.node = nodeN; cr.parent = parentN; cr.pivot = pivotN; cr.child = childN; cr.follow = follow; cr.push = push;
+        g_correctives.push_back(cr);
+    };
+    if (!fileSkel && g_rbCorrectives) {
+        for (const RBModule& m : g_rb.mods) {
+            if (!m.on) continue;
+            const std::string s = rbSide(m.side);
+            if (m.type == RBArm && node.count("upperarm" + s) && node.count("lowerarm" + s) && node.count("hand" + s)) {
+                const Vec3 ua = G("upperarm" + s)->pos, la = G("lowerarm" + s)->pos, ha = G("hand" + s)->pos;
+                addCor(mk("elbow_cor" + s, "upperarm" + s, la, ha, UP), node["upperarm" + s], node["lowerarm" + s], node["hand" + s], 0.5f, 0.012f * H);
+                const Vec3 bp = (ua + la) * 0.5f + FWD * (0.02f * H);
+                addCor(mk("bicep_cor" + s, "upperarm" + s, bp, la, UP), node["upperarm" + s], node["lowerarm" + s], node["hand" + s], 0.0f, -0.008f * H);
+                addCor(mk("chest_cor" + s, chestJ, ua + FWD * (0.06f * H) - UP * (0.05f * H) + Vec3((pel.x - ua.x) * 0.35f, 0, 0), ua + FWD, UP), node[chestJ], node["upperarm" + s], node["lowerarm" + s], 0.3f, 0.0f);
+                addCor(mk("back_cor" + s, chestJ, ua - FWD * (0.07f * H) - UP * (0.05f * H) + Vec3((pel.x - ua.x) * 0.3f, 0, 0), ua - FWD, UP), node[chestJ], node["upperarm" + s], node["lowerarm" + s], 0.3f, 0.0f);
+            }
+            if (m.type == RBLeg && node.count("thigh" + s) && node.count("calf" + s) && node.count("foot" + s)) {
+                addCor(mk("knee_cor" + s, "thigh" + s, G("calf" + s)->pos, G("foot" + s)->pos, FWD), node["thigh" + s], node["calf" + s], node["foot" + s], 0.5f, 0.012f * H);
+            }
+        }
+    }
+    if (fileSkel) {
+        // the file's own correctives (Jigsaw-style "_cor" joints): driven by the joint they sit at
+        auto F = [&](const std::string& n) { auto it = fileNode.find(n); return it == fileNode.end() ? -1 : it->second; };
+        for (const Joint& j : sc.joints) {
+            if (j.owner != owner || j.node < 0) continue;
+            std::string nm = sc.nodeNames[j.node];
+            std::string low; for (char ch : nm) low += (char)std::tolower((unsigned char)ch);
+            if (low.find("cor") == std::string::npos) continue;
+            const bool already = std::any_of(g_correctives.begin(), g_correctives.end(), [&](const RigCorrective& c) { return c.node == j.node; });
+            if (already) continue;
+            const bool left = low.find("_l") != std::string::npos || low.find("l_") == 0 || low.find("left") != std::string::npos;
+            const bool right = low.find("_r") != std::string::npos || low.find("r_") == 0 || low.find("right") != std::string::npos;
+            std::string s = left && !right ? "_l" : right && !left ? "_r" : "";
+            if (s.empty()) { const Vec3 p = restW[j.node].translation(); const int pv = F("pelvis"); s = pv >= 0 && p.x < restW[pv].m[0][3] ? "_r" : "_l"; }
+            const int par = sc.nodeParents[j.node];
+            if (par < 0) continue;
+            if (low.find("knee") != std::string::npos || low.find("calf") != std::string::npos || low.find("leg") != std::string::npos)
+                addCor(j.node, par, F("calf" + s), F("foot" + s), 0.5f, 0.0f);
+            else if (low.find("bicep") != std::string::npos)
+                addCor(j.node, par, F("lowerarm" + s), F("hand" + s), 0.0f, 0.0f);
+            else if (low.find("elbow") != std::string::npos || low.find("lowerarm") != std::string::npos || low.find("forearm") != std::string::npos)
+                addCor(j.node, par, F("lowerarm" + s), F("hand" + s), 0.5f, 0.0f);
+            else if (low.find("chest") != std::string::npos || low.find("pec") != std::string::npos || low.find("back") != std::string::npos || low.find("scap") != std::string::npos || low.find("lat") != std::string::npos)
+                addCor(j.node, par, F("upperarm" + s), F("lowerarm" + s), 0.3f, 0.0f);
+        }
+    }
     g_twists.insert(g_twists.end(), twists.begin(), twists.end());
     app.nodeWorld.resize(sc.nodeCount());
+    for (size_t k = corFirst; k < g_correctives.size(); k++) {
+        RigCorrective& cr = g_correctives[k];
+        const Mat4 pw = fileSkel ? restW[cr.parent] : sc.restWorld(cr.parent), cw = fileSkel ? restW[cr.node] : sc.restWorld(cr.node);
+        cr.restLocal = inverse(pw) * cw;
+    }
     app.physics.setup(sc);
     computePose(app, app.time, 0.0f);
     // 3. Skin (the file's skeleton keeps the file's skin)
@@ -831,7 +887,10 @@ static void rbBuild(App& app) {
         g_rigForward = length(f) > 1e-5f ? normalize(f) : Vec3(0, 0, 1);
     }
     const float yel[3] = { 1.0f, 0.92f, 0.0f };
-    int global = addLocator("global_ctrl", Vec3(pel.x, ground, pel.z), 4, H * 0.32f, yel, -1);
+    const float grn[3] = { 0.15f, 0.9f, 0.25f };
+    // master (places the whole character) and global under it, flat on the ground
+    int master = addLocator("master_ctrl", Vec3(pel.x, ground, pel.z), 8, H * 0.42f, grn, -1);
+    int global = addLocator("global_ctrl", Vec3(pel.x, ground, pel.z), 8, H * 0.3f, grn, master);
     if (N("root") >= 0) {
         rigControlWorlds();
         RigControl& gc = g_rig.controls[global];
@@ -841,6 +900,7 @@ static void rbBuild(App& app) {
     int cog = addControl(app, N("pelvis"), 1, 0, H * 0.17f, "COG");
     g_rig.controls[cog].parent = global;
     { rigControlWorlds(); Mat4 cw = orthoNormal(app.nodeWorld[N("pelvis")]); g_rig.controls[cog].local = g_rig.controls[cog].bindLocal = inverse(g_ctrlWorld[global]) * cw; g_rig.controls[cog].offset = inverse(cw) * app.nodeWorld[N("pelvis")]; }
+    ctrlBoxLook(cog, Vec3(0.13f * H, 0.035f * H, 0.09f * H), Vec3(0, 0, 0));
     int chestC = -1;
     if (ikSpine && spineN >= 2) {
         rigControlWorlds();
@@ -851,7 +911,6 @@ static void rbBuild(App& app) {
         chestC = addControl(app, N(chestJ), 0, 1, H * 0.15f, "chest_ctrl");
         g_rig.controls[chestC].parent = cog;
         { rigControlWorlds(); Mat4 cw = orthoNormal(app.nodeWorld[N(chestJ)]); g_rig.controls[chestC].local = g_rig.controls[chestC].bindLocal = inverse(g_ctrlWorld[cog]) * cw; g_rig.controls[chestC].offset = inverse(cw) * app.nodeWorld[N(chestJ)]; }
-        g_rig.controls[chestC].axis = 1;
         rx(chestC).kind = 4; rx(chestC).sub = 2;
         RigSpineIK sik;
         for (const std::string& n : spineNames) sik.joints.push_back(N(n));
@@ -862,10 +921,17 @@ static void rbBuild(App& app) {
     } else {
         for (size_t k = 1; k < spineNames.size(); k++) { int c = addControl(app, N(spineNames[k]), 2, 0, H * 0.13f); if (spineNames[k] == chestJ) chestC = c; }
     }
+    if (chestC >= 0) ctrlBoxLook(chestC, Vec3(0.12f * H, 0.04f * H, 0.09f * H), Vec3(0, 0, 0));
     int headC = -1;
     for (int k = 1; k <= 4; k++) if (N("neck_0" + std::to_string(k)) >= 0) addControl(app, N("neck_0" + std::to_string(k)), 2, 0, H * 0.06f);
     if (N("head") >= 0) {
         headC = addControl(app, N("head"), 2, 2, H * 0.07f);
+        {
+            // a box floating over the head, like the Maya rig's
+            const Vec3 hp = app.nodeWorld[N("head")].translation();
+            const Vec3 top = N("head_end") >= 0 ? app.nodeWorld[N("head_end")].translation() : hp + Vec3(0, 0.12f * H, 0);
+            ctrlBoxLook(headC, Vec3(0.065f * H, 0.022f * H, 0.065f * H), (top - hp) + Vec3(0, 0.04f * H, 0));
+        }
         rx(headC).spaces[1] = -2; rx(headC).spaces[2] = chestC; rx(headC).spaces[3] = cog;
     }
     for (const RBModule& m : g_rb.mods) {
@@ -906,6 +972,7 @@ static void rbBuild(App& app) {
                 }
                 fingerFK[f][k - 1] = c;
             }
+            addFingerAttrCtrl(app, N("hand" + s), m.side, H);
             if (m.ikFingers) for (int f = 0; f < 5; f++) {
                 const int j1 = N(std::string(fn[f]) + "_01" + s), j2 = N(std::string(fn[f]) + "_02" + s), j3 = N(std::string(fn[f]) + "_03" + s);
                 if (j1 < 0 || j2 < 0 || j3 < 0 || fingerFK[f][0] < 0) continue;
@@ -936,7 +1003,7 @@ static void rbBuild(App& app) {
             int fu = addControl(app, N("thigh" + s), 2, 0, H * 0.06f);
             int fl = addControl(app, N("calf" + s), 2, 0, H * 0.05f);
             int ff = addControl(app, N("foot" + s), 2, 0, H * 0.045f);
-            int ft = N("ball" + s) >= 0 ? addControl(app, N("ball" + s), 2, 0, H * 0.035f) : -1;
+            int ft = N("ball" + s) >= 0 ? addControl(app, N("ball" + s), 2, 7, H * 0.022f) : -1;
             if (ft >= 0) {
                 rx(ft).joint2 = N("foot" + s); rx(ft).pad[0] = 1.0f;
                 g_rig.controls[ft].parent = -1;
@@ -948,7 +1015,7 @@ static void rbBuild(App& app) {
                 x.spaces[1] = -2; x.spaces[2] = cog;
                 rx(g_rig.controls[ik].pole).kind = 2;
                 // the IK foot: a flat box under the foot, facing forward
-                g_rig.controls[ik].shape = 1; g_rig.controls[ik].axis = 1;
+                g_rig.controls[ik].shape = 5; g_rig.controls[ik].axis = 1;
                 Mat4 fw = translation(app.nodeWorld[N("foot" + s)].translation());
                 rigControlWorlds();
                 Mat4 pw = g_ctrlWorld[global];
@@ -1396,6 +1463,7 @@ void rigBuilderPanel(App& app) {
     }
     ImGui::Separator();
     if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);
+    if (!fileMode) lCheckbox("Corrective joints", &g_rbCorrectives);
     helpMarker("Binds the character's meshes to the new joints by distance (Maya: closest distance).\nTidy it up with Paint Skin Weights below.");
     lSliderFloat("Control thickness", &g_ctrlThick, 0.5f, 3.0f, "%.1fx");
     const bool rigged = rbHasRig(g_rbOwner);
@@ -1445,15 +1513,20 @@ void rbVisit(App& app, Archive& ar) {
     uint32_t n = (uint32_t)g_rigX.size(); ar.pod(n);
     if (ar.load) { if (n > 100000) n = 0; g_rigX.resize(n); }
     for (uint32_t i = 0; i < n; i++) ar.pod(g_rigX[i]);
-    // control looks (1.1): opacity and line width
+    // control looks and attributes (1.1). The first 1.1 betas kept just opacity and width.
     {
-        uint32_t tag = ar.load ? 0u : 0x4B4F4F4Cu;
+        uint32_t tag = ar.load ? 0u : 0x324B4F4Cu;
         ar.pod(tag);
-        if (!ar.load || tag == 0x4B4F4F4Cu) {
+        if (!ar.load || tag == 0x324B4F4Cu) {
             uint32_t m = (uint32_t)g_rigLook.size(); ar.pod(m);
             if (ar.load) { if (m > 100000) m = 0; g_rigLook.assign(m, RigLook()); }
             for (uint32_t k = 0; k < m; k++) ar.pod(g_rigLook[k]);
-        } else if (ar.load) { ar.pos -= sizeof(tag); g_rigLook.clear(); }
+        } else if (tag == 0x4B4F4F4Cu) {
+            uint32_t m = 0; ar.pod(m);
+            if (m > 100000) m = 0;
+            g_rigLook.assign(m, RigLook());
+            for (uint32_t k = 0; k < m; k++) { ar.pod(g_rigLook[k].opacity); ar.pod(g_rigLook[k].width); }
+        } else { ar.pos -= sizeof(tag); g_rigLook.clear(); }
     }
     n = (uint32_t)g_twists.size(); ar.pod(n);
     if (ar.load) { if (n > 100000) n = 0; g_twists.resize(n); }
@@ -1520,6 +1593,13 @@ void rbVisit(App& app, Archive& ar) {
             const int pg = rbFind("pelvis");
             g_rb.origin.x = pg >= 0 ? g_rb.g[pg].pos.x : 0.0f;
         }
+    }
+    // corrective joints (1.1)
+    {
+        uint32_t t4 = ar.load ? 0u : 0x524F4352u;
+        ar.pod(t4);
+        if (!ar.load || t4 == 0x524F4352u) ar.vec(g_correctives, [&](RigCorrective& c) { ar.pod(c); });
+        else if (ar.load) { ar.pos -= sizeof(t4); g_correctives.clear(); }
     }
     if (ar.load) {
         Scene& sc = app.scene;

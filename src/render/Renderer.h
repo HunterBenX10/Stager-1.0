@@ -185,7 +185,10 @@ struct DrawInstance {
 };
 
 // Optional extras for one render() call.
+struct OverlayVertex { float pos[3]; float col[4]; };
 struct RenderExtras {
+    const std::vector<OverlayVertex>* overlay = nullptr;     // triangles hidden behind the meshes (rig controls)
+    const std::vector<OverlayVertex>* overlayTop = nullptr;  // triangles drawn on top
     int selectedInstance = -1;    // highlight outline
     int selectedMesh = -1;        // -1 = every mesh of that instance
     const std::vector<Vec3>* lines = nullptr;  // pairs of points (collider debug)
@@ -296,6 +299,8 @@ private:
                       *m_psGrid = nullptr, *m_psGround = nullptr, *m_psBg = nullptr, *m_psJoint = nullptr,
                       *m_psFloor = nullptr, *m_psLines = nullptr, *m_psInfGrid = nullptr;
     ID3D11Buffer* m_lineVB = nullptr;
+    ID3D11Buffer* m_ovVB = nullptr;      // rig control triangles
+    size_t m_ovCapacity = 0;
     size_t m_lineCapacity = 0;
     struct DynVB { ID3D11Buffer* buf = nullptr; size_t capacity = 0; };
     std::vector<DynVB> m_clothVB;       // [instance * meshCount + mesh]

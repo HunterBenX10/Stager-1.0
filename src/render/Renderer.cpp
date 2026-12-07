@@ -306,7 +306,7 @@ void Renderer::shutdown() {
     safeRelease(m_psGrid); safeRelease(m_psGround); safeRelease(m_psBg);
     safeRelease(m_layoutMesh); safeRelease(m_layoutGrid); safeRelease(m_layoutJoint);
     safeRelease(m_vsJoint); safeRelease(m_psJoint); safeRelease(m_jointVB);
-    safeRelease(m_vsFloor); safeRelease(m_psFloor); safeRelease(m_psLines); safeRelease(m_lineVB);
+    safeRelease(m_vsFloor); safeRelease(m_psFloor); safeRelease(m_psLines); safeRelease(m_lineVB); safeRelease(m_ovVB); m_ovCapacity = 0;
     safeRelease(m_vsFullscreen); safeRelease(m_psInfGrid);
     safeRelease(m_frameCB); safeRelease(m_drawCB);
     safeRelease(m_paletteSRV); safeRelease(m_palette);
@@ -1356,6 +1356,39 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         m_ctx->VSSetShader(m_vsJoint, nullptr, 0);
         m_ctx->PSSetShader(m_psJoint, nullptr, 0);
         m_ctx->Draw((UINT)m_jointVerts.size(), 0);
+    }
+    // Rig controls: hidden where a mesh is in front (no depth to test against when ray traced), then the x-ray ones
+    {
+        const size_t nA = extras.overlay ? extras.overlay->size() : 0, nB = extras.overlayTop ? extras.overlayTop->size() : 0;
+        if (nA + nB > 0) {
+            if (nA + nB > m_ovCapacity || !m_ovVB) {
+                safeRelease(m_ovVB);
+                m_ovCapacity = (nA + nB) * 3 / 2 + 256;
+                D3D11_BUFFER_DESC bd = {};
+                bd.Usage = D3D11_USAGE_DYNAMIC;
+                bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+                bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                bd.ByteWidth = (UINT)(m_ovCapacity * sizeof(OverlayVertex));
+                m_device->CreateBuffer(&bd, nullptr, &m_ovVB);
+            }
+            D3D11_MAPPED_SUBRESOURCE om;
+            if (m_ovVB && SUCCEEDED(m_ctx->Map(m_ovVB, 0, D3D11_MAP_WRITE_DISCARD, 0, &om))) {
+                if (nA) std::memcpy(om.pData, extras.overlay->data(), nA * sizeof(OverlayVertex));
+                if (nB) std::memcpy((char*)om.pData + nA * sizeof(OverlayVertex), extras.overlayTop->data(), nB * sizeof(OverlayVertex));
+                m_ctx->Unmap(m_ovVB, 0);
+                static_assert(sizeof(OverlayVertex) == sizeof(GridVertex), "overlay vertices use the grid layout");
+                UINT ostride = sizeof(OverlayVertex), ooff = 0;
+                m_ctx->IASetInputLayout(m_layoutGrid);
+                m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                m_ctx->IASetVertexBuffers(0, 1, &m_ovVB, &ostride, &ooff);
+                m_ctx->OMSetBlendState(m_blendAlpha, nullptr, 0xffffffff);
+                m_ctx->RSSetState(m_rsNone);
+                m_ctx->VSSetShader(m_vsGrid, nullptr, 0);
+                m_ctx->PSSetShader(m_psLines, nullptr, 0);
+                if (nA) { m_ctx->OMSetDepthStencilState(rayTraced ? m_dsOff : m_dsRead, 0); m_ctx->Draw((UINT)nA, 0); }
+                if (nB) { m_ctx->OMSetDepthStencilState(m_dsOff, 0); m_ctx->Draw((UINT)nB, (UINT)nA); }
+            }
+        }
     }
     if (lineCount > 0) {
         m_ctx->OMSetDepthStencilState(m_dsOff, 0);

@@ -251,6 +251,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         std::vector<Vec3> colliderLines;
         lightLines(app, colliderLines);
         if (!colliderLines.empty()) extras.lines = &colliderLines;
+        if (!g_ctrlTris.empty()) extras.overlay = &g_ctrlTris;
+        if (!g_ctrlTrisTop.empty()) extras.overlayTop = &g_ctrlTrisTop;
         extras.rtSamples = app.renderer.rtSampleCount() < app.settings.rtMaxSamples ? 1 : 0;
         if (app.selKind == App::SelCharacter) { extras.selectedInstance = 0; extras.selectedMesh = -1; }
         else if (app.selKind == App::SelMesh) { extras.selectedInstance = 0; extras.selectedMesh = app.selIndex; }
@@ -259,6 +261,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         RenderSettings drawSettings = lightsForModel(app, app.settings, app.poseAngle);
         addGlowLights(app, drawSettings);
         app.renderer.render(app.viewportRT, app.scene, instances, drawSettings, cam, app.stageMin, app.stageMax, extras);
+        g_ctrlTris.clear(); g_ctrlTrisTop.clear();
 
         const float clear[4] = { 0.08f, 0.08f, 0.09f, 1.0f };
         g_context->OMSetRenderTargets(1, &g_backBufferRTV, nullptr);

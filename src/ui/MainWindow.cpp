@@ -97,14 +97,20 @@ static void splashWindow(App& app) {
                 dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + ex, p1.y), dark, clear, clear, dark);
                 dl->AddRectFilledMultiColor(ImVec2(p1.x - ex, p0.y), p1, clear, dark, dark, clear);
             }
-            const float fadeW = W * 0.42f;
-            dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + fadeW, p1.y), IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 150));
+            // the art's subject on the left third, the name on a soft fade at the bottom right
+            const float fadeW = W * 0.45f;
+            dl->AddRectFilledMultiColor(ImVec2(p1.x - fadeW, p0.y), p1, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 0));
             dl->AddRectFilledMultiColor(ImVec2(p0.x, p1.y - bannerH * 0.35f), p1, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 120), IM_COL32(0, 0, 0, 120));
             ImFont* tf = g_fontTitle ? g_fontTitle : g_fontBold;
             // Poppins' line height is 1.4 em: caps start 0.33 em below the top and sit on the baseline at 1.05 em
             const float em = bannerH * 0.20f, size = em * 1.40f;
-            const float x0 = p0.x + 26 * dpi, top = p1.y - em - 28 * dpi;
+            const float top = p1.y - em - 22 * dpi;
             const float capTop = top + 0.33f * em, base = top + 1.05f * em, capH = base - capTop;
+            if (tf) ImGui::PushFont(tf, size);
+            const float textW = ImGui::CalcTextSize("STAGER").x;
+            if (tf) ImGui::PopFont();
+            const float logoW = g_bannerLogo ? capH * 1.25f * g_bannerLogoAspect + 12 * dpi : 0.0f;
+            const float x0 = p1.x - 26 * dpi - textW - logoW;
             float tx = x0;
             if (g_bannerLogo) {
                 const float lh = capH * 1.25f, lw = lh * g_bannerLogoAspect;
@@ -126,7 +132,8 @@ static void splashWindow(App& app) {
         {
             char v[32]; snprintf(v, sizeof(v), "%s beta", kVersion);
             ImVec2 ts = ImGui::CalcTextSize(v);
-            dl->AddText(ImVec2(p1.x - ts.x - 12 * dpi, p1.y - ts.y - 8 * dpi), IM_COL32(255, 255, 255, 170), v);
+            (void)ts;
+            dl->AddText(ImVec2(p0.x + 12 * dpi, p1.y - ImGui::GetFontSize() - 8 * dpi), IM_COL32(255, 255, 255, 150), v);
         }
         // close (x), top right
         {
