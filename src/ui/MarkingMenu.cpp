@@ -234,6 +234,11 @@ void startPaint(App& app, int mi, int target) {
         int k = addColorSet(m, "cloth (painted)", 0.0f);
         if (k < 0) { app.message = "This mesh already has 4 colour sets, the most it can hold.\nPick one of them as the cloth weights in Physics."; return; }
         cs.enabled = true;
+        {   // hair and loose bits wiggle (secondary motion) rather than hang like cloth
+            std::string low = m.name; for (char& ch : low) ch = (char)std::tolower((unsigned char)ch);
+            if (app.physics.wiggleMeshes.size() < app.scene.meshes.size()) app.physics.wiggleMeshes.resize(app.scene.meshes.size());
+            if (low.find("hair") != std::string::npos || low.find("ponytail") != std::string::npos || low.find("braid") != std::string::npos || low.find("bang") != std::string::npos) app.physics.wiggleMeshes[mi].on = 1;
+        }
         cs.colorSet = k;
         cs.channel = 0;
         cs.invert = false;

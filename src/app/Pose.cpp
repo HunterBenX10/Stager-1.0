@@ -319,6 +319,7 @@ static uint64_t simCacheKey(const App& app) {
     f(p.clothStretch); f(p.clothBend); f(p.clothDamping); f(p.clothThickness); i(p.clothIterations); i(p.clothMaxParticles);
     i(p.bodyColliders); f(p.colliderScale); i(p.groundCollision);
     for (const ClothMeshSettings& c : app.physics.clothMeshes) { i(c.enabled); i(c.colorSet); i(c.channel); i(c.invert); f(c.maxDistance); }
+    for (const WiggleSettings& w : app.physics.wiggleMeshes) { i(w.on); f(w.stiffness); f(w.damping); f(w.gravity); }
     for (uint8_t mc : app.physics.meshColliders) i(mc);
     for (const App::Collider& c : app.colliders) { i(c.enabled); i(c.shape); m(c.xform); f(c.radius); f(c.halfLength); i(c.linkedMesh); }
     for (const Mesh& me : app.scene.meshes) { m(me.userXform); i(me.subdivLevel); }

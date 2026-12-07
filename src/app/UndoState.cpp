@@ -49,6 +49,17 @@ static void visitState(App& app, Archive& ar) {
         if (ar.load && n > app.physics.clothMeshes.size()) app.physics.clothMeshes.resize(n);
         for (uint32_t i = 0; i < n; i++) ar.pod(app.physics.clothMeshes[i]);
     }
+    {
+        // wiggle (1.1)
+        uint32_t tag = ar.load ? 0u : 0x4C474957u;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x4C474957u) {
+            uint32_t n = (uint32_t)app.physics.wiggleMeshes.size();
+            ar.pod(n);
+            if (ar.load) { if (n > 100000) n = 0; app.physics.wiggleMeshes.resize(std::max<size_t>(n, app.physics.clothMeshes.size())); }
+            for (uint32_t i = 0; i < n; i++) ar.pod(app.physics.wiggleMeshes[i]);
+        } else { ar.pos -= sizeof(tag); app.physics.wiggleMeshes.assign(app.physics.clothMeshes.size(), WiggleSettings()); }
+    }
     ar.vec(app.snapshots, [&](App::Snapshot& s) {
         ar.str(s.name); ar.ref(s.data); ar.pod(s.root); ar.pod(s.center); ar.pod(s.bmin); ar.pod(s.bmax); ar.pod(s.visible);
     });

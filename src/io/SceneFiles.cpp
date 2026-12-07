@@ -41,7 +41,7 @@ void addRecent(const std::string& path) {
 void meshesChanged(App& app) {
     app.renderer.releaseScene();
     app.renderer.uploadScene(app.scene);
-    app.physics.clothMeshes.resize(app.scene.meshes.size()); app.physics.meshColliders.resize(app.scene.meshes.size(), 0);
+    app.physics.clothMeshes.resize(app.scene.meshes.size()); app.physics.wiggleMeshes.resize(app.scene.meshes.size()); app.physics.meshColliders.resize(app.scene.meshes.size(), 0);
     app.physics.markDirty();
     updateBounds(app);
 }

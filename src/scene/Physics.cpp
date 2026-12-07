@@ -81,6 +81,7 @@ bool Physics::active() const { return settings.enabled && (!m_spring.empty() || 
 
 void Physics::setup(const Scene& scene) {
     clothMeshes.assign(scene.meshes.size(), ClothMeshSettings());
+    wiggleMeshes.assign(scene.meshes.size(), WiggleSettings());
     for (size_t i = 0; i < scene.meshes.size(); i++) {
         const Mesh& m = scene.meshes[i];
         for (size_t c = 0; c < m.colorSetNames.size(); c++) {
@@ -101,6 +102,7 @@ void Physics::setup(const Scene& scene) {
 void Physics::rebuild(const Scene& scene, const std::vector<Mat4>& pose) {
     m_grab = Grab();
     if (clothMeshes.size() != scene.meshes.size()) clothMeshes.resize(scene.meshes.size());
+    if (wiggleMeshes.size() != scene.meshes.size()) wiggleMeshes.resize(scene.meshes.size());
     m_groundY = scene.groundHeight;
     buildSprings(scene, pose);
     buildColliders(scene, pose);
@@ -334,6 +336,7 @@ void Physics::buildCloth(const Scene& scene, const std::vector<Mat4>& pose) {
 
         Cloth c;
         c.mesh = (int)mi;
+        c.wiggle = mi < wiggleMeshes.size() && wiggleMeshes[mi].on == 1;
         // 1) Fine points: one per original control point (UV-seam copies share one)
         std::unordered_map<uint32_t, uint32_t> fineOfCP;
         c.particleOfVertex.resize(mesh.vertices.size());
@@ -758,6 +761,37 @@ void Physics::substep(float h, float blend) {
         const size_t P = c.p.size();
         std::vector<Vec3> T(P);
         for (size_t i = 0; i < P; i++) T[i] = lerp3(c.targetPrev[i], c.target[i], blend);
+        if (c.wiggle && c.mesh >= 0 && c.mesh < (int)wiggleMeshes.size()) {
+            // a damped spring toward the skinned spot: lags when the head moves, overshoots a little, settles.
+            // A light pass on the edges keeps neighbours together so the shape holds.
+            const WiggleSettings& ws = wiggleMeshes[c.mesh];
+            const float k = std::clamp(ws.stiffness, 0.01f, 1.0f) * 0.35f, dmp = 1.0f - std::clamp(ws.damping, 0.0f, 1.0f) * 0.5f;
+            for (size_t i = 0; i < P; i++) {
+                if (c.invMass[i] == 0) { c.prev[i] = c.p[i]; c.p[i] = T[i]; continue; }
+                Vec3 vel = (c.p[i] - c.prev[i]) * dmp;
+                c.prev[i] = c.p[i];
+                c.p[i] += vel + (g * ws.gravity + wind(c.p[i]) * 0.3f) * h2;
+                c.p[i] += (T[i] - c.p[i]) * k;
+            }
+            for (int it = 0; it < 2; it++)
+                for (const Edge& e : c.stretch) {
+                    float wa = c.invMass[e.a], wb = c.invMass[e.b];
+                    if (wa + wb <= 0) continue;
+                    Vec3 d = c.p[e.b] - c.p[e.a];
+                    float l = length(d);
+                    if (l < 1e-9f) continue;
+                    Vec3 corr = d * ((l - e.rest) / (l * (wa + wb)) * 0.25f);
+                    c.p[e.a] += corr * wa;
+                    c.p[e.b] = c.p[e.b] - corr * wb;
+                }
+            for (size_t i = 0; i < P; i++) {
+                if (c.invMass[i] == 0) continue;
+                Vec3 off = c.p[i] - T[i];
+                float l = length(off);
+                if (l > c.maxDist[i]) c.p[i] = T[i] + off * (c.maxDist[i] / l);
+            }
+            continue;
+        }
         for (size_t i = 0; i < P; i++) {
             if (c.invMass[i] == 0) { c.prev[i] = c.p[i]; c.p[i] = T[i]; continue; }
             Vec3 vel = (c.p[i] - c.prev[i]) * clothDamp;

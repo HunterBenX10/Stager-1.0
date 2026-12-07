@@ -104,6 +104,18 @@ void physicsPanel(App& app) {
             ImGui::SameLine();
             if (ImGui::SmallButton("Pin top")) pinClothTop(app, (int)mi, 0.06f);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Pin its highest points (a cape's collar, a skirt's waist, a flag's pole)");
+            if (ph.wiggleMeshes.size() < ph.clothMeshes.size()) ph.wiggleMeshes.resize(ph.clothMeshes.size());
+            WiggleSettings& ws = ph.wiggleMeshes[mi];
+            {
+                const char* motions[] = { "Cloth (hangs, folds)", "Wiggle (secondary motion)" };
+                changed |= lCombo("Motion", &ws.on, motions, 2);
+                helpMarker("Cloth: hangs with gravity and folds (capes, skirts).\nWiggle: lags behind the body on a spring and catches up - hair and loose bits in games.\nPaint (or Pin top) still sets what's held (black) and what's free (white).");
+            }
+            if (ws.on == 1) {
+                changed |= lSliderFloat("Stiffness", &ws.stiffness, 0.02f, 1.0f, "%.2f");
+                changed |= lSliderFloat("Damping", &ws.damping, 0.0f, 1.0f, "%.2f");
+                changed |= lSliderFloat("Droop", &ws.gravity, 0.0f, 1.0f, "%.2f");
+            }
             changed |= lSliderFloat("Reach", &cs.maxDistance, 0.01f, 5.0f, "%.2f m");
             helpMarker("How far loose (white) points may move from where the skin puts them.");
             if (ImGui::TreeNode("Weights from Maya")) {

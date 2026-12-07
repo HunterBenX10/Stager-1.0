@@ -22,6 +22,16 @@ struct ClothMeshSettings {
     float maxDistance = 0.5f;  // metres a fully painted vertex may leave its skinned spot
 };
 
+// Wiggle (secondary motion, like hair in games): instead of hanging and folding like cloth, every point
+// lags behind where the skin puts it on a spring and catches up - no gravity, no crumpling
+struct WiggleSettings {
+    int on = 0;                // 0 cloth, 1 wiggle
+    float stiffness = 0.22f;   // how hard it's pulled back (0 floppy .. 1 stiff)
+    float damping = 0.12f;     // how quickly the bounce dies
+    float gravity = 0.0f;      // a little droop (0 = none)
+    float spare[4] = { 0, 0, 0, 0 };
+};
+
 struct PhysicsSettings {
     bool enabled = true;
     bool simulateWhilePaused = true;
@@ -66,6 +76,7 @@ class Physics {
 public:
     PhysicsSettings settings;
     std::vector<ClothMeshSettings> clothMeshes;   // one per Scene::meshes entry
+    std::vector<WiggleSettings> wiggleMeshes;   // per mesh, beside clothMeshes
 
     // Call after loading a scene (detects chains, auto-enables meshes with a "cloth" colour set).
     void setup(const Scene& scene);
@@ -135,6 +146,7 @@ private:
     struct Edge { uint32_t a, b; float rest; };
     struct Cloth {
         int mesh = -1;
+        bool wiggle = false;
         std::vector<Vec3> p, prev, target, targetPrev;
         std::vector<float> maxDist;            // per particle (0 = pinned to the skin)
         std::vector<float> invMass;
