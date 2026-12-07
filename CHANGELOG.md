@@ -1,6 +1,8 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Unreal Control Rig export** (File > Export > Unreal Control Rig): saves a Python script that rebuilds the rig in Unreal 5 (Tools > Execute Python Script, with the skeletal mesh selected). Same control names, hierarchy, colours and shapes (from Unreal's shape library; poles as solid spheres), FK controls driving their bones, Basic IK limbs with their poles, and a 0..1 IK/FK switch under each IK handle. The IK spine comes over as FK spine controls. Stager's space is matched to the skeleton's by fitting the joints onto the bones, so axis and unit differences sort themselves out.
+- **Inbetweening** (Rigging Toolkit > Inbetweening), after Cascadeur's: fills the frames between your key poses with motion - easing into poses while keeping the speed the poses around them set, overlap down the chains, rotations on arcs, planted IK feet that don't move, and styles for **Steps** (feet lift and land inside the interval) and **Jump** (the hips fly a ballistic arc for the time in the air). The frames are marked as generated: run it again after changing a pose, or Clear to get back to your poses. Not a trained AI model - the animator's rules, applied per control.
 - **Curves** (Rigging Toolkit > Curves), like Maya's EP curves:
   - **Draw curve:** click in the viewport to add points - on the mesh under the mouse, else level with the last point. Enter or right-click finishes. Smooth curves pass through their points; *Closed* joins the ends.
   - **Edit:** click a curve to select it, click a point and move it with the gizmo; Insert point, Delete point (or Delete), Mirror copy (across the centre). A curve rides on the world, a control or a joint.

@@ -268,6 +268,7 @@ void drawUI(App& app) {
                 ImGui::Separator();
                 if (ImGui::MenuItem("Web viewer (.html)...")) exportWebViewerDialog(app);
                 if (ImGui::MenuItem("Animation (FBX)...", nullptr, false, !app.scene.joints.empty())) exportAnimationDialog(app);
+                if (ImGui::MenuItem("Unreal Control Rig (Python)...", nullptr, false, !g_rig.controls.empty())) exportControlRigDialog(app);
                 ImGui::EndMenu();
             }
             ImGui::Separator();

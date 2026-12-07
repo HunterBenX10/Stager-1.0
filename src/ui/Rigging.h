@@ -39,3 +39,4 @@ void curvesRemoveOwner(App& app, int owner);
 void curvesVisit(Archive& ar);
 float* curvePathU(int ctrl);
 void overlayStrip(const CameraView& cam, int viewportH, std::vector<OverlayVertex>& out, const Vec3& a, const Vec3& b, float px, const float* col);
+void inbetweenPanel(App& app);

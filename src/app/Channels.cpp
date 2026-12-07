@@ -227,7 +227,8 @@ void setKey(App& app, const std::string& id, double t) {
         if (it != g_keyApplied.end()) ref = it->second;
         v = unwrapNear(v, ref);
     }
-    c.setKey(keyFrameTime(app, t), v);
+    const int ki = c.setKey(keyFrameTime(app, t), v);
+    if (ki >= 0) c.keys[ki].pad[0] = 0;   // a key you set is a pose (not an inbetween to make again)
     g_keyApplied[id] = v;
     g_keyDirty = true;
     updateKeyRange(app);

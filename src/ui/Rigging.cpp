@@ -1442,6 +1442,7 @@ void riggingWindow(App& app) {
     rigBuilderPanel(app);
     socketsPanel(app);
     if (beginSection("Curves", false)) { curvesPanel(app); endSection(); }
+    if (!g_rig.controls.empty() && beginSection("Inbetweening", false)) { inbetweenPanel(app); endSection(); }
     Scene& sc = app.scene;
     const int mi = app.paint.active && app.paint.target == 2 ? app.paint.mesh : (app.selKind == App::SelMesh ? app.selIndex : -1);
     if (mi < 0 || mi >= (int)sc.meshes.size()) {

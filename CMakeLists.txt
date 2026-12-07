@@ -22,6 +22,7 @@ add_executable(Stager WIN32
   src/app/UndoState.cpp
   src/app/Util.cpp
   src/io/FbxAnimExport.cpp
+  src/io/ControlRigExport.cpp
   src/io/Resources.cpp
   src/io/SceneFiles.cpp
   src/io/VideoWriter.cpp
@@ -48,6 +49,7 @@ add_executable(Stager WIN32
   src/ui/RigBuilder.cpp
   src/ui/Rigging.cpp
   src/ui/Curves.cpp
+  src/app/Inbetween.cpp
   src/ui/SceneSetup.cpp
   src/ui/Sequencer.cpp
   src/ui/Timeline.cpp
