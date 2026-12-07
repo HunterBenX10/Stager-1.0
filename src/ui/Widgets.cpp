@@ -95,7 +95,19 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.205f, nullptr, &center);
     // the bottom strip only when there's something to put in it (Stage: an animated scene)
     const bool wantBottom = g_layoutWantsTimeline || animate;
-    ImGuiID bottom = wantBottom ? ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, animate ? 0.36f : 0.11f, nullptr, &center) : 0;
+    ImGuiID bottom = 0;
+    if (wantBottom) {
+        if (animate) bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.36f, nullptr, &center);
+        else {
+            // just tall enough for the timeline's rows: the ruler (Stage), plus keys and tangents (Rig)
+            const ImGuiStyle& st = ImGui::GetStyle();
+            const float fs = ImGui::GetFontSize();
+            const float rows = fs * 1.9f + (rig ? ImGui::GetFrameHeight() + st.ItemSpacing.y : 0.0f);
+            const float h = rows + st.WindowPadding.y * 2 + ImGui::GetFrameHeight() + 6.0f;   // + its tab
+            const float total = ImGui::GetMainViewport()->WorkSize.y;
+            bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, std::clamp(h / std::max(1.0f, total), 0.05f, 0.3f), nullptr, &center);
+        }
+    }
     // left: the Scene. Right: the job's panel first (Materials / Modeling / Rigging), then Lighting and Render as tabs
     ImGui::DockBuilderDockWindow("###outliner", left);
     if (model) { ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###materials", right); }
