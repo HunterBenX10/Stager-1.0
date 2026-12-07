@@ -25,3 +25,17 @@ void rigModeHidden(std::vector<char>& hid);
 bool ctrlDrawnOnTop(int i);
 bool ctrlDrawnOnTopDefault(int i);
 void ctrlBoxLook(int i, const Vec3& half, const Vec3& worldOff);
+// Curves (Curves.cpp)
+void curvesUpdate(App& app, const std::vector<Mat4>& W);
+bool curvePathFrame(int ctrl, Mat4& out);
+void curvesApplyIK(App& app, std::vector<Mat4>& W);
+void curvesApplyAttach(App& app, std::vector<Mat4>& W);
+bool curveViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered);
+void curvesPanel(App& app);
+void curvesPathProperties(App& app, int ctrl);
+void curvesRemapControls(const std::vector<int>& map);
+void curvesNodesInserted(int atNode);
+void curvesRemoveOwner(App& app, int owner);
+void curvesVisit(Archive& ar);
+float* curvePathU(int ctrl);
+void overlayStrip(const CameraView& cam, int viewportH, std::vector<OverlayVertex>& out, const Vec3& a, const Vec3& b, float px, const float* col);

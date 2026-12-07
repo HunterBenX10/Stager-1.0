@@ -88,6 +88,30 @@ struct RigCorrective {
     Mat4 restLocal2 = Mat4::identity();   // rest, relative to pivot (mode 1)
 };
 inline std::vector<RigCorrective> g_correctives;
+// Curves (Maya: CV / EP curves): drawn in the viewport, then used as control shapes, motion paths,
+// spline IK and point-on-curve (lips, brows - a ribbon). Smooth curves pass through their points.
+struct RigCurve {
+    std::string name = "curve";
+    std::vector<Vec3> pts;          // in the space of what carries each point (its control, else the curve's parent)
+    std::vector<int> cvCtrl;        // per point: the control carrying it (-1: the curve's parent)
+    int parentCtrl = -1;            // the curve rides on this control ...
+    int parentNode = -1;            // ... or this joint (else it stays in the world)
+    bool closed = false, smooth = true, visible = true;
+    bool asShape = false;           // it's parentCtrl's shape (drawn and picked as the control)
+    float color[3] = { 0.35f, 0.85f, 1.0f };
+    int owner = 0;
+};
+// spline IK: a joint chain laid along a curve
+struct RigCurveIK { int curve = -1; std::vector<int> joints; bool stretch = true; };
+// point on curve: a joint follows the curve's move at the spot nearest it
+struct RigCurveAttach { int curve = -1; int node = -1; float u = 0; Vec3 restPos; };
+// motion path: a control rides along a curve (keyable "pathU", 0..1)
+struct RigCurvePath { int ctrl = -1; int curve = -1; float u = 0; bool follow = true; };
+inline std::vector<RigCurve> g_curves;
+inline std::vector<RigCurveIK> g_curveIKs;
+inline std::vector<RigCurveAttach> g_curveAttach;
+inline std::vector<RigCurvePath> g_curvePaths;
+inline int g_curveSel = -1;
 inline std::vector<RigTwist> g_twists;
 inline std::vector<RigRibbon> g_ribbons;
 inline std::vector<RigSpineIK> g_spineIKs;   // one per rigged character

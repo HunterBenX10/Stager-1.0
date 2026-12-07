@@ -47,6 +47,7 @@ add_executable(Stager WIN32
   src/ui/RenderPanel.cpp
   src/ui/RigBuilder.cpp
   src/ui/Rigging.cpp
+  src/ui/Curves.cpp
   src/ui/SceneSetup.cpp
   src/ui/Sequencer.cpp
   src/ui/Timeline.cpp

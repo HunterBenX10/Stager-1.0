@@ -1,6 +1,11 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Curves** (Rigging Toolkit > Curves), like Maya's EP curves:
+  - **Draw curve:** click in the viewport to add points - on the mesh under the mouse, else level with the last point. Enter or right-click finishes. Smooth curves pass through their points; *Closed* joins the ends.
+  - **Edit:** click a curve to select it, click a point and move it with the gizmo; Insert point, Delete point (or Delete), Mirror copy (across the centre). A curve rides on the world, a control or a joint.
+  - **Controls for points:** a small control on each point (Maya: a cluster per CV) - move them to reshape the curve, key them, parent them.
+  - **Use it as:** *Shape of the selected control* (draw any shape you like - it's picked and coloured as the control), *Motion path for the selected control* (keyable Path position, Follow turns it down the curve), *Spline IK* on any joint chain (stretching to the curve or not), and *Joints near it ride on it* (point on curve / a ribbon: lips and brows follow the curve's controls).
 - **Rig controls, like a Maya rig's:**
   - **Master and global:** a master control (big dashed green circle) now sits above global; both lie flat on the ground.
   - **IK / FK hides the set not in use:** in IK the FK controls hide; in FK the IK handle and pole hide (both show while blending). Switching keeps the pose and moves the selection to the matching control.

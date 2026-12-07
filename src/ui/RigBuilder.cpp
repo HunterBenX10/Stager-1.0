@@ -1617,6 +1617,7 @@ void rbVisit(App& app, Archive& ar) {
             g_rb.origin.x = pg >= 0 ? g_rb.g[pg].pos.x : 0.0f;
         }
     }
+    curvesVisit(ar);
     // corrective joints (1.1)
     {
         uint32_t t4 = ar.load ? 0u : 0x524F4352u;

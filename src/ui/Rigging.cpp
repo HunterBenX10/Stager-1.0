@@ -384,6 +384,8 @@ static std::map<int, Mat4> g_ctrlPre;
 static Mat4 ctrlParentWorldRaw(int i) {
     auto bf = g_bendFrame.find(i);
     if (bf != g_bendFrame.end()) return bf->second;
+    Mat4 pf;
+    if (!g_curvePaths.empty() && curvePathFrame(i, pf)) return pf;
     const int fn = ctrlFollowNode(i);
     if (fn >= 0 && g_curW && fn < (int)g_curW->size()) return orthoNormal((*g_curW)[fn]);
     const int p = ctrlParent(i);
@@ -695,7 +697,7 @@ static void applySpineIK(App& app, std::vector<Mat4>& W, const RigSpineIK& sp, s
 
 void rigApply(App& app, std::vector<Mat4>& W) {
     g_curW = &W;
-    if (!g_rig.on || g_rig.controls.empty()) { g_ctrlWorld.clear(); rigControlWorlds(); return; }
+    if (!g_rig.on || (g_rig.controls.empty() && g_curves.empty())) { g_ctrlWorld.clear(); rigControlWorlds(); if (!g_curves.empty()) curvesUpdate(app, app.nodeWorld); return; }
     const Scene& sc = app.scene;
     nodeOrder(sc);
     const int nN = (int)W.size();
@@ -730,6 +732,9 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         }
     }
     rigControlWorlds();
+    // curves first (their points ride on controls), then again for controls on motion paths
+    curvesUpdate(app, W);
+    if (!g_curvePaths.empty()) { rigControlWorlds(); curvesUpdate(app, W); }
     // which joints each control drives (FK / point / parent), applied parents first
     std::vector<int> byNode(nN, -1);
     for (int i = 0; i < nC; i++) { const RigControl& c = g_rig.controls[i]; if (c.joint >= 0 && c.joint < nN && c.con > 0 && c.ikUpper < 0) byNode[c.joint] = i; }
@@ -760,6 +765,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         setNodeWorld(sc, W, n, nw);
     }
     for (size_t s = 0; s < g_spineIKs.size(); s++) if (!spineDone[s]) applySpineIK(app, W, g_spineIKs[s], spineCurve((int)s));
+    if (!g_curveIKs.empty()) { curvesUpdate(app, W); curvesApplyIK(app, W); }
     // IK: two bones reach the handle, bending toward the pole; blended with FK by the handle's IK/FK
     auto solveIK = [&](int i) {
         const RigControl& c = g_rig.controls[i];
@@ -1018,6 +1024,9 @@ void rigApply(App& app, std::vector<Mat4>& W) {
             W[n] = base;
         }
     }
+    if (!g_curveAttach.empty()) { curvesUpdate(app, W); curvesApplyAttach(app, W); }
+    // the curves as they'll be drawn (never left pointing at a temporary pose)
+    if (!g_curves.empty()) curvesUpdate(app, app.nodeWorld);
 }
 
 // Shapes, as line segments in the control's own space (unit size; flat shapes face along `axis`)
@@ -1064,6 +1073,7 @@ static void ctrlSegments(const RigControl& c, std::vector<Vec3>& seg) {
         seg.push_back(P(-1.3f, 0, 0)); seg.push_back(P(1.3f, 0, 0)); seg.push_back(P(0, -1.3f, 0)); seg.push_back(P(0, 1.3f, 0));
         break;
     }
+    case 9: break;   // its shape is a curve (drawn with the curves)
     case 8: {   // dashed ring (master / global)
         ring(c.axis);
         std::vector<Vec3> d;
@@ -1273,7 +1283,6 @@ bool ctrlDrawnOnTop(int i) {
 }
 
 bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered) {
-    g_ctrlTris.clear(); g_ctrlTrisTop.clear();
     if (g_rig.controls.empty() || !g_rig.show) return false;
     if (g_ctrlWorld.size() != g_rig.controls.size()) rigControlWorlds();
     ImGuiIO& io = ImGui::GetIO();
@@ -1417,6 +1426,11 @@ static void deleteControl(int i) {
     for (RigControlX& x : g_rigX) { for (int& f : x.fk) fix(f); for (int& sp : x.spaces) if (sp >= 0) fix(sp); }
     for (RigRibbon& rb : g_ribbons) for (size_t k = 0; k < rb.drivers.size(); k++) fix(rb.drivers[k]);
     for (RigSpineIK& sp : g_spineIKs) { fix(sp.hips); fix(sp.mid); fix(sp.chest); }
+    {
+        std::vector<int> map(g_rig.controls.size() + 1);
+        for (int k = 0; k < (int)map.size(); k++) map[k] = k == i ? -1 : k > i ? k - 1 : k;
+        curvesRemapControls(map);
+    }
     g_rig.sel = -1;
     rigControlWorlds();
 }
@@ -1427,6 +1441,7 @@ void riggingWindow(App& app) {
     if (!ImGui::Begin(IL(IC_PEOPLE, "Rigging Toolkit###rigging"), &app.showRigging)) { ImGui::End(); return; }
     rigBuilderPanel(app);
     socketsPanel(app);
+    if (beginSection("Curves", false)) { curvesPanel(app); endSection(); }
     Scene& sc = app.scene;
     const int mi = app.paint.active && app.paint.target == 2 ? app.paint.mesh : (app.selKind == App::SelMesh ? app.selIndex : -1);
     if (mi < 0 || mi >= (int)sc.meshes.size()) {
@@ -1766,8 +1781,8 @@ void rigControlProperties(App& app) {
     RigLook& lk = rigLook(i);
     lInputText("Name", c.name, sizeof(c.name));
     subHeading("Look");
-    const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle" };
-    lCombo("Shape", &c.shape, shapes, 9);
+    const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle", "Curve (drawn)" };
+    lCombo("Shape", &c.shape, shapes, 10);
     const char* axes[] = { "X", "Y", "Z" };
     lCombo("Facing", &c.axis, axes, 3);
     lSliderFloat("Size", &c.size, 0.002f, 3.0f, "%.3f m", ImGuiSliderFlags_Logarithmic);
@@ -1795,6 +1810,7 @@ void rigControlProperties(App& app) {
     int ik = (x.kind == 1 || x.kind == 8) ? i : -1;
     if (ik < 0) for (int k = 0; k < (int)g_rig.controls.size() && ik < 0; k++) { const RigControlX& o = rx(k); if ((o.kind == 1 || o.kind == 8) && (o.fk[0] == i || o.fk[1] == i || o.fk[2] == i || g_rig.controls[k].pole == i)) ik = k; }
     const bool spaces = x.spaces[1] != -1 || x.spaces[2] != -1 || x.spaces[3] != -1;
+    curvesPathProperties(app, i);
     subHeading("Attributes");
     if (x.kind == 9) {
         auto handAttr = [&](const char* label, const char* chan, float* v) {
@@ -1955,6 +1971,7 @@ void rigNodesInserted(App& app, int atNode, int atJoint) {
     for (RigRibbon& r : g_ribbons) for (int& j : r.joints) n(j);
     for (RigSpineIK& sp : g_spineIKs) for (int& j : sp.joints) n(j);
     for (Socket& s : g_sockets) n(s.node);
+    curvesNodesInserted(atNode);
     if (atJoint >= 0) for (RagdollJoint& r : g_rd.joints) if (r.joint >= atJoint) r.joint++;
     g_rd.cache.clear();
     auto insertCol = [&](std::vector<Mat4>& W) {
@@ -2022,6 +2039,7 @@ void rigRemoveOwner(App& app, int owner) {
     g_rigLook.swap(ls);
     for (RigRibbon& rb : g_ribbons) for (int& d : rb.drivers) fix(d);
     for (RigSpineIK& sp : g_spineIKs) { fix(sp.hips); fix(sp.mid); fix(sp.chest); }
+    curvesRemapControls(map);
     // keys "ctrl:<i>.<attr>": renumbered, the removed character's dropped
     std::map<std::string, Curve> moved;
     for (auto it = app.curves.begin(); it != app.curves.end();) {

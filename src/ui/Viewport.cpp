@@ -517,6 +517,7 @@ void viewportWindow(App& app) {
     navHit |= modelViewport(app, dl, origin, cam, hovered && !navHit);
     navHit |= guideViewport(app, dl, origin, cam, hovered && !navHit);
     navHit |= socketOverlay(app, dl, origin, cam, hovered && !navHit);
+    navHit |= curveViewport(app, dl, origin, cam, hovered && !navHit);
     navHit |= rigViewport(app, dl, origin, cam, hovered && !navHit);
     navHit |= physicsOverlay(app, dl, origin, cam, hovered && !navHit);
     if (!app.job.active) cameraOverlay(app, dl, origin, cam);
