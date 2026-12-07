@@ -376,6 +376,7 @@ static bool stepGeo(App& app, App::UndoEntry& e) {
 }
 
 void undo(App& app) {
+    appLog(LogAction, "Undo");
     if (app.undoStack.empty()) { showToast(app, "Nothing to undo"); return; }
     App::UndoEntry& top = app.undoStack.back();
     if (top.geoMesh != -1) {
@@ -394,6 +395,7 @@ void undo(App& app) {
 }
 
 void redo(App& app) {
+    appLog(LogAction, "Redo");
     if (app.redoStack.empty()) { showToast(app, "Nothing to redo"); return; }
     App::UndoEntry& top = app.redoStack.back();
     if (top.geoMesh != -1) {

@@ -570,3 +570,19 @@ void resetStudioLight(App& app, int i) {
     app.settings = keep;
     (i == 0 ? app.settings.key : i == 1 ? app.settings.fill : app.settings.rim) = fresh;
 }
+
+// a gear (eight teeth, a ring and a hole) centred exactly on c - font glyphs sit off centre in their boxes
+void drawGear(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
+    for (int k = 0; k < 8; k++) {
+        const float ang = k * 3.14159265f / 4.0f, ca = std::cos(ang), sa = std::sin(ang);
+        const float w = r * 0.26f, r0 = r * 0.70f, r1 = r * 1.06f;
+        const ImVec2 q[4] = { ImVec2(c.x + ca * r0 - sa * w, c.y + sa * r0 + ca * w), ImVec2(c.x + ca * r1 - sa * w, c.y + sa * r1 + ca * w),
+                              ImVec2(c.x + ca * r1 + sa * w, c.y + sa * r1 - ca * w), ImVec2(c.x + ca * r0 + sa * w, c.y + sa * r0 - ca * w) };
+        dl->AddConvexPolyFilled(q, 4, col);
+    }
+    dl->AddCircle(c, r * 0.62f, col, 24, r * 0.34f);
+}
+
+// Outlines as the person sees them: on in the Stylized renderer, or in every renderer when asked for
+bool outlinesShown(const RenderSettings& s) { return s.outline && (s.mode == 1 || s.outlineEverywhere); }
+void setOutlines(RenderSettings& s, bool on) { s.outline = on; if (s.mode != 1 && on) s.outlineEverywhere = true; }

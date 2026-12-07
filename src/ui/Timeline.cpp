@@ -111,7 +111,9 @@ static bool timeRuler(App& app, int first, int last, int& frame, float width, fl
     // current frame: a block one frame wide (like Maya) with its number
     const ImU32 cur = IM_COL32(255, 160, 40, 255);
     float cx = xOf(frame);
-    float hw = std::max(1.5f, pxPerFrame * 0.5f);
+    // (a frame wide, but never a wide slab when there are only a frame or two: a still scene)
+    float hw = std::clamp(pxPerFrame * 0.5f, 1.5f, 6.0f * ImGui::GetStyle().FontScaleDpi);
+    dl->PushClipRect(p0, p1, true);
     dl->AddRectFilled(ImVec2(cx - hw, p0.y), ImVec2(cx + hw, p1.y), IM_COL32(255, 160, 40, 110));
     dl->AddLine(ImVec2(cx, p0.y), ImVec2(cx, p1.y), cur, 2.0f);
     {
@@ -121,6 +123,7 @@ static bool timeRuler(App& app, int first, int last, int& frame, float width, fl
         dl->AddRectFilled(ImVec2(bx, p1.y - ts.y - 2), ImVec2(bx + ts.x + 6, p1.y), cur, 2.0f);
         dl->AddText(ImVec2(bx + 3, p1.y - ts.y - 1), IM_COL32(20, 20, 20, 255), buf);
     }
+    dl->PopClipRect();
     if (hovered && !active) {
         int hf = (int)std::lround(first + (ImGui::GetIO().MousePos.x - x0) / (x1 - x0) * span);
         ImGui::SetTooltip("Frame %d  (%.2f s)%s", std::clamp(hf, first, last), std::clamp(hf, first, last) / app.scene.fps,
@@ -423,8 +426,12 @@ void timelineWindow(App& app) {
     ImGui::SameLine(0, 6 * dpi);
     ImGui::SetCursorPosY(row1Y + (rulerH - ImGui::GetFrameHeight()) * 0.5f);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-    if (ImGui::Button(IC_SETTINGS "##tlopts", ImVec2(ImGui::GetFrameHeight(), 0))) ImGui::OpenPopup("##tloptions");
+    if (ImGui::Button("##tlopts", ImVec2(ImGui::GetFrameHeight(), 0))) ImGui::OpenPopup("##tloptions");
     ImGui::PopStyleColor();
+    {
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        drawGear(ImGui::GetWindowDrawList(), ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), (b.y - a.y) * 0.30f, IM_COL32(215, 215, 215, 255));
+    }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback options");
     if (ImGui::BeginPopup("##tloptions")) {
         static const double rates[] = { 12, 15, 24, 25, 30, 48, 50, 60, 120 };

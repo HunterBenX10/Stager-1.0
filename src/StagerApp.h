@@ -58,6 +58,7 @@ inline const char* kVersion = "1.1";
 #include "app/Pose.h"
 #include "io/FbxAnimExport.h"
 #include "io/ControlRigExport.h"
+#include "app/AppLog.h"
 #include "app/Picking.h"
 #include "app/Channels.h"
 #include "app/Presets.h"

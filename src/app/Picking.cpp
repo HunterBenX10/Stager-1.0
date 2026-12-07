@@ -227,6 +227,10 @@ static Vec3 frameDir(const Mat4& m) { return Vec3(m.m[0][2], m.m[1][2], m.m[2][2
 Vec3 sunHandlePos(const App& app, const Vec3& pointDir) {
     Vec3 c = (app.stageMin + app.stageMax) * 0.5f;
     float r = std::max(1e-3f, length(app.stageMax - app.stageMin) * 0.5f);
+    if (!app.settings.lightsFollowModel && !app.settings.lightsFollowCamera && app.stageMax.x > app.stageMin.x) {
+        if (!app.sunAnchorSet) { app.sunAnchor = c; app.sunAnchorR = r; app.sunAnchorSet = true; }
+        c = app.sunAnchor; r = app.sunAnchorR;
+    }
     return c - normalize(pointDir) * r * 1.3f;
 }
 

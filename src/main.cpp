@@ -151,6 +151,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     auto last = std::chrono::steady_clock::now();
     int idleFrames = 0;
     bool done = false;
+    appLogInit(app);
     while (!done) {
         // Power saver: when nothing moves, sleep until input arrives.
         bool busy = app.playing || g_rl.on || app.turntable || app.job.active || !g_pendingLoad.empty() || app.camAnim ||
@@ -206,6 +207,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
         drawUI(app);
+        appLogFrame(app);
         {
             static std::string lastTitle;
             std::string t = "Stager " + std::string(kVersion) + "  -  " + (app.scenePath.empty() ? (app.scene.displayName.empty() ? std::string("Untitled") : app.scene.displayName) : nameOf(app.scenePath));

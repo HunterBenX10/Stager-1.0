@@ -318,9 +318,17 @@ void evalKeys(App& app, double t) {
 void applyMultiDelta(App& app, const Mat4& delta) {
     if (app.multi.size() < 2) return;
     static const App::SelKind kindSel[5] = { App::SelMesh, App::SelLight, App::SelCollider, App::SelSnapshot, App::SelCamera };
-    if (app.multiKind < 0 || app.multiKind > 3 || kindSel[app.multiKind] != app.selKind) return;
+    const bool lights = app.multiKind == App::GroupLights && (app.selKind == App::SelLight || app.selKind == App::SelStudioLight);
+    if (app.multiKind < 0 || app.multiKind > 3 || (kindSel[app.multiKind] != app.selKind && !lights)) return;
+    // lights: the studio lights are -1 key, -2 fill, -3 rim in the selection
+    const int selCode = app.selKind == App::SelStudioLight ? -1 - app.selIndex : app.selIndex;
     for (int m : app.multi) {
-        if (m == app.selIndex) continue;
+        if (m == (lights ? selCode : app.selIndex)) continue;
+        if (lights && m < 0) {
+            // a sun turns by the gizmo's turn
+            if (LightSettings* l = studioLight(app, -1 - m)) l->yaw += std::atan2(delta.m[0][2], delta.m[0][0]) * -180.0f / 3.14159265f;
+            continue;
+        }
         switch (app.multiKind) {
         case App::GroupMeshes: if (m >= 0 && m < (int)app.scene.meshes.size()) app.scene.meshes[m].userXform = delta * app.scene.meshes[m].userXform; break;
         case App::GroupColliders: if (m >= 0 && m < (int)app.colliders.size() && app.colliders[m].linkedMesh < 0) app.colliders[m].xform = delta * app.colliders[m].xform; break;

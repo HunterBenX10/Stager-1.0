@@ -30,7 +30,10 @@ RenderSettings lightsForModel(const App& app, const RenderSettings& in, float tu
     const Mat4& m = app.modelXform;
     float yaw = std::atan2(m.m[0][2], m.m[0][0]) * -180.0f / kPi + turntableDegrees;
     Vec3 piv = characterPivot(app);
-    Mat4 r = translation(piv) * rotationY(yaw) * translation(piv * -1.0f);
+    // lights with a place go where the character goes (its move and turn, then the turntable spin);
+    // suns only turn
+    Mat4 mr = orthoNormal(m);
+    Mat4 r = translation(piv) * rotationY(turntableDegrees) * translation(piv * -1.0f) * mr;
     for (LightSettings* l : { &s.key, &s.fill, &s.rim })
         if (all || l->follow) l->yaw += yaw;
     for (int i = 0; i < s.lightCount; i++) {
@@ -484,6 +487,7 @@ void sceneLoaded(App& app) {
 void clearKeys(App& app) { app.curves.clear(); g_keyApplied.clear(); g_keyAppliedM.clear(); g_keyDirty = true; app.scene.keyRange = 0; g_rig.controls.clear(); rigExtrasClear(); g_rig.sel = -1; g_rd = Ragdoll(); g_pe.body = -1; app.physics.bodyEdits.clear(); }
 
 void loadFile(App& app, const std::string& path) {
+    app.sunAnchorSet = false;
     std::string err;
     clearKeys(app);
     app.renderer.releaseScene();

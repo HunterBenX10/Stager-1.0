@@ -1410,7 +1410,8 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
     const bool filterOn = s.filter > 0 || s.bloom > 0.001f || s.paperGrain > 0.001f;
     const bool dofOn = s.dof && !cam.ortho && !rayTraced && rt.depthSRV;
     const bool flareOn = s.lensFlare > 0.001f;
-    if (s.chromatic > 0.001f || filterOn || dofOn || flareOn) {
+    const bool vignetteOn = s.vignette > 0.001f;
+    if (s.chromatic > 0.001f || vignetteOn || filterOn || dofOn || flareOn) {
         if (!m_postTex || m_postW != rt.width || m_postH != rt.height) {
             safeRelease(m_postSRV); safeRelease(m_postTex);
             D3D11_TEXTURE2D_DESC td = {};
@@ -1448,7 +1449,7 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         }
         if (filterOn) postPass(m_psFilter);
         if (flareOn) postPass(m_psFlare);
-        if (s.chromatic > 0.001f) postPass(m_psChroma);
+        if (s.chromatic > 0.001f || vignetteOn) postPass(m_psChroma);
     }
     m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
     m_ctx->PSSetShaderResources(1, 1, &nullSRV);

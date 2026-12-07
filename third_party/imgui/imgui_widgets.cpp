@@ -788,6 +788,10 @@ bool ImGui::ButtonBehavior(const ImRect& bb, ImGuiID id, bool* out_hovered, bool
     return pressed;
 }
 
+// Stager: every press / change goes to its session history (see src/app/AppLog.cpp)
+void (*GImGuiActionHook)(const char* kind, const char* label) = nullptr;
+#define STAGER_ACTION(kind, label) do { if (GImGuiActionHook) GImGuiActionHook(kind, label); } while (0)
+
 bool ImGui::ButtonEx(const char* label, const ImVec2& size_arg, ImGuiButtonFlags flags)
 {
     ImGuiWindow* window = GetCurrentWindow();
@@ -827,6 +831,7 @@ bool ImGui::ButtonEx(const char* label, const ImVec2& size_arg, ImGuiButtonFlags
     //    CloseCurrentPopup();
 
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, g.LastItemData.StatusFlags);
+    if (pressed) STAGER_ACTION("Button", label);
     return pressed;
 }
 
@@ -869,6 +874,7 @@ bool ImGui::InvisibleButton(const char* str_id, const ImVec2& size_arg, ImGuiBut
     RenderNavCursor(bb, id);
 
     IMGUI_TEST_ENGINE_ITEM_INFO(id, str_id, g.LastItemData.StatusFlags);
+    if (pressed) STAGER_ACTION("Button", str_id);
     return pressed;
 }
 
@@ -1326,6 +1332,7 @@ bool ImGui::Checkbox(const char* label, bool* v)
         RenderText(label_pos, label, label_end, false);
 
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, g.LastItemData.StatusFlags | ImGuiItemStatusFlags_Checkable | (*v ? ImGuiItemStatusFlags_Checked : 0));
+    if (pressed) STAGER_ACTION(*v ? "Checked" : "Unchecked", label);
     return pressed;
 }
 
@@ -2856,6 +2863,7 @@ bool ImGui::DragScalar(const char* label, ImGuiDataType data_type, void* p_data,
         RenderText(ImVec2(frame_bb.Max.x + style.ItemInnerSpacing.x, frame_bb.Min.y + style.FramePadding.y), label, label_end, false);
 
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, g.LastItemData.StatusFlags | (temp_input_allowed ? ImGuiItemStatusFlags_Inputable : 0));
+    if (value_changed) STAGER_ACTION("Edit", label);
     return value_changed;
 }
 
@@ -3468,6 +3476,7 @@ bool ImGui::SliderScalar(const char* label, ImGuiDataType data_type, void* p_dat
         RenderText(ImVec2(frame_bb.Max.x + style.ItemInnerSpacing.x, frame_bb.Min.y + style.FramePadding.y), label, label_end, false);
 
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, g.LastItemData.StatusFlags | (temp_input_allowed ? ImGuiItemStatusFlags_Inputable : 0));
+    if (value_changed) STAGER_ACTION("Edit", label);
     return value_changed;
 }
 
@@ -6179,6 +6188,7 @@ bool ImGui::ColorEdit4(const char* label, float col[4], ImGuiColorEditFlags flag
     if (value_changed && g.LastItemData.ID != 0) // In case of ID collision, the second EndGroup() won't catch g.ActiveId
         MarkItemEdited(g.LastItemData.ID);
 
+    if (value_changed) STAGER_ACTION("Edit", label);
     return value_changed;
 }
 
@@ -7725,6 +7735,7 @@ bool ImGui::Selectable(const char* label, bool selected, ImGuiSelectableFlags fl
     // Users of BeginMultiSelect()/EndMultiSelect() scope: you may call ImGui::IsItemToggledSelection() to retrieve
     // selection toggle, only useful if you need that state updated (e.g. for rendering purpose) before reaching EndMultiSelect().
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, g.LastItemData.StatusFlags);
+    if (pressed) STAGER_ACTION("Picked", label);
     return pressed; //-V1020
 }
 
@@ -9875,7 +9886,7 @@ bool ImGui::MenuItemEx(const char* label, const char* icon, const char* shortcut
     if (!enabled)
         EndDisabled();
     PopID();
-
+    if (pressed) STAGER_ACTION("Menu", label);
     return pressed;
 }
 

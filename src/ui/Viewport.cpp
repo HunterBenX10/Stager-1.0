@@ -116,7 +116,7 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         ImGui::Separator();
         ImGui::TextDisabled("Look filter");
         for (int i = 0; i < IM_ARRAYSIZE(kFilterNames); i++) if (ImGui::MenuItem(kFilterNames[i], nullptr, s.filter == i)) s.filter = i;
-        ImGui::MenuItem("Outlines", nullptr, &s.outline);
+        { bool o = outlinesShown(s); if (ImGui::MenuItem("Outlines", nullptr, &o)) setOutlines(s, o); }
         popStay();
         ImGui::EndPopup();
     }
@@ -180,18 +180,7 @@ static void viewportToolbar(App& app, ImVec2 origin) {
     {
         const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
         const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
-        const float r = (b.y - a.y) * 0.30f;
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const ImU32 col = IM_COL32(215, 215, 215, 255);
-        // eight teeth, a ring and a hole
-        for (int k = 0; k < 8; k++) {
-            const float ang = k * 3.14159265f / 4.0f, ca = std::cos(ang), sa = std::sin(ang);
-            const float w = r * 0.26f, r0 = r * 0.70f, r1 = r * 1.06f;
-            const ImVec2 q[4] = { ImVec2(c.x + ca * r0 - sa * w, c.y + sa * r0 + ca * w), ImVec2(c.x + ca * r1 - sa * w, c.y + sa * r1 + ca * w),
-                                  ImVec2(c.x + ca * r1 + sa * w, c.y + sa * r1 - ca * w), ImVec2(c.x + ca * r0 + sa * w, c.y + sa * r0 - ca * w) };
-            dl->AddConvexPolyFilled(q, 4, col);
-        }
-        dl->AddCircle(c, r * 0.62f, col, 24, r * 0.34f);
+        drawGear(ImGui::GetWindowDrawList(), c, (b.y - a.y) * 0.30f, IM_COL32(215, 215, 215, 255));
     }
     ImGui::EndGroup();
     ImGui::PopStyleVar(3);

@@ -337,6 +337,7 @@ void drawUI(App& app) {
             ImGui::MenuItem("Modeling Toolkit", nullptr, &app.showModeling);
             ImGui::MenuItem("UV Editor", nullptr, &app.showUV);
             ImGui::MenuItem("Rigging Toolkit", nullptr, &app.showRigging);
+            ImGui::MenuItem("Script Editor", nullptr, &app.showScript);
             ImGui::Separator();
             ImGui::MenuItem("Render", nullptr, &app.showExport);
             ImGui::MenuItem("Lighting", nullptr, &app.showLook);
@@ -474,6 +475,7 @@ void drawUI(App& app) {
     uvEditorWindow(app);
     sceneSetupWindow(app);
     riggingWindow(app);
+    scriptEditorWindow(app);
     renderWindow(app);
     timelineWindow(app);
     aboutWindow(app);
@@ -581,6 +583,8 @@ void drawUI(App& app) {
         ImGui::TextUnformatted(app.message.c_str());
         ImGui::PopTextWrapPos();
         if (ImGui::Button("OK", ImVec2(120, 0))) { app.message.clear(); ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (ImGui::Button("Copy", ImVec2(80, 0))) ImGui::SetClipboardText(app.message.c_str());
         ImGui::EndPopup();
     }
 }

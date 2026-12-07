@@ -140,10 +140,9 @@ void visualsPanel(App& app) {
         helpMarker("Film / paper grain over the image.");
         endSection();
     }
-    if (beginSection("Outlines (ink lines)", s.outline && (s.mode == 1 || s.outlineEverywhere))) {
-        lCheckbox("Outlines", &s.outline);
-        lCheckbox("In every renderer", &s.outlineEverywhere);
-        helpMarker("Off: outlines only in the Stylized renderer. On: also in Real-time and Ray traced\n(drawn over the ray-traced image; costs one extra quick pass of the meshes).");
+    if (beginSection("Outlines (ink lines)", outlinesShown(s))) {
+        { bool o = outlinesShown(s); if (lCheckbox("Outlines", &o)) setOutlines(s, o); }
+        if (s.mode == 1) lCheckbox("In every renderer", &s.outlineEverywhere);
         lSliderFloat("Width", &s.outlineWidth, 0.0f, 8.0f, "%.1f px");
         lColor3("Colour##outline", s.outlineColor);
         helpMarker("Each object can have its own colour / width or no line: select it, Details > Outline.");

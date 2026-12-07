@@ -50,6 +50,8 @@ add_executable(Stager WIN32
   src/ui/Rigging.cpp
   src/ui/Curves.cpp
   src/app/Inbetween.cpp
+  src/app/AppLog.cpp
+  src/app/ScriptEditor.cpp
   src/ui/SceneSetup.cpp
   src/ui/Sequencer.cpp
   src/ui/Timeline.cpp

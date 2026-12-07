@@ -44,6 +44,9 @@ struct App {
     float poseAngle = 0.0f;
     std::vector<Mat4> prevNodeWorld;
     Vec3 turntablePivot;
+    // where the suns' handles circle: the stage as it was when the scene opened, so they stay put when
+    // the character moves (unless the lights follow it)
+    mutable Vec3 sunAnchor; mutable float sunAnchorR = 0; mutable bool sunAnchorSet = false;
 
     std::vector<Mat4> nodeWorld;
     Vec3 boundsMin, boundsMax;
@@ -90,6 +93,7 @@ struct App {
     bool showUV = false;               // UV Editor
     bool showSceneSetup = false;       // Scene setup: what each object is, lights / cameras from the file
     bool showRigging = false;          // Rigging Toolkit
+    bool showScript = false;           // Script Editor (Python, Stager commands, session history)
     CurveSet curves;                   // keyed attributes (camera, lights, objects)
     bool autoKey = false;              // changing a keyed value keys it at the current frame
     char springKeywordsEdit[256] = "";

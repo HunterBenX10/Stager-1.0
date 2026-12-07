@@ -352,11 +352,13 @@ static void pivotFields(App& app) {
                "Reset puts it back in the centre (the character's goes to its feet).");
 }
 
+static bool multiLightDetails(App& app);
 static void detailsPanel(App& app) {
     Scene& sc = app.scene;
     if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
     ImGui::TextUnformatted(selectionName(app));
     if (g_fontBold) ImGui::PopFont();
+    if (multiLightDetails(app)) return;
     switch (app.selKind) {
     case App::SelNone:
         ImGui::TextDisabled("Nothing selected");
@@ -491,9 +493,8 @@ static void detailsPanel(App& app) {
         if (lCombo("Type", &l.type, types, 4) && l.type == LightArea && l.radius < 0.1f) l.radius = 0.5f;
         helpMarker("Sun: parallel light from far away. Spot: a cone. Point: a bulb shining every way.\nArea: a soft panel (like a softbox) shining one way - its Size makes the light and shadows softer.");
         lCheckbox("On", &l.enabled);
-        lCheckbox("Turns with the model", &l.follow);
-        helpMarker("This light moves and turns with the character. All lights at once: Lighting > Lights move with.");
-        helpMarker("This light turns with the character even when the other lights stay fixed.");
+        lCheckbox("Follow the model", &l.follow);
+        helpMarker("This light moves and turns with the character, even when the others stay put.\nAll lights at once: Lighting > Lights move with.");
         lColor3("Colour", l.color);
         lSliderFloat("Intensity", &l.intensity, 0.0f, l.type == LightDirectional ? 10.0f : 200.0f, "%.2f");
         helpMarker(l.type == LightDirectional ? "Brightness, like the key light." : "Brightness at 1 m. It falls off with distance like a real bulb.");
@@ -525,10 +526,8 @@ static void detailsPanel(App& app) {
         LightSettings* ls[3] = { &app.settings.key, &app.settings.fill, &app.settings.rim };
         const char* tips[3] = { "The main light and the only one with real-time shadows.", "Softer light that lifts the dark side.", "Light from behind that outlines the silhouette." };
         lCheckbox("On", &ls[app.selIndex]->enabled);
-        lCheckbox("Turns with the model", &ls[app.selIndex]->follow);
-        helpMarker("This light turns with the character. All lights at once: Lighting > Lights move with.");
-        helpMarker("This light turns with the character (turntable, rotating it) even when the other lights stay fixed.\n"
-                   "To make every light follow, use Lighting > Lights move > Follow the model.");
+        lCheckbox("Follow the model", &ls[app.selIndex]->follow);
+        helpMarker("Turns with the character (rotating it, the turntable) even when the other lights stay put.\nAll lights at once: Lighting > Lights move with.");
         lightUI(selectionName(app), tips[app.selIndex], *ls[app.selIndex]);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Reset to preset")) resetStudioLight(app, app.selIndex);
@@ -667,6 +666,77 @@ static void itemClicked(App& app, int kind, App::SelKind sk, int idx) {
         if (it != app.multi.end()) app.multi.erase(it); else app.multi.push_back(idx);
     } else { app.multi.assign(1, idx); app.multiKind = kind; }
     selectItem(app, sk, idx);
+}
+
+// Lights: the key / fill / rim and the added lights pick together (Ctrl / Shift + click).
+// In the multi-selection the studio lights are -1 (key), -2 (fill), -3 (rim).
+static void lightClicked(App& app, int code) {
+    auto codeOfSel = [&]() { return app.selKind == App::SelStudioLight ? -1 - app.selIndex : app.selKind == App::SelLight ? app.selIndex : -100; };
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyCtrl || io.KeyShift) {
+        if (app.multiKind != App::GroupLights) {
+            app.multi.clear();
+            app.multiKind = App::GroupLights;
+            const int cur = codeOfSel();
+            if (cur != -100 && cur != code) app.multi.push_back(cur);
+        }
+        if (io.KeyShift) {
+            // everything between: in Outliner order (key, fill, rim, then the added lights)
+            auto order = [](int c) { return c < 0 ? -1 - c : 3 + c; };
+            const int cur = codeOfSel();
+            if (cur != -100) {
+                const int a = std::min(order(cur), order(code)), b = std::max(order(cur), order(code));
+                for (int o = a; o <= b; o++) {
+                    const int c = o < 3 ? -1 - o : o - 3;
+                    if (c < 0 && studioLight(app, -1 - c)->removed) continue;
+                    if (std::find(app.multi.begin(), app.multi.end(), c) == app.multi.end()) app.multi.push_back(c);
+                }
+            }
+        } else {
+            auto it = std::find(app.multi.begin(), app.multi.end(), code);
+            if (it != app.multi.end()) app.multi.erase(it); else app.multi.push_back(code);
+        }
+    } else { app.multi.assign(1, code); app.multiKind = App::GroupLights; }
+    if (code < 0) selectItem(app, App::SelStudioLight, -1 - code); else selectItem(app, App::SelLight, code);
+}
+
+// Several lights picked: what they share, set on all of them at once
+static bool multiLightDetails(App& app) {
+    if (app.multiKind != App::GroupLights || app.multi.size() < 2) return false;
+    if (app.selKind != App::SelLight && app.selKind != App::SelStudioLight) return false;
+    RenderSettings& s = app.settings;
+    std::vector<bool*> on, follow; std::vector<float*> inten; std::vector<float*> cols;
+    for (int c : app.multi) {
+        if (c < 0) { LightSettings* l = studioLight(app, -1 - c); if (!l || l->removed) continue; on.push_back(&l->enabled); follow.push_back(&l->follow); inten.push_back(&l->intensity); cols.push_back(l->color); }
+        else if (c < s.lightCount) { ExtraLight& l = s.lights[c]; on.push_back(&l.enabled); follow.push_back(&l.follow); inten.push_back(&l.intensity); cols.push_back(l.color); }
+    }
+    if (on.empty()) return false;
+    ImGui::TextDisabled("%zu lights", on.size());
+    auto allOf = [](const std::vector<bool*>& v) { for (bool* b : v) if (!*b) return false; return true; };
+    auto anyOf = [](const std::vector<bool*>& v) { for (bool* b : v) if (*b) return true; return false; };
+    auto triBox = [&](const char* label, std::vector<bool*>& v) {
+        bool all = allOf(v);
+        const bool mixed = !all && anyOf(v);
+        if (mixed) ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
+        if (lCheckbox(label, &all)) for (bool* b : v) *b = all;
+        if (mixed) ImGui::PopItemFlag();
+    };
+    triBox("On", on);
+    triBox("Follow the model", follow);
+    helpMarker("Moves and turns with the character. Off: the lights stay put, like a real studio.");
+    // brightness: scaled together, keeping how they compare (back to x1 when let go)
+    static float scale = 1.0f, applied = 1.0f;
+    if (lSliderFloat("Brightness", &scale, 0.25f, 4.0f, "x %.2f", ImGuiSliderFlags_Logarithmic)) {
+        const float k = scale / std::max(1e-4f, applied);
+        for (float* f : inten) *f *= k;
+        applied = scale;
+    }
+    if (!ImGui::IsItemActive()) scale = applied = 1.0f;
+    float col[3] = { cols[0][0], cols[0][1], cols[0][2] };
+    if (lColor3("Colour", col)) for (float* c : cols) { c[0] = col[0]; c[1] = col[1]; c[2] = col[2]; }
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
+    ImGui::TextDisabled("The gizmo moves them together.");
+    return true;
 }
 
 static void moveToGroup(App& app, int kind, const std::vector<int>& items, int target) {
@@ -1020,8 +1090,9 @@ void outlinerWindow(App& app) {
             LightSettings* sl = studioLight(app, i);
             if (sl->removed) continue;
             bool rc = false;
-            if (outlinerRow(id, Icon_sun, names[i], app.selKind == App::SelStudioLight && app.selIndex == i, 0, &sl->enabled, nullptr,
-                            "Part of the look preset - edit it freely; the preset button puts it back", &rc)) selectItem(app, App::SelStudioLight, i);
+            const bool ssel = (app.selKind == App::SelStudioLight && app.selIndex == i) || inMulti(app, App::GroupLights, -1 - i);
+            if (outlinerRow(id, Icon_sun, names[i], ssel, 0, &sl->enabled, nullptr,
+                            "Part of the look preset - edit it freely; the preset button puts it back", &rc)) lightClicked(app, -1 - i);
             if (rc) { g_ctxStudio = i; ImGui::OpenPopup("##studioctx"); }
         }
         kindList(app, App::GroupLights, app.settings.lightCount, [&](int i, float indent) {
@@ -1031,7 +1102,7 @@ void outlinerWindow(App& app) {
             int icon = lightIcon(l.type);
             bool rc = false;
             bool sel = (app.selKind == App::SelLight && app.selIndex == i) || inMulti(app, App::GroupLights, i);
-            if (outlinerRow(id, icon, l.name, sel, indent, &l.enabled, nullptr, nullptr, &rc)) itemClicked(app, App::GroupLights, App::SelLight, i);
+            if (outlinerRow(id, icon, l.name, sel, indent, &l.enabled, nullptr, nullptr, &rc)) lightClicked(app, i);
             return rc;
         });
         std::string sky = app.settings.hdri ? std::string("Sky: ") + app.settings.hdriName : std::string("Sky (gradient)");
@@ -1076,6 +1147,11 @@ void outlinerWindow(App& app) {
         endSection();
     }
     if (!sc.warnings.empty() && beginSection("Warnings", false)) {
+        if (ImGui::SmallButton("Copy warnings")) {
+            std::string all; for (const std::string& w : sc.warnings) all += "- " + w + "\n";
+            ImGui::SetClipboardText(all.c_str());
+            showToast(app, "Warnings copied");
+        }
         for (const std::string& w : sc.warnings) ImGui::TextWrapped("- %s", w.c_str());
         endSection();
     }

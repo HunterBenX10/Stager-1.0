@@ -112,3 +112,6 @@ void deleteSelected(App& app);
 void deleteSelectedOne(App& app);
 void applyPreset(App& app, int which);
 void resetStudioLight(App& app, int i);
+void drawGear(ImDrawList* dl, ImVec2 c, float r, ImU32 col);
+bool outlinesShown(const RenderSettings& s);
+void setOutlines(RenderSettings& s, bool on);

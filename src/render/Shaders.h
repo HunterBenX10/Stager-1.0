@@ -1169,7 +1169,7 @@ float3 BackgroundGradient(float2 uv)
 {
     float3 c = lerp(gBgTop.rgb, gBgBottom.rgb, saturate(uv.y));
     float2 d = uv - 0.5;
-    return c * (1.0 - dot(d, d) * gBgTop.w * 1.5);
+    return c;
 }
 float3 BackgroundAt(float2 svpos)
 {
@@ -1181,7 +1181,7 @@ float3 BackgroundAt(float2 svpos)
         c = gShading.w > 0.5 ? ACES(c) : saturate(c);
         c = pow(c, 1.0 / 2.2);
         float2 d = uv - 0.5;
-        return c * (1.0 - dot(d, d) * gBgTop.w * 1.5);
+        return c;
     }
     return BackgroundGradient(uv);
 }
@@ -1435,7 +1435,9 @@ float4 PSChroma(BgOut i) : SV_Target
     float r = gPostTex.SampleLevel(gClamp, i.uv - o, 0).r;
     float g = gPostTex.SampleLevel(gClamp, i.uv - o * 0.5, 0).g;
     float b = gPostTex.SampleLevel(gClamp, i.uv, 0).b;
-    return float4(r, g, b, 1.0);
+    // vignette: the whole frame darkens toward its corners, like a lens (not just the background)
+    float v = 1.0 - dot(d, d) * gBgTop.w * 1.5;
+    return float4(float3(r, g, b) * v, 1.0);
 }
 
 // ---------------------------------------------------------------- look filters (post process)
@@ -1843,14 +1845,14 @@ float3 BackgroundGradient(float2 uv)
 {
     float3 c = lerp(gBgTop.rgb, gBgBottom.rgb, saturate(uv.y));
     float2 d = uv - 0.5;
-    return SrgbToLinear(c * (1.0 - dot(d, d) * gBgTop.w * 1.5));
+    return SrgbToLinear(c);
 }
 // What the camera sees with nothing in front (in linear light, before exposure)
 float3 BackgroundRadiance(float2 uv, float3 d)
 {
     if (gEnv.x > 0.5 && gEnv.w > 0.5) {
         float2 c = uv - 0.5;
-        return EnvHdri(d, gEnv2.x) * (1.0 - dot(c, c) * gBgTop.w * 1.5);
+        return EnvHdri(d, gEnv2.x);
     }
     // The gradient is a display colour: undo the tonemap and exposure so it shows exactly as picked
     float3 g = min(BackgroundGradient(uv), 0.985);
