@@ -6,6 +6,7 @@ static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "H
 
 static RigBuilder g_rb;
 static bool g_rbCorrectives = true;
+static bool g_rbKeepWeights = true;   // Rebuild rig keeps painted weights (by joint name)
 static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, biceps, chest, back) to a new skeleton
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
@@ -858,6 +859,15 @@ static void rbBuild(App& app) {
     //    (not when rigging the file's skeleton: its joints and skin stay)
     g_rig.on = false;
     computePose(app, app.time, 0.0f);
+    // painted weights on the rig's own skeleton, kept by joint name so the rebuilt skeleton takes them back
+    std::map<int, SkinByName> keptSkin;
+    for (int mi = 0; mi < (int)sc.meshes.size() && !fileSkel && g_rbKeepWeights && g_rb.bindSkin; mi++) {
+        const Mesh& m = sc.meshes[mi];
+        if (!rbCharMesh(m, owner) || m.role != 0 || !m.skinned || m.boneNodes.empty() || g_rb.firstAddedNode < 0) continue;
+        bool ours = true;
+        for (int n : m.boneNodes) if (n < g_rb.firstAddedNode) { ours = false; break; }
+        if (ours) skinSaveByName(app, mi, keptSkin[mi]);
+    }
     for (int mi = 0; mi < (int)sc.meshes.size() && !fileSkel; mi++) {
         Mesh& m = sc.meshes[mi];
         if (!rbCharMesh(m, owner) || m.role != 0) continue;
@@ -1053,10 +1063,16 @@ static void rbBuild(App& app) {
     // corrective joints (_cor), the Biped Rig Builder set: pivots at the hips, knees, elbows, wrists, shoulders
     // (delts) and traps that take half the bend, and pec / lat anchors on the chest that lean 20% with the arm
     const size_t corFirst = g_correctives.size();
-    auto addCor = [&](int nodeN, int parentN, int pivotN, int childN, float follow, int mode) {
-        if (nodeN < 0 || parentN < 0 || pivotN < 0) return;
+    auto addCor = [&](int nodeN, int parentN, int pivotN, int childN, float follow, int mode) -> RigCorrective* {
+        if (nodeN < 0 || parentN < 0 || pivotN < 0) return nullptr;
         RigCorrective cr; cr.node = nodeN; cr.parent = parentN; cr.pivot = pivotN; cr.child = childN; cr.follow = follow; cr.mode = mode;
         g_correctives.push_back(cr);
+        return &g_correctives.back();
+    };
+    // a corrective's driven range: by `deg` of bend it has moved out / up / forward (metres) and grown by `bulge`
+    auto drive = [](RigCorrective* c, float deg, float out, float up, float fwd, float bulge) {
+        if (!c) return;
+        c->maxAngle = deg; c->move[0] = out; c->move[1] = up; c->move[2] = fwd; c->bulge = bulge;
     };
     auto nodeOf = [&](const std::string& n) { auto it = node.find(n); return it == node.end() ? -1 : it->second; };
     if (!fileSkel && g_rbCorrectives) {
@@ -1078,9 +1094,17 @@ static void rbBuild(App& app) {
                     const Vec3 cp = G("clavicle" + s)->pos;
                     addCor(mk("trap_up" + q + "_cor", "clavicle" + s, (cp + ua) * 0.5f + UP * (0.12f * arm), ua, UP), node[chestJ], cl, up, 0.5f, 0);
                 }
-                const Vec3 pecP = Vec3(ua.x + (pel.x - ua.x) * 0.4f, ua.y - 0.45f * arm, ua.z) + FWD * (0.3f * arm);
+                // the biceps bulges forward and up as the elbow bends; the triceps flattens a little behind
+                const Vec3 bicP = ua + (la - ua) * 0.5f + FWD * (0.17f * arm);
+                const Vec3 triP = ua + (la - ua) * 0.55f - FWD * (0.17f * arm);
+                drive(addCor(mk("bicep" + q + "_cor", "upperarm" + s, bicP, la + FWD * (0.17f * arm), UP), up, lo, hd, 0.0f, 0), 120.0f, 0.0f, 0.02f * arm, 0.08f * arm, 1.18f);
+                drive(addCor(mk("tricep" + q + "_cor", "upperarm" + s, triP, la - FWD * (0.17f * arm), UP), up, lo, hd, 0.0f, 0), 120.0f, 0.0f, 0.0f, -0.03f * arm, 1.05f);
+                // the pec's outer edge (by the armpit) goes with the arm; the chest (the nipple) stays on the ribcage
+                const Vec3 pecP = Vec3(ua.x + (pel.x - ua.x) * 0.15f, ua.y - 0.35f * arm, ua.z) + FWD * (0.25f * arm);
+                const Vec3 chsP = Vec3(ua.x + (pel.x - ua.x) * 0.45f, ua.y - 0.5f * arm, ua.z) + FWD * (0.35f * arm);
                 const Vec3 latP = Vec3(ua.x + (pel.x - ua.x) * 0.2f, ua.y - 0.6f * arm, ua.z) - FWD * (0.28f * arm);
-                addCor(mk("pec" + q + "_cor", chestJ, pecP, pecP + FWD, UP), node[chestJ], up, lo, 0.2f, 1);
+                addCor(mk("pec" + q + "_cor", chestJ, pecP, pecP + FWD, UP), node[chestJ], up, lo, 0.35f, 1);
+                addCor(mk("chest" + q + "_cor", chestJ, chsP, chsP + FWD, UP), node[chestJ], up, lo, 0.0f, 1);
                 addCor(mk("lat" + q + "_cor", chestJ, latP, latP - FWD, UP), node[chestJ], up, lo, 0.2f, 1);
             }
             if (m.type == RBLeg && node.count("thigh" + s) && node.count("calf" + s) && node.count("foot" + s)) {
@@ -1154,7 +1178,9 @@ static void rbBuild(App& app) {
             else if (hasTok("wrist")) addCor(j.node, lo, hd, -1, 0.5f, 0);
             else if (hasTok("delt") || hasTok("shoulder")) addCor(j.node, cl, up, lo, 0.5f, 0);
             else if (hasTok("trap")) addCor(j.node, parentOf(cl), cl, up, 0.5f, 0);
-            else if (hasTok("bicep")) addCor(j.node, up, lo, hd, 0.25f, 0);
+            else if (hasTok("bicep")) drive(addCor(j.node, up, lo, hd, 0.0f, 0), 120.0f, 0, 0.006f, 0.022f, 1.18f);
+            else if (hasTok("tricep")) drive(addCor(j.node, up, lo, hd, 0.0f, 0), 120.0f, 0, 0, -0.008f, 1.05f);
+            else if (hasTok("nipple") || (hasTok("chest") && !hasTok("pec"))) addCor(j.node, parentOf(j.node), up, lo, 0.0f, 1);
             else if (hasTok("pec") || hasTok("lat") || hasTok("chest") || hasTok("back") || hasTok("scap"))
                 addCor(j.node, parentOf(j.node), up, lo, 0.2f, 1);
         }
@@ -1177,6 +1203,8 @@ static void rbBuild(App& app) {
             if (!rbCharMesh(m, owner) || !m.visible || m.role != 0 || m.skinned) continue;
             m.owner = owner;
             bindSkin(app, mi);
+            auto ks = keptSkin.find(mi);
+            if (ks != keptSkin.end()) skinRestoreByName(app, mi, owner, ks->second);
         }
     // 4. Controls
     computePose(app, app.time, 0.0f);
@@ -1883,6 +1911,7 @@ void rigBuilderPanel(App& app) {
     }
     ImGui::Separator();
     if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);
+    if (!fileMode && g_rb.bindSkin) { lCheckbox("Keep painted weights", &g_rbKeepWeights); helpMarker("Rebuild rig gives each mesh its painted weights back, joint by joint name. New joints (new correctives) keep the share the fresh bind gives them."); }
     if (!fileMode) lCheckbox("Corrective joints", &g_rbCorrectives);
     helpMarker("Binds the character's meshes to the new joints by distance (Maya: closest distance).\nTidy it up with Paint Skin Weights below.");
     lSliderFloat("Control thickness", &g_ctrlThick, 0.5f, 3.0f, "%.1fx");
@@ -2051,9 +2080,19 @@ void rbVisit(App& app, Archive& ar) {
     if (ar.load) g_rb.g.erase(std::remove_if(g_rb.g.begin(), g_rb.g.end(), [](const RBGuide& g) { return g.name.rfind("thumb_04", 0) == 0; }), g_rb.g.end());
     // corrective joints (1.1)
     {
-        uint32_t t4 = ar.load ? 0u : 0x524F4352u;
+        uint32_t t4 = ar.load ? 0u : 0x32524F43u;
         ar.pod(t4);
-        if (!ar.load || t4 == 0x524F4352u) ar.vec(g_correctives, [&](RigCorrective& c) { ar.pod(c); });
+        if (!ar.load || t4 == 0x32524F43u) ar.vec(g_correctives, [&](RigCorrective& c) { ar.pod(c); });
+        else if (t4 == 0x524F4352u) {
+            std::vector<RigCorrectiveV1> old;
+            ar.vec(old, [&](RigCorrectiveV1& c) { ar.pod(c); });
+            g_correctives.clear();
+            for (const RigCorrectiveV1& o : old) {
+                RigCorrective c; c.node = o.node; c.parent = o.parent; c.pivot = o.pivot; c.child = o.child; c.follow = o.follow; c.push = o.push;
+                c.restLocal = o.restLocal; c.mode = o.mode; c.restLocal2 = o.restLocal2;
+                g_correctives.push_back(c);
+            }
+        }
         else if (ar.load) { ar.pos -= sizeof(t4); g_correctives.clear(); }
     }
     if (ar.load) {

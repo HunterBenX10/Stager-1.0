@@ -1,7 +1,9 @@
+#include <unordered_map>
 // Rig controls, constraints, IK and skin binding.
 #include "StagerApp.h"
 
 static void rigControlsPanel(App& app);
+static void correctivesPanel(App& app, int pickedNode);
 static void addControlPanel(App& app);
 static void quickAutoRigPanel(App& app);
 static void bakeToRigPanel(App& app);
@@ -216,11 +218,13 @@ bool bindSkin(App& app, int mi) {
         if (cj < 0 || cr.pivot < 0) continue;
         const Vec3 c = jointWorld(app, cr.node);
         const int other = cr.child >= 0 ? cr.child : cr.parent;
-        const float r = std::max(1e-3f, 0.3f * length(jointWorld(app, other) - jointWorld(app, cr.pivot)));
+        // a holder (the chest's: stays on the ribcage while the arm lifts) takes most of the skin around it
+        const bool holder = cr.mode == 1 && cr.follow < 0.05f;
+        const float r = std::max(1e-3f, (holder ? 0.4f : 0.3f) * length(jointWorld(app, other) - jointWorld(app, cr.pivot)));
         for (int v = 0; v < nW; v++) {
             const float d = length(wp[firstV[v]] - c);
             if (d >= r) continue;
-            const float f = 0.45f * (1 - d / r) * (1 - d / r);
+            const float f = holder ? 0.85f * (1 - d / r) : 0.45f * (1 - d / r) * (1 - d / r);
             for (auto& p : Wd[v]) p.second *= (1 - f);
             Wd[v].push_back({ cj, f });
         }
@@ -293,6 +297,99 @@ void unbindSkin(App& app, int mi) {
     app.renderer.invalidateRayTracing();
     app.physics.markDirty();
     if (g_ms.mesh == mi) g_ms.em = mdl::fromMesh(m);
+}
+
+bool skinSaveByName(App& app, int mi, SkinByName& out) {
+    const Scene& sc = app.scene;
+    if (mi < 0 || mi >= (int)sc.meshes.size()) return false;
+    const Mesh& m = sc.meshes[mi];
+    if (!m.skinned || m.boneNodes.empty()) return false;
+    out.nv = m.vertices.size();
+    restPositions(app, mi, out.pos);
+    out.w.assign(out.nv, {});
+    out.names.clear();
+    for (int n : m.boneNodes) if (n >= 0 && n < (int)sc.nodeNames.size()) out.names.insert(sc.nodeNames[n]);
+    for (size_t v = 0; v < out.nv; v++)
+        for (int k = 0; k < 4; k++) {
+            const Vertex& x = m.vertices[v];
+            if (x.weights[k] <= 0 || x.bones[k] >= m.boneNodes.size()) continue;
+            const int n = m.boneNodes[x.bones[k]];
+            if (n >= 0 && n < (int)sc.nodeNames.size()) out.w[v].push_back({ sc.nodeNames[n], x.weights[k] });
+        }
+    return true;
+}
+
+// The saved weights onto the mesh's new skin, joint by joint name. Joints the old skin didn't have (new
+// correctives) keep the share the fresh bind gave them; the rest of each point is the saved painting.
+bool skinRestoreByName(App& app, int mi, int owner, const SkinByName& in) {
+    Scene& sc = app.scene;
+    if (mi < 0 || mi >= (int)sc.meshes.size()) return false;
+    Mesh& m = sc.meshes[mi];
+    if (!m.skinned || m.boneNodes.empty() || in.nv == 0) return false;
+    // each point's saved weights: the same point if the mesh kept its layout, else the nearest saved point
+    std::vector<int> from(m.vertices.size(), -1);
+    if (m.vertices.size() == in.nv) { for (size_t v = 0; v < in.nv; v++) from[v] = (int)v; }
+    else if (in.pos.size() == in.nv) {
+        std::vector<Vec3> now;
+        restPositions(app, mi, now);
+        float cell = 0.01f;
+        std::unordered_map<long long, std::vector<int>> grid;
+        auto key = [&](int x, int y, int z) { return ((long long)(x & 0x1FFFFF) << 42) | ((long long)(y & 0x1FFFFF) << 21) | (long long)(z & 0x1FFFFF); };
+        auto cellOf = [&](const Vec3& p, int& x, int& y, int& z) { x = (int)std::floor(p.x / cell); y = (int)std::floor(p.y / cell); z = (int)std::floor(p.z / cell); };
+        for (size_t v = 0; v < in.nv; v++) { int x, y, z; cellOf(in.pos[v], x, y, z); grid[key(x, y, z)].push_back((int)v); }
+        for (size_t v = 0; v < now.size() && v < from.size(); v++) {
+            int x, y, z; cellOf(now[v], x, y, z);
+            float best = 1e30f;
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+                auto it = grid.find(key(x + dx, y + dy, z + dz));
+                if (it == grid.end()) continue;
+                for (int u : it->second) { const Vec3 d = in.pos[u] - now[v]; const float dd = dot(d, d); if (dd < best) { best = dd; from[v] = u; } }
+            }
+        }
+    } else return false;
+    std::map<std::string, int> byName;
+    for (const Joint& j : sc.joints) if (j.owner == owner && j.node >= 0) byName[sc.nodeNames[j.node]] = j.node;
+    std::map<int, int> slotOf;
+    for (size_t b = 0; b < m.boneNodes.size(); b++) slotOf[m.boneNodes[b]] = (int)b;
+    const Mat4 g = sc.restWorld(m.boneNodes[0]) * m.geometryToBone[0];
+    auto slot = [&](int node) {
+        auto it = slotOf.find(node);
+        if (it != slotOf.end()) return it->second;
+        m.boneNodes.push_back(node);
+        m.geometryToBone.push_back(inverse(sc.restWorld(node)) * g);
+        return slotOf[node] = (int)m.boneNodes.size() - 1;
+    };
+    for (size_t v = 0; v < m.vertices.size(); v++) {
+        const int u = from[v];
+        if (u < 0 || in.w[u].empty()) continue;
+        Vertex& x = m.vertices[v];
+        std::map<int, float> acc;
+        float fresh = 0;
+        for (int k = 0; k < 4; k++) {
+            if (x.weights[k] <= 0 || x.bones[k] >= m.boneNodes.size()) continue;
+            const int n = m.boneNodes[x.bones[k]];
+            if (!in.names.count(sc.nodeNames[n])) { acc[n] += x.weights[k]; fresh += x.weights[k]; }
+        }
+        float kept = 0;
+        for (const auto& p : in.w[u]) {
+            auto it = byName.find(p.first);
+            if (it == byName.end()) continue;
+            acc[it->second] += p.second * (1.0f - fresh);
+            kept += p.second;
+        }
+        if (kept <= 0) continue;   // nothing of the old skin is left on this point: the fresh bind stays
+        std::vector<std::pair<int, float>> w(acc.begin(), acc.end());
+        std::sort(w.begin(), w.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+        if (w.size() > 4) w.resize(4);
+        float sum = 0; for (auto& p : w) sum += p.second;
+        if (sum <= 0) continue;
+        for (int k = 0; k < 4; k++) { x.bones[k] = 0; x.weights[k] = 0; }
+        for (size_t k = 0; k < w.size(); k++) { x.bones[k] = (uint16_t)slot(w[k].first); x.weights[k] = w[k].second / sum; }
+    }
+    m.boneBoxMin.clear(); m.boneBoxMax.clear();
+    app.renderer.uploadMesh(sc, mi);
+    app.renderer.invalidateRayTracing();
+    return true;
 }
 
 static std::string mirrorJointName(const std::string& n) {
@@ -470,6 +567,28 @@ static Mat4 ctrlParentWorldRaw(int i) {
     if (!g_curvePaths.empty() && curvePathFrame(i, pf)) return pf;
     const int fn = ctrlFollowNode(i);
     if (fn >= 0 && g_curW && fn < (int)g_curW->size()) return orthoNormal((*g_curW)[fn]);
+    // an FK control's space (the head's World / Chest / COG) is an orient space, like a Maya rig's: it stays on
+    // its own parent (the neck) and only takes its turn from the space. Each space is matched at the rest pose,
+    // so zeroed out it's the built pose in any space. IK hands / feet and poles move with their space as well.
+    if (i < (int)g_rigX.size()) {
+        const RigControlX& x = g_rigX[i];
+        const int k = std::clamp((int)std::lround(x.space), 0, 3);
+        const int c0 = g_rig.controls[i].parent;
+        const int n = (int)g_ctrlWorld.size();
+        if (k > 0 && x.spaces[k] != -1 && x.kind != 1 && x.kind != 2 && x.kind != 8 && c0 >= 0 && c0 < n && c0 != i) {
+            const int sp = x.spaces[k];
+            const Mat4 P = g_ctrlWorld[c0];
+            const Mat4 Prest = c0 < (int)g_rigX.size() ? rotOnly(g_rigX[c0].rest) : Mat4::identity();
+            Mat4 S = Mat4::identity(), Srest = Mat4::identity();
+            if (sp >= 0 && sp < n && sp != i) { S = rotOnly(g_ctrlWorld[sp]); Srest = sp < (int)g_rigX.size() ? rotOnly(g_rigX[sp].rest) : Mat4::identity(); }
+            const Mat4 R = S * inverse(Srest) * Prest;
+            const float scl = length(Vec3(P.m[0][0], P.m[1][0], P.m[2][0]));
+            Mat4 out = R;
+            for (int r = 0; r < 3; r++) for (int c2 = 0; c2 < 3; c2++) out.m[r][c2] *= scl;
+            out.m[0][3] = P.m[0][3]; out.m[1][3] = P.m[1][3]; out.m[2][3] = P.m[2][3];
+            return out;
+        }
+    }
     const int p = ctrlParent(i);
     return (p >= 0 && p < (int)g_ctrlWorld.size() && p != i) ? g_ctrlWorld[p] : Mat4::identity();
 }
@@ -558,7 +677,7 @@ void rigControlWorlds() {
     };
     for (size_t i = 0; i < g_rig.controls.size(); i++) one(i);
     // controls whose parent comes later in the list (a leg's pole riding on its IK foot): once more
-    for (size_t i = 0; i < g_rig.controls.size(); i++) if (ctrlParent((int)i) > (int)i) one(i);
+    for (size_t i = 0; i < g_rig.controls.size(); i++) if (ctrlParent((int)i) > (int)i || g_rig.controls[i].parent > (int)i) one(i);
 }
 
 // Mirrored behaviour (Maya's "Behavior" mirror): a right-side control's axes are its left twin's, mirrored
@@ -639,6 +758,40 @@ void nodeOrder(const Scene& sc) {
 }
 
 // W[node] changed to `nw`: its descendants keep their local transforms
+static float axisAngleOf(const Mat4& r, Vec3& axis);
+// How far into its driven range a corrective is: 0 at rest .. 1 at its full bend (the pivot's turn beyond its parent's)
+float correctiveDrive(const Scene& sc, const std::vector<Mat4>& W, const RigCorrective& cr) {
+    const int nN = (int)W.size();
+    if (cr.parent < 0 || cr.parent >= nN || cr.pivot < 0 || cr.pivot >= nN) return 0;
+    const Mat4 dF = rotOnly(W[cr.parent]) * inverse(rotOnly(sc.restWorld(cr.parent)));
+    const Mat4 dJ = rotOnly(W[cr.pivot]) * inverse(rotOnly(sc.restWorld(cr.pivot)));
+    Vec3 ax; const float ang = axisAngleOf(dJ * inverse(dF), ax);
+    const float lo = std::clamp(cr.spare[0], 0.0f, 179.0f) * kPi / 180.0f, hi = std::max(cr.spare[0] + 1.0f, cr.maxAngle) * kPi / 180.0f;
+    const float t = std::clamp((ang - lo) / std::max(1e-4f, hi - lo), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);   // eased in and out, like flat-tangent driven keys
+}
+float correctiveAngleDeg(const Scene& sc, const std::vector<Mat4>& W, const RigCorrective& cr) {
+    const int nN = (int)W.size();
+    if (cr.parent < 0 || cr.parent >= nN || cr.pivot < 0 || cr.pivot >= nN) return 0;
+    const Mat4 dF = rotOnly(W[cr.parent]) * inverse(rotOnly(sc.restWorld(cr.parent)));
+    const Mat4 dJ = rotOnly(W[cr.pivot]) * inverse(rotOnly(sc.restWorld(cr.pivot)));
+    Vec3 ax; return axisAngleOf(dJ * inverse(dF), ax) * 180.0f / kPi;
+}
+// The corrective's full move in world space now: out from the body's middle, up and forward, turned with its parent
+Vec3 correctiveMoveWorld(const Scene& sc, const std::vector<Mat4>& W, const RigCorrective& cr) {
+    const Vec3 up(0, 1, 0);
+    Vec3 fwd = g_rigForward; fwd.y = 0; fwd = length(fwd) > 1e-5f ? normalize(fwd) : Vec3(0, 0, 1);
+    Vec3 side = cross(up, fwd);
+    int root = cr.node;
+    while (root >= 0 && root < (int)sc.nodeParents.size() && sc.nodeParents[root] >= 0) root = sc.nodeParents[root];
+    const Vec3 rel = sc.restWorld(cr.node).translation() - (root >= 0 ? sc.restWorld(root).translation() : Vec3(0, 0, 0));
+    if (dot(rel, side) < 0) side = side * -1.0f;
+    const Vec3 o = side * cr.move[0] + up * cr.move[1] + fwd * cr.move[2];
+    if (cr.parent < 0 || cr.parent >= (int)W.size()) return o;
+    const Mat4 carry = rotOnly(W[cr.parent]) * inverse(rotOnly(sc.restWorld(cr.parent)));
+    return carry.transformPoint(o) - carry.transformPoint(Vec3(0, 0, 0));
+}
+
 void setNodeWorld(const Scene& sc, std::vector<Mat4>& W, int node, const Mat4& nw) {
     std::vector<Mat4> old = W;
     W[node] = nw;
@@ -816,17 +969,22 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
             // each finger's own curl on top (thumb, index, middle, ring, pinky)
             const int slot = thumb ? 0 : std::min(4, 1 + fi);
             float curl = thumb ? (a.fist + a.fingerCurl[0]) * 5.0f : (a.fist + a.fingerCurl[slot]) * 9.0f + a.relax * (1.5f + 3.5f * t);
-            if (k == 0 && !thumb) curl += a.cup * 3.0f * t;
+            // cup: the hand round a ball - every joint of each finger curves a little (at 10: about 30 / 35 / 25
+            // degrees, the outer fingers a touch more), so the fingertips meet the ball's surface
+            if (!thumb) curl += a.cup * (k == 0 ? 3.0f * (0.85f + 0.3f * t) : k == 1 ? 3.5f : 2.5f);
+            else curl += a.cup * (k == 0 ? 0.5f : 2.0f);
             Mat4 R = rotAxisAngle(ax, curl * deg);
             if (k == 0) {
-                // spread: fan out about the palm normal (thumb and index one way, ring and pinky the other)
+                // spread: fan out about the palm normal (thumb and index one way, ring and pinky the other);
+                // a cupped hand fans a little too (the ball's wider than a flat hand)
                 const float w = thumb ? 2.0f : 1.5f - 3.0f * t;
                 const float sgn = dot(cross(h.n, b), h.side) >= 0 ? 1.0f : -1.0f;
-                R = rotAxisAngle(h.n, a.spread * 2.0f * w * sgn * deg) * R;
+                const float spr = a.spread * 2.0f + (thumb ? 0.0f : std::max(0.0f, a.cup) * 0.5f);
+                R = rotAxisAngle(h.n, spr * w * sgn * deg) * R;
                 if (thumb && std::fabs(a.cup) > 1e-4f) {
-                    // the thumb comes across the palm
+                    // the thumb swings round under the ball to face the fingers
                     const float s2 = dot(cross(h.D, b), h.n) >= 0 ? 1.0f : -1.0f;
-                    R = rotAxisAngle(h.D, a.cup * 3.0f * s2 * deg) * R;
+                    R = rotAxisAngle(h.D, a.cup * 4.0f * s2 * deg) * R;
                 }
             }
             const int par = sc.nodeParents[j];
@@ -1107,7 +1265,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
     for (int i = 0; i < nC; i++) { const RigControl& c = g_rig.controls[i]; if (c.joint >= 0 && c.joint < nN && c.con > 0 && c.ikUpper < 0) byNode[c.joint] = i; }
     // controls riding on a joint (fingers on the hand, face on the head) - and everything under them - go after the IK
     std::vector<char> late(nC, 0);
-    for (int i = 0; i < nC; i++) { const int p = ctrlParent(i); late[i] = ctrlFollowNode(i) >= 0 || (p >= 0 && p < i && late[p]); }
+    for (int i = 0; i < nC; i++) { const int p = ctrlParent(i), p0 = g_rig.controls[i].parent; late[i] = ctrlFollowNode(i) >= 0 || (p >= 0 && p < i && late[p]) || (p0 >= 0 && p0 < i && late[p0]); }
     // IK spines (one per rigged character): applied when the walk reaches their first bending joint
     std::vector<int> spineAt(nN, -1);
     std::vector<char> inSpine(nN, 0), spineDone(g_spineIKs.size(), 1);
@@ -1372,6 +1530,16 @@ void rigApply(App& app, std::vector<Mat4>& W) {
                 }
             }
         }
+        // the driven range: a move (out / up / forward, carried by the parent) and a bulge, blended in by the bend
+        if (std::fabs(cr.move[0]) + std::fabs(cr.move[1]) + std::fabs(cr.move[2]) > 1e-7f || std::fabs(cr.bulge - 1.0f) > 1e-4f) {
+            const float w = correctiveDrive(sc, W, cr);
+            if (w > 1e-5f) {
+                const Vec3 d = correctiveMoveWorld(sc, W, cr) * w;
+                nw.m[0][3] += d.x; nw.m[1][3] += d.y; nw.m[2][3] += d.z;
+                const float k = 1.0f + (cr.bulge - 1.0f) * w;
+                for (int r = 0; r < 3; r++) for (int c2 = 0; c2 < 3; c2++) nw.m[r][c2] *= k;
+            }
+        }
         setNodeWorld(sc, W, cr.node, nw);
     }
     // bendy limbs: each bend control sits mid-segment; moving it curves the twist joints of that segment
@@ -1457,6 +1625,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
     if (!g_curves.empty()) curvesUpdate(app, app.nodeWorld);
 }
 
+static void ctrlSegments(const RigControl& c, std::vector<Vec3>& seg);
 // Shapes, as line segments in the control's own space (unit size; flat shapes face along `axis`)
 static void ctrlSegments(const RigControl& c, std::vector<Vec3>& seg) {
     seg.clear();
@@ -1827,14 +1996,15 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         // World / Object (toolbar): rotate and move along the world's axes or the control's own; scale is always its own
         const int hingeK = g_rig.sel < (int)g_rigLook.size() ? (int)std::lround(g_rigLook[g_rig.sel].spare3[1]) : 0;
         const bool hinge = hingeK >= 1 && hingeK <= 3 && app.gizmoOp == 1;
-        if (hinge) op = hingeK == 1 ? ImGuizmo::ROTATE_X : hingeK == 2 ? ImGuizmo::ROTATE_Y : ImGuizmo::ROTATE_Z;
-        const bool core = app.gizmoOp == 1 && !hinge && !g_editShape && hovered && !ImGuizmo::IsUsing() && freeRotateCore(app, cam, origin, g_ctrlWorld[g_rig.sel]);
+        // a hinge shows all three rings (easier to grab), but only its own axis turns it: any drag is kept to
+        // that axis (hingeLimit below), so the other rings / the free-rotate centre give just their share of it
+        const bool core = app.gizmoOp == 1 && !g_editShape && hovered && !ImGuizmo::IsUsing() && freeRotateCore(app, cam, origin, g_ctrlWorld[g_rig.sel]);
         if (core) ImGuizmo::Enable(false);
         // a hinge's one ring is on its own axis (world axes would mean nothing for it)
         bool changed = !g_editShape && ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp == 2 || hinge ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16);
         if (core) ImGuizmo::Enable(true);
         bool freeBusy = false;
-        if (!changed && app.gizmoOp == 1 && !g_editShape && !hinge) {
+        if (!changed && app.gizmoOp == 1 && !g_editShape) {
             Mat4 w = fromGL(m16);
             if (freeRotate(app, dl, cam, origin, w, 2, hovered, !core && (ImGuizmo::IsUsing() || ImGuizmo::IsOver()), freeBusy)) { toGL(w, m16); changed = true; }
         }
@@ -2108,6 +2278,9 @@ static void skinPaintPanel(App& app, Mesh& m, int mi) {
             }
         }
         ImGui::EndChild();
+        // the corrective joints' ranges (the one picked above, if it's a _cor joint)
+        subHeading("Correctives");
+        correctivesPanel(app, app.paint.joint >= 0 && app.paint.joint < (int)m.boneNodes.size() ? m.boneNodes[app.paint.joint] : -1);
         ImGui::TextDisabled("Dim joints have no weight on this mesh yet - pick one to paint onto it.");
     }
 }
@@ -2514,8 +2687,8 @@ void rigControlProperties(App& app) {
     lCombo("Facing", &c.axis, axes, 3);
     lSliderFloat("Size", &c.size, 0.002f, 3.0f, "%.3f m", ImGuiSliderFlags_Logarithmic);
     lColor3("Colour", c.color);
-    lSliderFloat("Opacity", &lk.opacity, 0.05f, 1.0f, "%.2f");
-    lSliderFloat("Thickness", &lk.width, 0.25f, 4.0f, "%.2fx");
+    lSliderFloatR("Opacity", &lk.opacity, 1.0f, 0.05f, 1.0f, "%.2f");
+    lSliderFloatR("Thickness", &lk.width, 1.0f, 0.25f, 4.0f, "%.2fx");
     {
         // Edit shape: the gizmo reshapes the drawing without moving the pivot or the rig's orientation
         if (g_editShape) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
@@ -2523,9 +2696,12 @@ void rigControlProperties(App& app) {
         if (g_editShape) ImGui::PopStyleColor();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Move / rotate / scale the control's drawing with the gizmo (W E R).\nIts pivot, orientation and the joint don't move.");
     }
-    lDragFloat3("Shape turn", lk.rot, 0.5f, -360.0f, 360.0f, "%.0f");
-    lDragFloat3("Shape scale", lk.scl, 0.01f, 0.05f, 20.0f, "%.2f");
-    lDragFloat3("Shape offset", lk.off, std::max(0.0005f, c.size * 0.01f), -10.0f, 10.0f, "%.3f");
+    {
+        static const float z3[3] = { 0, 0, 0 }, o3[3] = { 1, 1, 1 };
+        lDragFloat3R("Shape turn", lk.rot, z3, 0.5f, -360.0f, 360.0f, "%.0f");
+        lDragFloat3R("Shape scale", lk.scl, o3, 0.01f, 0.05f, 20.0f, "%.2f");
+        lDragFloat3R("Shape offset", lk.off, z3, std::max(0.0005f, c.size * 0.01f), -10.0f, 10.0f, "%.3f");
+    }
     {
         int top = lk.xray + 1;
         const char* tops[] = { ctrlDrawnOnTopDefault(i) ? "Auto (on top)" : "Auto (behind meshes)", "Behind meshes", "On top" };
@@ -2550,7 +2726,7 @@ void rigControlProperties(App& app) {
     subHeading("Attributes");
     if (x.kind == 9) {
         auto handAttr = [&](const char* label, const char* chan, float* v) {
-            if (lSliderFloat(label, v, -10.0f, 10.0f, "%.1f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(i) + "." + chan, app.time); }
+            if (lSliderFloatR(label, v, 0.0f, -10.0f, 10.0f, "%.1f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(i) + "." + chan, app.time); }
         };
         handAttr("Fist", "fist", &lk.fist);
         handAttr("Cup", "cup", &lk.cup);
@@ -2596,15 +2772,15 @@ void rigControlProperties(App& app) {
             RigLook& il = rigLook(ik);
             bool st = il.stretch != 0;
             if (lCheckbox("Stretchy", &st)) { il.stretch = st ? 1 : 0; app.timeJumped = true; }
-            if (lSliderFloat("Upper length", &il.upperLen, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".upperLen", app.time); }
-            if (lSliderFloat("Lower length", &il.lowerLen, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".lowerLen", app.time); }
+            if (lSliderFloatR("Upper length", &il.upperLen, 1.0f, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".upperLen", app.time); }
+            if (lSliderFloatR("Lower length", &il.lowerLen, 1.0f, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".lowerLen", app.time); }
         }
         if (kx.kind == 8) {
-            if (lSliderFloat("Foot roll", &kx.roll, -60.0f, 90.0f, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".roll", app.time); }
+            if (lSliderFloatR("Foot roll", &kx.roll, 0.0f, -60.0f, 90.0f, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".roll", app.time); }
             helpMarker("Like a Maya reverse foot: 0-30 rolls onto the ball (heel up, toes planted - a foot peel), 30-60 hands over to the tip of the toes, past 60 up on the tip; negative rocks back on the heel. Ball / Toe / Heel roll add on top.");
             RigLook& fl = rigLook(ik);
             auto footAttr = [&](const char* label, const char* chan, float* v, float lo, float hi) {
-                if (lSliderFloat(label, v, lo, hi, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + "." + chan, app.time); }
+                if (lSliderFloatR(label, v, 0.0f, lo, hi, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + "." + chan, app.time); }
             };
             footAttr("Ball roll", "ballRoll", &fl.spare2[0], -30.0f, 90.0f);
             footAttr("Toe roll", "toeRoll", &fl.spare2[1], 0.0f, 90.0f);
@@ -2649,6 +2825,67 @@ void rigControlProperties(App& app) {
     if (ImGui::Button("Key (S)")) keyObject(app, "ctrl:" + std::to_string(i), -1);
     ImGui::SameLine();
     if (ImGui::Button("Delete")) { deleteControl(i); app.timeJumped = true; }
+}
+
+
+// Correctives (Maya: the _cor joints' set driven keys): where each one starts and ends its move as its joint bends,
+// how far it moves and how much it swells. Edits go to the other side's twin too.
+static void correctivesPanel(App& app, int pickedNode) {
+    Scene& sc = app.scene;
+    if (g_correctives.empty()) { ImGui::TextDisabled("No corrective joints (tick Corrective joints and Rebuild rig)."); return; }
+    static int sel = 0;
+    static int lastPicked = -1;
+    static bool mirror = true;
+    if (pickedNode != lastPicked) {
+        lastPicked = pickedNode;
+        for (int k = 0; k < (int)g_correctives.size(); k++) if (g_correctives[k].node == pickedNode) sel = k;
+    }
+    sel = std::clamp(sel, 0, (int)g_correctives.size() - 1);
+    auto nameOf = [&](int k) { const int n = g_correctives[k].node; return n >= 0 && n < (int)sc.nodeNames.size() ? sc.nodeNames[n] : std::string("?"); };
+    if (lBeginCombo("Joint", nameOf(sel).c_str())) {
+        for (int k = 0; k < (int)g_correctives.size(); k++) if (ImGui::Selectable(nameOf(k).c_str(), k == sel)) sel = k;
+        ImGui::EndCombo();
+    }
+    helpMarker("Pick a _cor joint here, or in the joint list above.");
+    RigCorrective& cr = g_correctives[sel];
+    const RigCorrective before = cr;
+    const float now = correctiveAngleDeg(sc, app.nodeWorld, cr);
+    ImGui::TextDisabled("Bend now: %.0f deg  -  %.0f%% of its move", now, 100.0f * correctiveDrive(sc, app.nodeWorld, cr));
+    bool ch = false;
+    ch |= lSliderFloatR("Starts at", &cr.spare[0], 0.0f, 0.0f, 170.0f, "%.0f deg");
+    helpMarker("Min: below this bend it sits where it was built.");
+    ch |= lSliderFloatR("Full at", &cr.maxAngle, 90.0f, 5.0f, 180.0f, "%.0f deg");
+    helpMarker("Max: by this bend it has made its whole move (and holds past it).");
+    if (ImGui::SmallButton("Starts here")) { cr.spare[0] = std::min(now, cr.maxAngle - 1.0f); ch = true; }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Full here")) { cr.maxAngle = std::max(now, cr.spare[0] + 1.0f); ch = true; }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Pose the limb, then set the range from the bend it's at now");
+    float cm[3] = { cr.move[0] * 100.0f, cr.move[1] * 100.0f, cr.move[2] * 100.0f };
+    static const float z3[3] = { 0, 0, 0 };
+    if (lDragFloat3R("Move (cm)", cm, z3, 0.05f, -30.0f, 30.0f, "%.2f")) { for (int k = 0; k < 3; k++) cr.move[k] = cm[k] / 100.0f; ch = true; }
+    helpMarker("At the full bend: out from the body, up, forward (it turns with the bone it rides on).");
+    ch |= lSliderFloatR("Bulge", &cr.bulge, 1.0f, 0.5f, 2.0f, "%.2fx");
+    helpMarker("How much the skin around it swells (over 1) or shrinks (under 1) at the full bend.");
+    ch |= lSliderFloatR("Follow", &cr.follow, cr.mode == 1 ? 0.2f : 0.5f, 0.0f, 1.0f, "%.2f");
+    helpMarker(cr.mode == 1 ? "How much it goes with the arm (0: stays on the ribcage, 1: goes with the arm)." : "Share of the joint's turn it takes (0.5: half way, Maya's half-way pivot).");
+    if (cr.mode == 0) {
+        float pc = cr.push * 100.0f;
+        if (lSliderFloatR("Push out (cm)", &pc, 0.0f, -5.0f, 5.0f, "%.2f")) { cr.push = pc / 100.0f; ch = true; }
+        helpMarker("Out of the crease per 90 degrees of bend (negative: into it).");
+    }
+    lCheckbox("Same on the other side", &mirror);
+    if (ch) {
+        app.timeJumped = true;
+        if (mirror) {
+            const std::string tw = mirrorJointName(nameOf(sel));
+            for (RigCorrective& o : g_correctives) {
+                if (&o == &cr || o.node < 0 || o.node >= (int)sc.nodeNames.size() || sc.nodeNames[o.node] != tw) continue;
+                o.follow = cr.follow; o.push = cr.push; o.maxAngle = cr.maxAngle; o.bulge = cr.bulge;
+                std::memcpy(o.move, cr.move, sizeof(o.move)); o.spare[0] = cr.spare[0];
+            }
+        }
+    }
+    (void)before;
 }
 
 // The Scene panel's "Rig controls": a tree by parent, with eye toggles; clicking selects the control
@@ -2697,6 +2934,13 @@ void rigControlsTree(App& app) {
         ImGui::PopID();
         if (open[i]) for (int k : kids[i]) row(k, depth + 1);
     };
+    if (!g_sceneFilter.empty()) {
+        // searching: the matching controls as a flat list
+        std::vector<std::vector<int>> none(n);
+        kids.swap(none);
+        for (int i = 0; i < n; i++) if (!sceneFilterHides(g_rig.controls[i].name)) row(i, 0);
+        return;
+    }
     for (int r : roots) row(r, 0);
 }
 
@@ -2812,4 +3056,18 @@ void rigRemoveOwner(App& app, int owner) {
     g_rig.sel = -1;
     g_keyDirty = true; g_keyApplied.clear(); g_keyAppliedM.clear();
     rigControlWorlds();
+}
+
+
+// Is any of the control (its pivot or a point along its drawing) inside? (box select: Maya picks a curve if any of it is in the box)
+bool ctrlTouches(int i, const std::function<bool(const Vec3&)>& inside) {
+    if (i < 0 || i >= (int)g_rig.controls.size() || i >= (int)g_ctrlWorld.size()) return false;
+    const Mat4& w = g_ctrlWorld[i];
+    if (inside(w.translation())) return true;
+    const RigControl& c = g_rig.controls[i];
+    std::vector<Vec3> seg;
+    ctrlSegments(c, seg);
+    const Mat4 SM = shapeMatrix(rigLook(i));
+    for (size_t k = 0; k < seg.size(); k++) if (inside(w.transformPoint(SM.transformPoint(seg[k] * c.size)))) return true;
+    return false;
 }

@@ -579,7 +579,7 @@ void viewportWindow(App& app) {
                 std::vector<char> hid; rigModeHidden(hid);
                 std::vector<int> ch;
                 for (int i = 0; i < (int)g_rig.controls.size(); i++)
-                    if (g_rig.controls[i].visible && !(i < (int)hid.size() && hid[i]) && inside(g_ctrlWorld[i].translation())) ch.push_back(i);
+                    if (g_rig.controls[i].visible && !(i < (int)hid.size() && hid[i]) && ctrlTouches(i, inside)) ch.push_back(i);
                 if (!ch.empty()) {
                     if (!io.KeyCtrl) g_rigMulti.clear();
                     else if (g_rigMulti.empty() && g_rig.sel >= 0) g_rigMulti.push_back(g_rig.sel);

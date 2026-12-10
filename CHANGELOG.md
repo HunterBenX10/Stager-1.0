@@ -1,6 +1,15 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Corrective ranges (min / max):** *Skin weights > Correctives* edits each _cor joint: **Starts at** / **Full at** (the bend range, with *Starts here* / *Full here* to take it from the pose), **Move** (out, up, forward at the full bend), **Bulge** (the skin around it swells or shrinks), **Follow** and **Push out**. Edits go to the other side's twin too. Picking a _cor joint in the joint list opens it.
+- **Biceps, triceps and chest correctives:** new rigs get **bicep_l/r_cor** (bulges forward as the elbow bends), **tricep_l/r_cor**, and **chest_l/r_cor**, which keeps the nipple area on the ribcage while the arm lifts; the pec corrective sits by the armpit and goes further with the arm.
+- **Rebuild rig keeps painted weights** (*Keep painted weights*, on): each mesh gets its painting back joint by joint name; new joints keep the share the fresh bind gives them.
+- **Elbow / knee:** all three rotate rings are back so it's easy to grab, but only the hinge axis turns it.
+- **Cup** now shapes the hand round a ball: every finger joint curves, the fingers fan a little and the thumb comes round to face them.
+- **Head World space** works like a Maya orient space: the head stays on the neck and only its turn is held to the world (Chest / COG the same). Zeroed out, it's the built pose in any space.
+- **Box select** picks every control any part of which is in the box, not only those whose pivot is.
+- **Reset arrows** (like Unreal's Reset to Default) beside the control's look, hand and foot attributes, IK lengths, the correctives and the Transform fields, shown while a value isn't its default.
+- **Scene panel search** (Ctrl+F): type part of a name to list matching meshes, joints, controls, lights and cameras.
 - **IK / FK switching keeps the pose and stays:** switching an arm or leg snaps the other set onto the pose and keys it (when the controls are animated or Auto key is on), so the switch no longer lands on top of the old IK / FK keys. Switching to IK starts the reverse foot flat; a straight limb's pole stays on the side it was on.
 - **Mirrored behaviour on the right side:** after a (re)build, the right side's FK controls (clavicle, arm, leg, fingers) and IK hand face as the mirror of the left's, so the same rotation on both sides moves both arms out (or in, or forward) together, like a Maya rig mirrored with Behavior. Finger curls work in the control's own space either way.
 - **Leg poles:** follow their IK foot by default, with *Space* to switch to World or the COG; they no longer end up on top of each other when the knees bend a little inward.

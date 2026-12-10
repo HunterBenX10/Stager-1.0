@@ -3,6 +3,13 @@
 
 // Outliner + Details
 inline int g_selJoint = -1;
+// the Scene panel's search (lower case): rows whose names don't hold it hide
+inline std::string g_sceneFilter;
+inline bool sceneFilterHides(const char* name) {
+    if (g_sceneFilter.empty() || !name) return false;
+    std::string n = name; for (char& ch : n) ch = (char)std::tolower((unsigned char)ch);
+    return n.find(g_sceneFilter) == std::string::npos;
+}
 // One outliner row: icon + name, with optional eye / lock toggles on the right.
 struct ClipPayload { const Scene* scene; int clip; };   // drag a clip (Outliner, Sequencer palette)
 

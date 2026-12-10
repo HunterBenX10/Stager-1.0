@@ -1,3 +1,4 @@
+#include <cmath>
 // Shared widgets: labelled rows, sections, icons, eyedropper, workspaces.
 #include "StagerApp.h"
 
@@ -223,6 +224,48 @@ bool lCombo(const char* l, int* v, const char* const items[], int n) { leftLabel
 bool lBeginCombo(const char* l, const char* preview) { leftLabel(l); return ImGui::BeginCombo(hiddenId(l), preview); }
 
 bool lDragFloat3(const char* l, float* v, float speed, float a, float b, const char* fmt) { leftLabel(l); return ImGui::DragFloat3(hiddenId(l), v, speed, a, b, fmt); }
+
+// A small circular arrow; the space is kept even while it's hidden so the field beside it doesn't jump
+bool resetArrow(const char* id, bool show) {
+    const float h = ImGui::GetFrameHeight();
+    ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+    if (!show) { ImGui::Dummy(ImVec2(h, h)); return false; }
+    ImGui::PushID(id);
+    const bool hit = ImGui::InvisibleButton("##reset", ImVec2(h, h));
+    ImGui::PopID();
+    const bool hov = ImGui::IsItemHovered();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 col = hov ? IM_COL32(255, 214, 90, 255) : IM_COL32(200, 170, 80, 230);
+    if (hov) dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 25), 3.0f);
+    const float r = h * 0.26f;
+    dl->PathArcTo(c, r, 3.14159f * 0.15f, 3.14159f * 1.65f, 14);
+    dl->PathStroke(col, 0, 1.6f);
+    // the arrow head at the arc's start, pointing back round
+    const float t = 3.14159f * 0.15f;
+    const ImVec2 tip(c.x + std::cos(t) * r, c.y + std::sin(t) * r);
+    dl->AddTriangleFilled(ImVec2(tip.x + r * 0.55f, tip.y - r * 0.15f), ImVec2(tip.x - r * 0.45f, tip.y - r * 0.35f), ImVec2(tip.x + r * 0.05f, tip.y + r * 0.6f), col);
+    if (hov) ImGui::SetTooltip("Reset to default");
+    return hit;
+}
+
+bool lSliderFloatR(const char* l, float* v, float def, float a, float b, const char* fmt, ImGuiSliderFlags fl) {
+    leftLabel(l);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x);
+    bool ch = ImGui::SliderFloat(hiddenId(l), v, a, b, fmt, fl);
+    if (resetArrow(l, std::fabs(*v - def) > 1e-5f)) { *v = def; ch = true; }
+    return ch;
+}
+
+bool lDragFloat3R(const char* l, float* v, const float* def, float speed, float a, float b, const char* fmt) {
+    leftLabel(l);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x);
+    bool ch = ImGui::DragFloat3(hiddenId(l), v, speed, a, b, fmt);
+    const bool diff = std::fabs(v[0] - def[0]) + std::fabs(v[1] - def[1]) + std::fabs(v[2] - def[2]) > 1e-5f;
+    if (resetArrow(l, diff)) { v[0] = def[0]; v[1] = def[1]; v[2] = def[2]; ch = true; }
+    return ch;
+}
 
 bool lInputText(const char* l, char* buf, size_t n) { leftLabel(l); return ImGui::InputText(hiddenId(l), buf, n); }
 

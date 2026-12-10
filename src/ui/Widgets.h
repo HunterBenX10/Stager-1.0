@@ -89,6 +89,10 @@ bool lSliderInt(const char* l, int* v, int a, int b, const char* fmt = "%d");
 bool lCombo(const char* l, int* v, const char* const items[], int n);
 bool lBeginCombo(const char* l, const char* preview);
 bool lDragFloat3(const char* l, float* v, float speed, float a, float b, const char* fmt);
+// The same with a reset arrow on the right (Unreal: Reset to Default) - shown while the value isn't its default
+bool resetArrow(const char* id, bool show);
+bool lSliderFloatR(const char* l, float* v, float def, float a, float b, const char* fmt = "%.2f", ImGuiSliderFlags fl = 0);
+bool lDragFloat3R(const char* l, float* v, const float* def, float speed, float a, float b, const char* fmt);
 bool lInputText(const char* l, char* buf, size_t n);
 bool lInputInt(const char* l, int* v);
 bool lInputInt2(const char* l, int* v);

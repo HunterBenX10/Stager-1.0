@@ -126,7 +126,16 @@ struct RigCorrective {
     Mat4 restLocal = Mat4::identity();    // rest, relative to parent
     int mode = 0;
     Mat4 restLocal2 = Mat4::identity();   // rest, relative to pivot (mode 1)
+    // driven range (Maya: set driven key min / max): at rest the joint sits where it was built; at `maxAngle`
+    // degrees of the pivot's bend it has moved by `move` (metres: out from the body, up, forward - carried by
+    // its parent) and grown by `bulge` (1 = none). In between it blends; past it, it holds.
+    float maxAngle = 90.0f;
+    float move[3] = { 0, 0, 0 };
+    float bulge = 1.0f;
+    float spare[4] = { 0, 0, 0, 0 };
 };
+// the 1.1 beta layout (saved under "RCOR")
+struct RigCorrectiveV1 { int node, parent, pivot, child; float follow, push; Mat4 restLocal; int mode; Mat4 restLocal2; };
 inline std::vector<RigCorrective> g_correctives;
 // more controls picked with Shift / Ctrl + click (g_rig.sel is the one the gizmo sits on)
 inline std::vector<int> g_rigMulti;

@@ -1,4 +1,7 @@
 #pragma once
+#include <set>
+#include <functional>
+#include <string>
 // Rig controls, constraints, IK and skin binding.
 
 inline std::vector<Mat4> g_ctrlWorld;
@@ -6,10 +9,18 @@ inline float g_ctrlThick = 1.0f;
 
 bool bindSkin(App& app, int mi);
 void unbindSkin(App& app, int mi);
+// a mesh's weights by joint name, so a rebuilt skeleton can take them back (painting kept across Rebuild rig)
+struct SkinByName { size_t nv = 0; std::vector<std::vector<std::pair<std::string, float>>> w; std::vector<Vec3> pos; std::set<std::string> names; };
+bool skinSaveByName(App& app, int mi, SkinByName& out);
+bool skinRestoreByName(App& app, int mi, int owner, const SkinByName& in);
+struct RigCorrective;
+float correctiveDrive(const Scene& sc, const std::vector<Mat4>& W, const RigCorrective& cr);
+Vec3 correctiveMoveWorld(const Scene& sc, const std::vector<Mat4>& W, const RigCorrective& cr);
 Mat4 rotBetween(Vec3 a, Vec3 b);
 Mat4 orthoNormal(Mat4 m);
 Mat4 ctrlParentWorld(int i);
 void rigControlWorlds();
+bool ctrlTouches(int i, const std::function<bool(const Vec3&)>& inside);
 void nodeOrder(const Scene& sc);
 void setNodeWorld(const Scene& sc, std::vector<Mat4>& W, int node, const Mat4& nw);
 void rigApply(App& app, std::vector<Mat4>& W);

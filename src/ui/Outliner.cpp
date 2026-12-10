@@ -231,6 +231,12 @@ static const char* g_rowDropType = nullptr;
 
 static bool outlinerRow(const char* id, int icon, const char* label, bool selected, float indent, bool* visible = nullptr, bool* locked = nullptr,
                         const char* tip = nullptr, bool* rightClicked = nullptr) {
+    // searching: a leaf row that doesn't match isn't drawn (folders stay, so what matches inside them shows)
+    if (!g_rowOpen && sceneFilterHides(label)) {
+        if (rightClicked) *rightClicked = false;
+        g_rowDragType = nullptr; g_rowDropType = nullptr; g_rowDropped.clear(); g_rowTag = nullptr;
+        return false;
+    }
     const float dpi = ImGui::GetStyle().FontScaleDpi;
     const float h = ImGui::GetTextLineHeight() + 4 * dpi;
     const float iconSz = h - 4 * dpi;
@@ -365,10 +371,12 @@ static void transformFields(App& app) {
     toGL(*xform * anchor, m);
     ImGuizmo::DecomposeMatrixToComponents(m, t, r, sc);
     bool changed = false;
-    changed |= lDragFloat3("Position", t, 0.01f, 0, 0, "%.3f");
+    static const float z3[3] = { 0, 0, 0 }, o3[3] = { 1, 1, 1 };
+    if (app.selKind == App::SelLight) changed |= lDragFloat3("Position", t, 0.01f, 0, 0, "%.3f");
+    else changed |= lDragFloat3R("Position", t, z3, 0.01f, 0, 0, "%.3f");
     if (app.selKind != App::SelLight) {
-        changed |= lDragFloat3("Rotation", r, 0.5f, 0, 0, "%.1f");
-        changed |= lDragFloat3("Scale", sc, 0.01f, 0.001f, 1000.0f, "%.3f");
+        changed |= lDragFloat3R("Rotation", r, z3, 0.5f, 0, 0, "%.1f");
+        changed |= lDragFloat3R("Scale", sc, o3, 0.01f, 0.001f, 1000.0f, "%.3f");
     }
     if (changed) {
         ImGuizmo::RecomposeMatrixFromComponents(t, r, sc, m);
@@ -1031,7 +1039,15 @@ void outlinerWindow(App& app) {
         if (ImGui::BeginPopup("##addpopup")) { addMenuItems(app); ImGui::EndPopup(); }
         if (icon("##imp", 1, "Import FBX / OBJ")) importDialog(app);
         if (app.multi.size() > 1 && icon("##grp", 2, "Group selected (Ctrl+G)")) newGroup(app, app.multiKind, app.multi);
-        ImGui::NewLine();
+        // search (Ctrl+F): meshes, joints, controls, lights, cameras... by name
+        static char search[96] = "";
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false)) ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##scenesearch", "Search (Ctrl+F)", search, sizeof(search));
+        if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)) search[0] = 0;
+        g_sceneFilter = search;
+        while (!g_sceneFilter.empty() && g_sceneFilter.back() == ' ') g_sceneFilter.pop_back();
+        for (char& ch : g_sceneFilter) ch = (char)std::tolower((unsigned char)ch);
     }
 
     float treeH = std::max(140.0f * dpi, ImGui::GetContentRegionAvail().y * 0.5f);
@@ -1083,13 +1099,17 @@ void outlinerWindow(App& app) {
                 g_rowOpen = &showJoints; g_rowTag = "Joints";
                 if (outlinerRow("skel", Icon_skeleton, label, false, 18 * dpi, &app.settings.showJoints, nullptr, "Click to list the joints (the eye shows them in the viewport)"))
                     showJoints = !showJoints;
-                if (showJoints) {
-                    float h = std::min((float)sc.joints.size(), 12.0f) * ImGui::GetTextLineHeightWithSpacing() + 4;
+                // searching opens the joint list to what matches
+                std::vector<int> jl;
+                for (int j = 0; j < (int)sc.joints.size(); j++) if (!sceneFilterHides(sc.joints[j].name.c_str())) jl.push_back(j);
+                if ((showJoints || !g_sceneFilter.empty()) && !jl.empty()) {
+                    float h = std::min((float)jl.size(), 12.0f) * ImGui::GetTextLineHeightWithSpacing() + 4;
                     ImGui::BeginChild("##joints", ImVec2(0, h), ImGuiChildFlags_None);
                     ImGuiListClipper clip;
-                    clip.Begin((int)sc.joints.size());
+                    clip.Begin((int)jl.size());
                     while (clip.Step())
-                        for (int j = clip.DisplayStart; j < clip.DisplayEnd; j++) {
+                        for (int jr = clip.DisplayStart; jr < clip.DisplayEnd; jr++) {
+                            const int j = jl[jr];
                             const Joint& jt = sc.joints[j];
                             ImGui::PushID(j);
                             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 20 * dpi + std::min(jt.depth, 10) * 5.0f * dpi);
