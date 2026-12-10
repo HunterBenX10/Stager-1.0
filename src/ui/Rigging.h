@@ -58,3 +58,7 @@ void hingeLimit(int i, Mat4& local);
 void rigSelectAllControls();
 bool bindSkinToJoint(App& app, int mi, int joint);
 int addControl(App& app, int node, int con, int shape, float size, const char* suffix);
+extern std::map<int, Mat4> g_ctrlOverride;
+bool constraintsApply(App& app, std::vector<Mat4>& W, int drivenKind);
+void constraintsPanel(App& app);
+void constraintsVisit(Archive& ar);

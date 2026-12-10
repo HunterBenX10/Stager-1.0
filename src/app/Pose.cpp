@@ -267,6 +267,7 @@ void computePose(App& app, double time, float turntableDegrees) {
     rigApply(app, app.nodeWorld);
     ragdollApply(app, time, app.nodeWorld);
     applyAttachments(app, time, !app.job.active && !app.bake.active);
+    constraintsApply(app, app.nodeWorld, 2);   // meshes following constraints
     if (app.settings.smear && app.scene.currentClip >= 0) {
         app.scene.evaluate(time - 1.0 / std::max(1.0, app.scene.fps), app.prevNodeWorld);
         for (size_t i = 0; i < app.prevNodeWorld.size(); i++) app.prevNodeWorld[i] = ((int)i < mainN ? r : spin) * app.prevNodeWorld[i];

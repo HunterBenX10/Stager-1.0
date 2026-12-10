@@ -273,6 +273,8 @@ void drawUI(App& app) {
                 if (ImGui::MenuItem("Turnaround sheet", nullptr, false, !app.job.active)) renderTurnaround(app);
                 ImGui::Separator();
                 if (ImGui::MenuItem("Web viewer (.html)...")) exportWebViewerDialog(app);
+                if (ImGui::MenuItem("Character (FBX: meshes, skeleton, skin)...")) exportCharacterDialog(app);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The rigged character for Maya, Unreal, Blender: every visible mesh, the skeleton and the skin weights, at the bind pose.");
                 if (ImGui::MenuItem("Animation (FBX)...", nullptr, false, !app.scene.joints.empty())) exportAnimationDialog(app);
                 if (ImGui::MenuItem("Unreal Control Rig (Python)...", nullptr, false, !g_rig.controls.empty())) exportControlRigDialog(app);
                 ImGui::EndMenu();

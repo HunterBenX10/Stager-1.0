@@ -49,6 +49,22 @@ inline std::vector<RigControlX> g_rigX;
 // offset groups (Maya's zero / offset group above each control): where a control's channels read zero.
 // A control's world = its parent's world * zero * local, so a built rig's controls start at 0 0 0.
 inline std::vector<Mat4> g_ctrlZero;
+// General constraints (Maya's parent / point / orient / scale / aim): any joint, control or mesh follows
+// one or more targets, blended by weight. References keep a name so they survive renumbering.
+struct RigRef { int kind = -1; int index = -1; char name[64] = {}; };   // kind: 0 joint (node), 1 control, 2 mesh
+struct RigConstraint {
+    int type = 0;                 // 0 parent, 1 point, 2 orient, 3 scale, 4 aim
+    RigRef driven;
+    RigRef tgt[4];
+    float w[4] = { 1, 1, 1, 1 };
+    Mat4 off[4];                  // maintain offset: the driven's place relative to each target when made
+    int nT = 0;
+    int maintain = 1;
+    int aimAxis = 0, upAxis = 1;  // 0..5: +X +Y +Z -X -Y -Z
+    int on = 1;
+    int pad = 0;
+};
+inline std::vector<RigConstraint> g_constraints;
 // selection mask (Rig workspace): a click on the body picks the mesh too (for painting its weights), not just controls
 inline bool g_rigPickMeshes = false;
 inline const Mat4& ctrlZero(int i) { static const Mat4 I = Mat4::identity(); return i >= 0 && i < (int)g_ctrlZero.size() ? g_ctrlZero[i] : I; }

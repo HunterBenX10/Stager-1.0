@@ -501,11 +501,18 @@ void rigFreezeOffsets(int first) {
     rigControlWorlds();
 }
 
+// constrained controls: where their constraints put them this frame (they don't follow their parents)
+std::map<int, Mat4> g_ctrlOverride;
+
 void rigControlWorlds() {
     g_ctrlWorld.resize(g_rig.controls.size());
-    for (size_t i = 0; i < g_rig.controls.size(); i++) g_ctrlWorld[i] = ctrlParentWorld((int)i) * g_rig.controls[i].local;
+    auto one = [&](size_t i) {
+        auto ov = g_ctrlOverride.find((int)i);
+        g_ctrlWorld[i] = ov != g_ctrlOverride.end() ? ov->second : ctrlParentWorld((int)i) * g_rig.controls[i].local;
+    };
+    for (size_t i = 0; i < g_rig.controls.size(); i++) one(i);
     // controls whose parent comes later in the list (a leg's pole riding on its IK foot): once more
-    for (size_t i = 0; i < g_rig.controls.size(); i++) if (ctrlParent((int)i) > (int)i) g_ctrlWorld[i] = ctrlParentWorld((int)i) * g_rig.controls[i].local;
+    for (size_t i = 0; i < g_rig.controls.size(); i++) if (ctrlParent((int)i) > (int)i) one(i);
 }
 
 // Mirrored behaviour (Maya's "Behavior" mirror): a right-side control's axes are its left twin's, mirrored
@@ -987,7 +994,12 @@ static void applySpineIK(App& app, std::vector<Mat4>& W, const RigSpineIK& sp, s
 
 void rigApply(App& app, std::vector<Mat4>& W) {
     g_curW = &W;
-    if (!g_rig.on || (g_rig.controls.empty() && g_curves.empty())) { g_ctrlWorld.clear(); rigControlWorlds(); if (!g_curves.empty()) curvesUpdate(app, app.nodeWorld); return; }
+    g_ctrlOverride.clear();
+    if (!g_rig.on || (g_rig.controls.empty() && g_curves.empty())) {
+        g_ctrlWorld.clear(); rigControlWorlds(); if (!g_curves.empty()) curvesUpdate(app, app.nodeWorld);
+        constraintsApply(app, W, 0);
+        return;
+    }
     const Scene& sc = app.scene;
     nodeOrder(sc);
     const int nN = (int)W.size();
@@ -1033,6 +1045,8 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         }
     }
     rigControlWorlds();
+    // controls following constraints (their targets as they are now), then everything under them
+    if (constraintsApply(app, W, 1)) rigControlWorlds();
     // curves first (their points ride on controls), then again for controls on motion paths
     curvesUpdate(app, W);
     if (!g_curvePaths.empty()) { rigControlWorlds(); curvesUpdate(app, W); }
@@ -1386,6 +1400,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         }
     }
     if (!g_curveAttach.empty()) { curvesUpdate(app, W); curvesApplyAttach(app, W); }
+    constraintsApply(app, W, 0);   // joints following constraints, last (after IK, twists, ribbons)
     // the curves as they'll be drawn (never left pointing at a temporary pose)
     if (!g_curves.empty()) curvesUpdate(app, app.nodeWorld);
 }
@@ -2030,6 +2045,7 @@ void riggingWindow(App& app) {
         endSection();
     }
     rigControlsPanel(app);
+    constraintsPanel(app);
     if (!g_rig.controls.empty() && beginSection("Animation", false)) {
         subHeading("Inbetweening");
         inbetweenPanel(app);

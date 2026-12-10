@@ -4,3 +4,4 @@
 void exportAnimationDialog(App& app);
 void importAnimationDialog(App& app);
 void takeSnapshot(App& app);
+void exportCharacterDialog(App& app);

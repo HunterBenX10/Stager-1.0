@@ -50,6 +50,8 @@ add_executable(Stager WIN32
   src/ui/Rigging.cpp
   src/ui/Curves.cpp
   src/ui/Annotate.cpp
+  src/ui/Constraints.cpp
+  src/io/FbxSkinExport.cpp
   src/app/Inbetween.cpp
   src/app/AppLog.cpp
   src/app/ScriptEditor.cpp
