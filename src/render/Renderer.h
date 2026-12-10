@@ -63,7 +63,7 @@ struct RenderSettings {
     float toonSpecSoftness = 0.01f;   // edge width of the toon highlight
 
     bool shadows = true;
-    int shadowSize = 2048;
+    int shadowSize = 4096;
     int shadowSoftness = 1;       // PCF radius in texels
     bool groundShadow = true;
     float groundShadowOpacity = 1.0f;
@@ -324,6 +324,13 @@ private:
     ID3D11SamplerState *m_sampLinear = nullptr, *m_sampShadow = nullptr;
 
     ID3D11Texture2D* m_shadowTex = nullptr;
+    // soft shadows: the shadow map's depth as exponential moments (EVSM), mip-mapped, so a wide penumbra
+    // is a smooth pre-filtered blur instead of a few scattered samples
+    ID3D11Texture2D* m_momTex = nullptr;
+    ID3D11RenderTargetView* m_momRTV = nullptr;
+    ID3D11ShaderResourceView* m_momSRV = nullptr;
+    ID3D11PixelShader* m_psMoments = nullptr;
+    int m_momSize = 0;
     ID3D11DepthStencilView* m_shadowDSV = nullptr;
     ID3D11ShaderResourceView* m_shadowSRV = nullptr;
     int m_shadowSize = 0;

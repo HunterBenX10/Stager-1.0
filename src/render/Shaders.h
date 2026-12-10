@@ -133,6 +133,7 @@ float SheenV(float NdotV, float NdotL)
 
 Texture2D gBaseTex : register(t0);
 Texture2D<float> gShadowMap : register(t1);
+Texture2D<float4> gShadowMoments : register(t22);   // EVSM: e^(c+ d), e^(2c+ d), -e^(-c- d), e^(-2c- d), mip-mapped
 StructuredBuffer<float4> gPalette : register(t2);
 Texture2D gNormalTex : register(t3);
 Texture2D gOrmTex : register(t4);
@@ -438,8 +439,29 @@ static const float2 kPoisson[16] = {
     float2(0.4432, -0.9751), float2(0.5374, -0.4737), float2(-0.2650, -0.4189), float2(0.7920, 0.1909),
     float2(-0.2419, 0.9971), float2(-0.8141, 0.9144), float2(0.1998, 0.7864), float2(0.1438, -0.1410) };
 
+// EVSM (exponential variance shadow maps): pre-filtered, so a soft edge is a smooth blur at any width
+static const float kEvsmPos = 40.0, kEvsmNeg = 8.0;
+float2 EvsmWarp(float d) { return float2(exp(kEvsmPos * d), -exp(-kEvsmNeg * d)); }
+float Chebyshev(float2 m, float t, float minVar)
+{
+    float var = max(m.y - m.x * m.x, minVar);
+    float dd = t - m.x;
+    float p = var / (var + dd * dd);
+    return t <= m.x ? 1.0 : p;
+}
+float EvsmVisibility(float4 m, float d)
+{
+    float2 w = EvsmWarp(d);
+    float dp = 2e-4 * kEvsmPos * w.x, dn = 2e-4 * kEvsmNeg * abs(w.y);
+    float pv = Chebyshev(m.xy, w.x, dp * dp);
+    float nv = Chebyshev(m.zw, w.y, dn * dn);
+    float v = min(pv, nv);
+    return saturate((v - 0.15) / 0.85);   // trims the faint light bleed where shadows overlap
+}
+
 // Soft shadows (PCSS): the further the shadow is from what casts it, and the bigger the light,
-// the softer its edge - like a real area light.
+// the softer its edge - like a real area light. Sharp contact edges from the depth map (PCF), wide soft
+// edges from the pre-blurred moments, so a big soft light gives clean, smooth shadows instead of grain.
 float ShadowFactor(float3 worldPos, float3 n, float2 screen)
 {
     if (gShadowParams.w < 0.5) return 1.0;
@@ -453,38 +475,45 @@ float ShadowFactor(float3 worldPos, float3 n, float2 screen)
     float angle = IGN(screen) * 6.2831853;
     float2x2 rot = float2x2(cos(angle), -sin(angle), sin(angle), cos(angle));
 
-    // 1) Blocker search
-    float searchR = clamp(k * 0.15, 1.5, 120.0);
-    float size = 1.0 / texel;
-    float blockSum = 0, blockN = 0;
-    [unroll] for (int b = 0; b < 16; b++)
-    {
-        float2 o = mul(rot, kPoisson[b]) * searchR * texel;
-        float d = gShadowMap.SampleLevel(gClamp, uv + o, 0);
-        if (d < depth) { blockSum += d; blockN += 1; }
+    // 1) How far the blockers are: averaged over the search area from the blurred moments (smooth, no
+    //    per-pixel guessing), the way Variance Soft Shadow Mapping estimates it
+    float searchR = clamp(k * 0.15, 1.5, 160.0);
+    uint mw, mh, mlev; gShadowMoments.GetDimensions(0, mw, mh, mlev);
+    float momScale = mw * texel;   // moments texels per shadow-map texel
+    float lodS = log2(max(searchR * momScale * 2.0, 1.0));
+    float4 ms = gShadowMoments.SampleLevel(gClamp, uv, lodS);
+    float wr = EvsmWarp(depth).x;
+    float dsr = 2e-4 * kEvsmPos * wr;
+    float pLit = Chebyshev(ms.xy, wr, dsr * dsr);
+    float pen;
+    if (pLit > 0.995) {
+        // nothing around blocks it - but a fine detail may still: check the depth map right here
+        float d0 = gShadowMap.SampleLevel(gClamp, uv, 0);
+        if (d0 >= depth) return 1.0;
+        pen = 1.0;
+    } else {
+        float zb = (ms.x - pLit * wr) / max(1.0 - pLit, 1e-4);
+        float blocker = log(max(zb, 1e-6)) / kEvsmPos;
+        blocker = min(blocker, depth);
+        pen = clamp((depth - blocker) * k, 1.0, 160.0);
     }
-    if (blockN < 0.5) return 1.0;
-    float blocker = blockSum / blockN;
-    float pen = clamp((depth - blocker) * k, 1.0, 160.0);
 
-    // 2) Filter with a radius matching the penumbra (twice the taps when it's wide, so big soft
-    //    shadows stay smooth)
-    float sum = 0;
-    [unroll] for (int s = 0; s < 16; s++)
+    // 2) Sharp part: PCF on the depth map (crisp contact shadows, fine detail)
+    float sharp = 0;
     {
-        float2 o = mul(rot, kPoisson[s]) * pen * texel;
-        sum += gShadowMap.SampleCmpLevelZero(gShadowSampler, uv + o, depth - pen * texel * 0.5);
-    }
-    if (pen > 3.0) {
-        float2x2 rot2 = float2x2(rot[1][0], rot[0][0], -rot[0][0], rot[1][0]);
-        [unroll] for (int s2 = 0; s2 < 16; s2++)
+        float r = min(pen, 4.0);
+        [unroll] for (int s = 0; s < 16; s++)
         {
-            float2 o = mul(rot2, kPoisson[s2]) * pen * texel * 0.72;
-            sum += gShadowMap.SampleCmpLevelZero(gShadowSampler, uv + o, depth - pen * texel * 0.5);
+            float2 o = mul(rot, kPoisson[s]) * r * texel;
+            sharp += gShadowMap.SampleCmpLevelZero(gShadowSampler, uv + o, depth - r * texel * 0.25);
         }
-        return sum / 32.0;
+        sharp /= 16.0;
     }
-    return sum / 16.0;
+    if (pen <= 2.5) return sharp;
+    // 3) Soft part: the moments blurred to the penumbra's width (trilinear between mips)
+    float lod = log2(max(pen * momScale * 1.6, 1.0));
+    float soft = EvsmVisibility(gShadowMoments.SampleLevel(gClamp, uv, lod), depth - 0.0006);
+    return lerp(sharp, soft, saturate((pen - 2.5) / 5.0));
 }
 
 // How lit the floor is around p (the key's shadow there), averaged over radius r (metres): cheap, 8 taps
@@ -1212,6 +1241,22 @@ float4 VSFullscreen(uint id : SV_VertexID) : SV_Position
 {
     float2 uv = float2((id << 1) & 2, id & 2);
     return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+
+// The shadow map's depth as EVSM moments (several depth texels averaged when the moments are smaller)
+float4 PSMoments(float4 pos : SV_Position) : SV_Target
+{
+    uint sw, sh; gShadowMap.GetDimensions(sw, sh);
+    int f = max(1, (int)sw / 2048);   // the moments are at most 2048 wide (Renderer::ensureShadowMap)
+    int2 base = int2(pos.xy) * f;
+    float4 acc = 0;
+    for (int y = 0; y < f; y++)
+        for (int x = 0; x < f; x++) {
+            float d = gShadowMap.Load(int3(base + int2(x, y), 0));
+            float2 w = EvsmWarp(d);
+            acc += float4(w.x, w.x * w.x, w.y, w.y * w.y);
+        }
+    return acc / (f * f);
 }
 
 float GridLine(float2 uv)

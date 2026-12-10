@@ -107,6 +107,7 @@ bool Renderer::compileShaders(std::string& error) {
     if (!ps("PSFloor", &m_psFloor) || !ps("PSLines", &m_psLines) || !ps("PSInfiniteGrid", &m_psInfGrid)) return false;
     if (!vs("VSWire", &m_vsWire, nullptr) || !ps("PSWire", &m_psWire) || !ps("PSComposite", &m_psComposite) || !ps("PSChroma", &m_psChroma)) return false;
     if (!ps("PSFilter", &m_psFilter) || !ps("PSDof", &m_psDof) || !ps("PSFlare", &m_psFlare)) return false;
+    if (!ps("PSMoments", &m_psMoments)) return false;
     if (!vs("VSMain", &m_vsMain, &meshBlob)) return false;
     if (!vs("VSShadow", &m_vsShadow, nullptr)) return false;
     if (!vs("VSOutline", &m_vsOutline, nullptr)) return false;
@@ -315,6 +316,7 @@ void Renderer::shutdown() {
     safeRelease(m_blendAlpha);
     safeRelease(m_sampLinear); safeRelease(m_sampShadow);
     safeRelease(m_shadowSRV); safeRelease(m_shadowDSV); safeRelease(m_shadowTex);
+    safeRelease(m_momSRV); safeRelease(m_momRTV); safeRelease(m_momTex); safeRelease(m_psMoments);
     safeRelease(m_whiteTex);
     safeRelease(m_gridVB);
     safeRelease(m_envSRV); safeRelease(m_vsWire); safeRelease(m_psWire); safeRelease(m_psComposite);
@@ -448,6 +450,25 @@ ID3D11ShaderResourceView* Renderer::makeTexture(const TextureData& t) {
 void Renderer::ensureShadowMap(int size) {
     if (size == m_shadowSize && m_shadowTex) return;
     safeRelease(m_shadowSRV); safeRelease(m_shadowDSV); safeRelease(m_shadowTex);
+    safeRelease(m_momSRV); safeRelease(m_momRTV); safeRelease(m_momTex);
+    {
+        // the moments: at most 2048 wide (RGBA32F; plenty for the soft part - the sharp part reads the depth)
+        const int ms = std::min(size, 2048);
+        int mips = 1; while ((ms >> mips) >= 8) mips++;
+        D3D11_TEXTURE2D_DESC md = {};
+        md.Width = md.Height = ms;
+        md.MipLevels = mips; md.ArraySize = 1;
+        md.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        md.SampleDesc.Count = 1;
+        md.Usage = D3D11_USAGE_DEFAULT;
+        md.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        md.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+        if (SUCCEEDED(m_device->CreateTexture2D(&md, nullptr, &m_momTex))) {
+            m_device->CreateRenderTargetView(m_momTex, nullptr, &m_momRTV);
+            m_device->CreateShaderResourceView(m_momTex, nullptr, &m_momSRV);
+            m_momSize = ms;
+        }
+    }
     D3D11_TEXTURE2D_DESC td = {};
     td.Width = td.Height = size;
     td.MipLevels = td.ArraySize = 1;
@@ -1177,6 +1198,22 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         m_ctx->PSSetShader(m_psShadow, nullptr, 0);
         drawMeshes(scene, s, Pass::Shadow);
         m_ctx->PSSetShaderResources(9, 1, &nullSRV);
+        // the depth as moments, then blurred down the mips (soft shadows read them)
+        if (m_momRTV && m_psMoments) {
+            D3D11_VIEWPORT mvp = { 0, 0, (float)m_momSize, (float)m_momSize, 0, 1 };
+            m_ctx->RSSetViewports(1, &mvp);
+            m_ctx->OMSetRenderTargets(1, &m_momRTV, nullptr);
+            m_ctx->OMSetDepthStencilState(m_dsOff, 0);
+            m_ctx->RSSetState(m_rsNone);
+            m_ctx->VSSetShader(m_vsFullscreen, nullptr, 0);
+            m_ctx->PSSetShader(m_psMoments, nullptr, 0);
+            m_ctx->PSSetShaderResources(22, 1, &nullSRV);
+            m_ctx->PSSetShaderResources(1, 1, &m_shadowSRV);
+            m_ctx->Draw(3, 0);
+            m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
+            m_ctx->PSSetShaderResources(1, 1, &nullSRV);
+            m_ctx->GenerateMips(m_momSRV);
+        }
     }
 
     // 5) Main pass.
@@ -1229,6 +1266,7 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
     } else {
         m_ctx->ClearDepthStencilView(rt.depthDSV, D3D11_CLEAR_DEPTH, 1.0f, 0);
         m_ctx->PSSetShaderResources(1, 1, &m_shadowSRV);
+        m_ctx->PSSetShaderResources(22, 1, &m_momSRV);
 
         // Background gradient / HDRI
         m_ctx->OMSetDepthStencilState(m_dsOff, 0);

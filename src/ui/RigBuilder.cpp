@@ -354,6 +354,158 @@ static void rbFit(App& app) {
             g.pos = Vec3(cx + g.pos.x * H, shoulderY, cz + g.pos.z * H);
         } else g.pos = Vec3(cx + g.pos.x * H, mapY(g.pos.y), cz + g.pos.z * H);
     }
+    // fingers: found in the mesh (left hand; the right is mirrored from it). The hand is cut across by planes
+    // square to the arm, through the mesh's triangles: the outlines in each cut are the fingers (front-most =
+    // index). Each finger is followed out to its tip and back to where it joins the next (the webbing); the
+    // knuckle sits behind that, the joints along it in a real hand's proportions, centred in its thickness.
+    // The thumb is the piece in front of the index nearer the wrist. What it can't see keeps the template's place.
+    {
+        auto G = [&](const std::string& n) -> RBGuide* { for (RBGuide& g : tmpl) if (g.name == n) return &g; return nullptr; };
+        RBGuide* hg = G("hand_l");
+        int handMod = -1;
+        for (int mi = 0; mi < (int)g_rb.mods.size(); mi++) if (g_rb.mods[mi].type == RBHand && g_rb.mods[mi].side != 2 && g_rb.mods[mi].on) handMod = mi;
+        if (hg && handMod >= 0) {
+            const Vec3 W = hg->pos;
+            Vec3 D = tip - W;
+            const float L = length(D);
+            if (L > 0.04f * H && L < 0.2f * H) {
+                D = normalize(D);
+                Vec3 S = Vec3(0, 0, 1) - D * D.z; S = length(S) > 1e-4f ? normalize(S) : Vec3(0, 0, 1);   // toward the front (the thumb side)
+                const Vec3 U = cross(D, S);
+                // the hand's triangles, in hand space (a along the arm, s to the front, u through the palm)
+                struct T3 { float a[3], s[3], u[3]; };
+                std::vector<T3> tris;
+                {
+                    std::vector<Vec3> wp;
+                    for (int mi = 0; mi < (int)app.scene.meshes.size(); mi++) {
+                        const Mesh& m = app.scene.meshes[mi];
+                        if (!rbCharMesh(m, g_rbOwner) || !m.visible || m.role != 0) continue;
+                        restPositions(app, mi, wp);
+                        for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+                            T3 tr; bool closeBy = false, inside = true;
+                            for (int k = 0; k < 3; k++) {
+                                const uint32_t vi = m.indices[t + k];
+                                if (vi >= wp.size()) { inside = false; break; }
+                                const Vec3 q = wp[vi] - W;
+                                tr.a[k] = dot(q, D); tr.s[k] = dot(q, S); tr.u[k] = dot(q, U);
+                                if (tr.a[k] > -0.05f * L && tr.a[k] < 1.1f * L && std::fabs(tr.s[k]) < 0.8f * L && std::fabs(tr.u[k]) < 0.5f * L) closeBy = true;
+                            }
+                            if (inside && closeBy) tris.push_back(tr);
+                        }
+                    }
+                }
+                struct Cl { float s0, s1, u0, u1; float sm() const { return (s0 + s1) * 0.5f; } float um() const { return (u0 + u1) * 0.5f; } };
+                auto cut = [&](float a0, std::vector<Cl>& out) {
+                    out.clear();
+                    std::vector<Cl> segs;
+                    for (const T3& t : tris) {
+                        float ps[2], pu[2]; int n = 0;
+                        for (int i = 0; i < 3 && n < 2; i++) {
+                            const int j = (i + 1) % 3;
+                            const float di = t.a[i] - a0, dj = t.a[j] - a0;
+                            if ((di < 0) != (dj < 0)) { const float f = di / (di - dj); ps[n] = t.s[i] + (t.s[j] - t.s[i]) * f; pu[n] = t.u[i] + (t.u[j] - t.u[i]) * f; n++; }
+                        }
+                        if (n == 2) segs.push_back({ std::min(ps[0], ps[1]), std::max(ps[0], ps[1]), std::min(pu[0], pu[1]), std::max(pu[0], pu[1]) });
+                    }
+                    std::sort(segs.begin(), segs.end(), [](const Cl& x, const Cl& y) { return x.s0 < y.s0; });
+                    for (const Cl& c : segs) {
+                        if (out.empty() || c.s0 > out.back().s1 + L * 0.002f) out.push_back(c);
+                        else { Cl& o = out.back(); o.s1 = std::max(o.s1, c.s1); o.u0 = std::min(o.u0, c.u0); o.u1 = std::max(o.u1, c.u1); }
+                    }
+                    out.erase(std::remove_if(out.begin(), out.end(), [&](const Cl& c) { return c.s1 - c.s0 < L * 0.02f; }), out.end());
+                    std::sort(out.begin(), out.end(), [](const Cl& x, const Cl& y) { return x.sm() > y.sm(); });   // front (index) first
+                };
+                std::vector<int> want;   // the fingers this hand has (1 index .. 4 pinky)
+                for (int f = 1; f <= 4; f++) if (g_rb.mods[handMod].fingers[f]) want.push_back(f);
+                const int nf = (int)want.size();
+                float aStar = -1; std::vector<Cl> cs;
+                for (float fr = 0.45f; fr <= 0.95f && nf > 0; fr += 0.01f) {
+                    std::vector<Cl> c; cut(L * fr, c);
+                    if ((int)c.size() == nf) { aStar = L * fr; cs = c; break; }
+                    if ((int)c.size() == nf + 1 && c[0].s0 - c[1].s1 > L * 0.03f) { c.erase(c.begin()); aStar = L * fr; cs = c; break; }   // the thumb's in this cut too
+                }
+                static const char* fnames[5] = { "thumb", "index", "middle", "ring", "pinky" };
+                const float step = L * 0.01f;
+                auto nearest = [&](const std::vector<Cl>& c, float s, float halfW) -> const Cl* {
+                    const Cl* best = nullptr; float bd = halfW * 1.5f;
+                    for (const Cl& q : c) { const float d = std::fabs(q.sm() - s); if (d < bd) { bd = d; best = &q; } }
+                    return best;
+                };
+                if (aStar > 0) {
+                    for (int k = 0; k < nf; k++) {
+                        const float halfW = std::max((cs[k].s1 - cs[k].s0) * 0.5f, L * 0.02f);
+                        // out to the tip, keeping each cut's centre (the finger may bend a little)
+                        std::vector<std::pair<float, Cl>> track;
+                        float sPrev = cs[k].sm(), aTip = aStar;
+                        for (float a = aStar; a < L * 1.12f; a += step) {
+                            std::vector<Cl> c; cut(a, c);
+                            const Cl* q = nearest(c, sPrev, halfW);
+                            if (!q) break;
+                            track.push_back({ a, *q }); sPrev = q->sm(); aTip = a;
+                        }
+                        // back toward the palm while it's still its own piece: the webbing
+                        float aWeb = aStar;
+                        for (float a = aStar - step; a > L * 0.25f; a -= step) {
+                            std::vector<Cl> c; cut(a, c);
+                            const Cl* q = nearest(c, cs[k].sm(), halfW);
+                            if (!q || q->s1 - q->s0 > halfW * 2.0f * 1.6f) break;
+                            aWeb = a; track.insert(track.begin(), { a, *q });
+                        }
+                        const float Lf = std::max(aTip - aWeb, L * 0.12f) * 1.25f;   // knuckle to tip (the webbing hides a quarter)
+                        const float aK = aTip - Lf;
+                        auto at = [&](float a) {
+                            Cl r = track.empty() ? cs[k] : track.front().second;
+                            for (const auto& t : track) if (t.first <= a) r = t.second;
+                            float s = r.sm(), u = r.um();
+                            if (a < aWeb) {
+                                // in the palm: centred in the palm's thickness on this finger's line
+                                std::vector<Cl> c; cut(a, c);
+                                for (const Cl& q : c) if (s >= q.s0 - L * 0.01f && s <= q.s1 + L * 0.01f) {
+                                    // the palm's cut is one wide piece: its thickness where this finger's line crosses it
+                                    float ulo = 1e30f, uhi = -1e30f;
+                                    for (const T3& t : tris) {
+                                        float pu[2], psx[2]; int n = 0;
+                                        for (int i = 0; i < 3 && n < 2; i++) { const int j = (i + 1) % 3; const float di = t.a[i] - a, dj = t.a[j] - a; if ((di < 0) != (dj < 0)) { const float f = di / (di - dj); psx[n] = t.s[i] + (t.s[j] - t.s[i]) * f; pu[n] = t.u[i] + (t.u[j] - t.u[i]) * f; n++; } }
+                                        if (n == 2 && std::min(psx[0], psx[1]) <= s + L * 0.01f && std::max(psx[0], psx[1]) >= s - L * 0.01f) { ulo = std::min({ ulo, pu[0], pu[1] }); uhi = std::max({ uhi, pu[0], pu[1] }); }
+                                    }
+                                    if (uhi > ulo) u = (ulo + uhi) * 0.5f;
+                                    break;
+                                }
+                            }
+                            return W + D * a + S * s + U * u;
+                        };
+                        const float fr4[4] = { 0.0f, 0.45f, 0.72f, 0.96f };
+                        const std::string nm = fnames[want[k]];
+                        for (int j = 0; j < 4; j++) if (RBGuide* g = G(nm + "_0" + std::to_string(j + 1) + "_l")) g->pos = at(aK + Lf * fr4[j]);
+                    }
+                    // the thumb: a piece in front of the index, nearer the wrist; followed to its tip
+                    if (g_rb.mods[handMod].fingers[0]) {
+                        const float indexFront = cs[0].s1;
+                        float aT = -1; Cl tipC{};
+                        for (float a = std::min(aStar, L * 0.8f); a > L * 0.15f; a -= step) {
+                            std::vector<Cl> c; cut(a, c);
+                            if (c.size() >= 2 && c[0].s0 > indexFront + L * 0.005f) { aT = a; tipC = c[0]; break; }
+                        }
+                        if (aT > 0) {
+                            // the farthest cut it's still apart in (its tip end)
+                            for (float a = aT + step; a < L; a += step) {
+                                std::vector<Cl> c; cut(a, c);
+                                if (c.empty() || c[0].s0 <= indexFront + L * 0.005f) break;
+                                aT = a; tipC = c[0];
+                            }
+                            std::vector<Cl> c0; cut(L * 0.1f, c0);
+                            float palmFront = L * 0.15f, palmU = 0;
+                            if (!c0.empty()) { palmFront = c0[0].s1; palmU = c0[0].um(); }
+                            const Vec3 base = W + D * (L * 0.1f) + S * (palmFront * 0.55f) + U * palmU;
+                            const Vec3 tp = W + D * aT + S * tipC.sm() + U * tipC.um();
+                            const float fr3[3] = { 0.0f, 0.45f, 0.78f };
+                            for (int j = 0; j < 3; j++) if (RBGuide* g = G(std::string("thumb_0") + std::to_string(j + 1) + "_l")) g->pos = base + (tp - base) * fr3[j];
+                        }
+                    }
+                } else showToast(app, "Couldn't tell the fingers apart on this mesh - the finger guides keep their usual places");
+            }
+        }
+    }
     // centre each guide in the body around it (depth; and height for arms, width for legs)
     auto centre = [&](RBGuide& g, int type) {
         const float r = 0.035f * H;
