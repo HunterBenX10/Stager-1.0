@@ -667,7 +667,8 @@ static bool handRest(const Scene& sc, int hand, bool flip, HandRest& h) {
 // The turns the hand's attributes give each finger joint, as rotations in the joint's parent space
 static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<std::pair<int, Mat4>>& out) {
     out.clear();
-    if (std::fabs(a.fist) + std::fabs(a.cup) + std::fabs(a.spread) + std::fabs(a.relax) < 1e-4f) return;
+    float fc = 0; for (float v : a.fingerCurl) fc += std::fabs(v);
+    if (std::fabs(a.fist) + std::fabs(a.cup) + std::fabs(a.spread) + std::fabs(a.relax) + fc < 1e-4f) return;
     HandRest h;
     if (!handRest(sc, hand, a.flipCurl != 0, h)) return;
     auto RP = [&](int n) { return sc.restWorld(n).translation(); };
@@ -682,7 +683,9 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
             if (length(ax) < 1e-6f) continue;
             ax = normalize(ax);
             const float t = nf > 1 ? (float)fi / (nf - 1) : 0.0f;   // 0 index .. 1 pinky
-            float curl = thumb ? a.fist * 5.0f : a.fist * 9.0f + a.relax * (1.5f + 3.5f * t);
+            // each finger's own curl on top (thumb, index, middle, ring, pinky)
+            const int slot = thumb ? 0 : std::min(4, 1 + fi);
+            float curl = thumb ? (a.fist + a.fingerCurl[0]) * 5.0f : (a.fist + a.fingerCurl[slot]) * 9.0f + a.relax * (1.5f + 3.5f * t);
             if (k == 0 && !thumb) curl += a.cup * 3.0f * t;
             Mat4 R = rotAxisAngle(ax, curl * deg);
             if (k == 0) {
@@ -2206,6 +2209,14 @@ void rigControlProperties(App& app) {
         handAttr("Cup", "cup", &lk.cup);
         handAttr("Spread", "spread", &lk.spread);
         handAttr("Relax", "relax", &lk.relax);
+        if (ImGui::TreeNodeEx("Each finger", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+            handAttr("Thumb curl", "thumbCurl", &lk.fingerCurl[0]);
+            handAttr("Index curl", "indexCurl", &lk.fingerCurl[1]);
+            handAttr("Middle curl", "middleCurl", &lk.fingerCurl[2]);
+            handAttr("Ring curl", "ringCurl", &lk.fingerCurl[3]);
+            handAttr("Pinky curl", "pinkyCurl", &lk.fingerCurl[4]);
+            ImGui::TreePop();
+        }
         bool flip = lk.flipCurl != 0;
         if (lCheckbox("Curl the other way", &flip)) { lk.flipCurl = flip ? 1 : 0; app.timeJumped = true; }
     }

@@ -10,6 +10,7 @@
 - **Hiding controls:** *Rig controls* in the viewport's Show menu; **H** hides the picked controls, **Shift+H** shows everything again. With controls hidden, clicking the body picks the mesh.
 - **Skin step lists every mesh** (body, clothes, hair, props): pick one to bind it or paint its weights, even after the rig is built. **Attach to that joint (prop)** binds a whole mesh rigidly to one joint (a weapon in the hand, a hat on the head).
 - **Bind skin keeps left and right apart:** a point clearly on one side never takes weight from a joint clearly on the other (pants legs, inner thighs, hands at the hips).
+- **Each finger curls on its own:** the hand switch control has *Each finger* - Thumb, Index, Middle, Ring and Pinky curl, keyable, on top of Fist.
 - **Hands:** the palm side is found from how the fingers rest (then the thumb), so Fist / Cup / Relax curl toward the palm.
 - **Rotate gizmo:** the middle of the rotate gizmo is free rotate (a faint disc shows it) and wins over the rings crossing it. Gizmos start on the object's own axes (the toolbar button switches to World).
 - **Fix:** the Scene panel's "Missing PopFont()" message again (a panel inside could leave a font pushed).

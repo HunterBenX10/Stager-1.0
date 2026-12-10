@@ -60,7 +60,15 @@ struct RigLook {
     float rot[3] = { 0, 0, 0 };    // the shape turned (degrees, control space) - its pivot and the joint stay
     int stretch = 0;               // IK limb: stretches past its length to reach the handle
     float upperLen = 1, lowerLen = 1;   // IK limb: the upper / lower bone's length (x)
-    float spare2[4] = { 0, 0, 0, 0 };
+    float spare2[4] = { 0, 0, 0, 0 };   // 0 ball roll, 1 toe roll, 2 heel roll (IK foot)
+    // (1.1 beta 4)
+    float fingerCurl[5] = { 0, 0, 0, 0, 0 };   // hand settings: thumb, index, middle, ring, pinky (0..10, like Fist)
+    float spare3[3] = { 0, 0, 0 };
+};
+// the 1.1 beta 3 layout (everything up to spare2)
+struct RigLookV3 {
+    float opacity, width, off[3]; int xray; float fist, cup, spread, relax, bank, heelTwist, toeTwist, toeTap; int flipCurl; float scl[3];
+    float rot[3]; int stretch; float upperLen, lowerLen; float spare2[4];
 };
 // the 1.1 beta 2 layout (read from scenes saved then)
 struct RigLookV2 { float opacity, width, off[3]; int xray; float fist, cup, spread, relax, bank, heelTwist, toeTwist, toeTap; int flipCurl; float scl[3]; };

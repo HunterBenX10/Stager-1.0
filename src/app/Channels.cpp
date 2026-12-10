@@ -122,6 +122,7 @@ float* chanFloat(App& app, const std::string& obj, const std::string& a) {
         const std::pair<const char*, float*> attrs[] = {
             { "fist", &lk.fist }, { "cup", &lk.cup }, { "spread", &lk.spread }, { "relax", &lk.relax },
             { "bank", &lk.bank }, { "heelTwist", &lk.heelTwist }, { "toeTwist", &lk.toeTwist }, { "toeTap", &lk.toeTap }, { "ballRoll", &lk.spare2[0] }, { "toeRoll", &lk.spare2[1] }, { "heelRoll", &lk.spare2[2] },
+            { "thumbCurl", &lk.fingerCurl[0] }, { "indexCurl", &lk.fingerCurl[1] }, { "middleCurl", &lk.fingerCurl[2] }, { "ringCurl", &lk.fingerCurl[3] }, { "pinkyCurl", &lk.fingerCurl[4] },
             { "upperLen", &lk.upperLen }, { "lowerLen", &lk.lowerLen } };
         for (const auto& [name, value] : attrs) if (a == name) return value;
         return nullptr;
@@ -184,7 +185,8 @@ std::vector<ChanInfo> objectChannels(const std::string& obj) {
                 if (g_rigX[i].kind == 8) { add("roll", "Foot roll"); add("bank", "Bank"); add("heelTwist", "Heel twist"); add("toeTwist", "Toe twist"); add("toeTap", "Toe tap"); add("ballRoll", "Ball roll"); add("toeRoll", "Toe roll"); add("heelRoll", "Heel roll"); }
                 if (curvePathU(i)) add("pathU", "Path position");
                 if (g_rigX[i].kind == 9 && handSwitchIK(i) >= 0) add("ikfk", "IK / FK");
-                if (g_rigX[i].kind == 9) { add("fist", "Fist"); add("cup", "Cup"); add("spread", "Spread"); add("relax", "Relax"); }
+                if (g_rigX[i].kind == 9) { add("fist", "Fist"); add("cup", "Cup"); add("spread", "Spread"); add("relax", "Relax");
+                    add("thumbCurl", "Thumb curl"); add("indexCurl", "Index curl"); add("middleCurl", "Middle curl"); add("ringCurl", "Ring curl"); add("pinkyCurl", "Pinky curl"); }
             }
         }
     } else if (obj.rfind("studio:", 0) == 0) { add("intensity", "Intensity"); add("yaw", "Turn"); add("pitch", "Height"); add("softness", "Softness"); }

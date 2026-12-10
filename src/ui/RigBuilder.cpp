@@ -1,5 +1,6 @@
 // Rig Builder: modules, guides, skeleton and control generation, sockets.
 #include "StagerApp.h"
+#include <cstring>
 
 static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "Hand", "Leg", "Face", "Chain" };
 
@@ -1637,9 +1638,14 @@ void rbVisit(App& app, Archive& ar) {
     for (uint32_t i = 0; i < n; i++) ar.pod(g_rigX[i]);
     // control looks and attributes (1.1). The first 1.1 betas kept just opacity and width.
     {
-        uint32_t tag = ar.load ? 0u : 0x334B4F4Cu;
+        uint32_t tag = ar.load ? 0u : 0x344B4F4Cu;
         ar.pod(tag);
-        if (!ar.load || tag == 0x334B4F4Cu) {
+        if (ar.load && tag == 0x334B4F4Cu) {
+            uint32_t m = 0; ar.pod(m);
+            if (m > 100000) m = 0;
+            g_rigLook.assign(m, RigLook());
+            for (uint32_t k = 0; k < m; k++) { RigLookV3 o; ar.pod(o); std::memcpy((void*)&g_rigLook[k], &o, sizeof(RigLookV3)); }
+        } else if (!ar.load || tag == 0x344B4F4Cu) {
             uint32_t m = (uint32_t)g_rigLook.size(); ar.pod(m);
             if (ar.load) { if (m > 100000) m = 0; g_rigLook.assign(m, RigLook()); }
             for (uint32_t k = 0; k < m; k++) ar.pod(g_rigLook[k]);
