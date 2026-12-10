@@ -741,9 +741,22 @@ std::map<int, Mat4> g_ctrlOverride;
 
 void rigControlWorlds() {
     g_ctrlWorld.resize(g_rig.controls.size());
+    // a spine switched to FK: its (hidden) chest control rides on the top FK circle, so what hangs from the
+    // chest - neck, head, clavicles, arms - goes with the FK spine
+    std::map<int, int> chestFK;
+    for (const RigSpineIK& sp : g_spineIKs) {
+        const int cg = spineCog(sp);
+        if (cg < 0 || cg >= (int)g_rigLook.size() || g_rigLook[cg].spare2[0] < 0.5f || sp.chest < 0 || sp.joints.empty()) continue;
+        for (int f = 0; f < (int)g_rig.controls.size() && f < (int)g_rigX.size(); f++)
+            if (g_rigX[f].sub == 3 && g_rigX[f].kind == 0 && g_rigX[f].joint2 == sp.joints.back()) chestFK[sp.chest] = f;
+    }
     auto one = [&](size_t i) {
         auto ov = g_ctrlOverride.find((int)i);
-        g_ctrlWorld[i] = ov != g_ctrlOverride.end() ? ov->second : ctrlParentWorld((int)i) * g_rig.controls[i].local;
+        auto fk = chestFK.find((int)i);
+        if (ov != g_ctrlOverride.end()) g_ctrlWorld[i] = ov->second;
+        else if (fk != chestFK.end() && fk->second < (int)g_ctrlWorld.size() && (int)i < (int)g_rigX.size())
+            g_ctrlWorld[i] = g_ctrlWorld[fk->second] * inverse(g_rigX[fk->second].rest) * g_rigX[i].rest;
+        else g_ctrlWorld[i] = ctrlParentWorld((int)i) * g_rig.controls[i].local;
     };
     for (size_t i = 0; i < g_rig.controls.size(); i++) one(i);
     // controls whose parent comes later in the list (a leg's pole riding on its IK foot): once more
@@ -1251,6 +1264,8 @@ static Vec3 bezD(const Vec3* P, float u) { const float v = 1 - u; return (P[1] -
 // The COG a spine hangs from (its hips control's parent): it carries the spine's IK / FK and stretch settings
 int spineCog(const RigSpineIK& sp) {
     if (sp.hips < 0 || sp.hips >= (int)g_rig.controls.size()) return -1;
+    // Quick auto-rig: the COG is the hips control itself (pelvis_COG drives the pelvis)
+    if (sp.hips < (int)g_rigX.size() && g_rigX[sp.hips].sub == 4) return sp.hips;
     const int c = g_rig.controls[sp.hips].parent;
     return c >= 0 && c < (int)g_rig.controls.size() ? c : -1;
 }
@@ -2036,7 +2051,44 @@ static void autoRig(App& app) {
     int hipsC = addControl(app, hips, 1, 0, H * 0.16f, "COG");
     g_rig.controls[hipsC].parent = global;
     { rigControlWorlds(); Mat4 cw = orthoNormal(app.nodeWorld[hips]); g_rig.controls[hipsC].local = g_rig.controls[hipsC].bindLocal = inverse(g_ctrlWorld[global]) * cw; }
-    for (int n : spine) addControl(app, n, 2, 0, H * 0.13f);
+    bool startSpineFK = false;
+    if (spine.size() >= 2) {
+        // the spine as the Biped Rig Builder's (Maya) one: FK circles per spine joint, plus IK (mid and chest on
+        // a curve), switched on the COG - it starts in FK
+        rx(hipsC).sub = 4;   // the COG is the hips control: it carries the spine's IK / FK and stretch
+        const float yl[3] = { 1.0f, 0.85f, 0.1f };
+        rigControlWorlds();
+        int prev = hipsC;
+        for (int n : spine) {
+            const int f = addLocator((sc.nodeNames[n] + "_ctrl").c_str(), app.nodeWorld[n].translation(), 0, H * 0.13f, yl, prev);
+            rigControlWorlds();
+            g_rig.controls[f].local = g_rig.controls[f].bindLocal = inverse(g_ctrlWorld[prev]) * orthoNormal(app.nodeWorld[n]);
+            g_rig.controls[f].axis = 1;
+            rx(f).joint2 = n; rx(f).sub = 3;
+            prev = f;
+        }
+        const int midN = spine[(spine.size() - 1) / 2];
+        const int mid = addLocator("spine_mid_ctrl", app.nodeWorld[midN].translation(), 0, H * 0.1f, yl, hipsC);
+        g_rig.controls[mid].axis = 1;
+        rx(mid).kind = 4; rx(mid).sub = 1;
+        const int top = spine.back();
+        const int chestC = addControl(app, top, 0, 0, H * 0.11f, "chest_ctrl");
+        rigControlWorlds();
+        {
+            const Mat4 cw = orthoNormal(app.nodeWorld[top]);
+            g_rig.controls[chestC].parent = mid;
+            rigControlWorlds();
+            g_rig.controls[chestC].local = g_rig.controls[chestC].bindLocal = inverse(g_ctrlWorld[mid]) * cw;
+            g_rig.controls[chestC].offset = inverse(cw) * app.nodeWorld[top];
+        }
+        rx(chestC).kind = 4; rx(chestC).sub = 2;
+        RigSpineIK sik;
+        sik.joints.push_back(hips);
+        for (int n : spine) sik.joints.push_back(n);
+        sik.hips = hipsC; sik.mid = mid; sik.chest = chestC;
+        g_spineIKs.push_back(sik);
+        startSpineFK = true;
+    } else for (int n : spine) addControl(app, n, 2, 0, H * 0.13f);
     for (int n : neck) addControl(app, n, 2, 0, H * 0.06f);
     if (key.count("head")) addControl(app, key["head"], 2, 0, H * 0.09f);
     for (const char* s : { "l", "r" }) {
@@ -2045,16 +2097,47 @@ static void autoRig(App& app) {
         auto get = [&](const char* k) { return key[std::string(k) + "_" + S]; };
         if (has("clavicle")) addControl(app, get("clavicle"), 2, 0, H * 0.05f);
         if (has("upperarm") && has("forearm") && has("hand")) {
-            if (g_arIKArms) addIK(app, get("upperarm"), get("forearm"), get("hand"), H * 0.04f, global);
+            if (g_arIKArms) {
+                // FK controls too (hidden while in IK), so the arm can switch IK / FK with the pose kept
+                const int fu = addControl(app, get("upperarm"), 2, 0, H * 0.05f), fl = addControl(app, get("forearm"), 2, 0, H * 0.04f), fh = addControl(app, get("hand"), 2, 0, H * 0.045f);
+                const int aik = addIK(app, get("upperarm"), get("forearm"), get("hand"), H * 0.04f, global);
+                RigControlX& ax = rx(aik); ax.fk[0] = fu; ax.fk[1] = fl; ax.fk[2] = fh; ax.ikfk = 1.0f;
+                ax.spaces[1] = -2; ax.spaces[2] = hipsC;
+                if (g_rig.controls[aik].pole >= 0) rx(g_rig.controls[aik].pole).kind = 2;
+            }
             else { addControl(app, get("upperarm"), 2, 0, H * 0.05f); addControl(app, get("forearm"), 2, 0, H * 0.04f); addControl(app, get("hand"), 2, 0, H * 0.045f); }
         }
         if (g_arFingers) {
-            for (const char* f : { "thumb", "index", "middle", "ring", "pinky" })
-                for (int k = 0; k <= 3; k++) { std::string fk = std::string(f) + std::to_string(k); if (has(fk.c_str())) addControl(app, get(fk.c_str()), 2, 0, H * 0.012f); }
+            for (const char* f : { "thumb", "index", "middle", "ring", "pinky" }) {
+                bool first = true;
+                for (int k = 0; k <= 3; k++) {
+                    std::string fk = std::string(f) + std::to_string(k);
+                    if (!has(fk.c_str())) continue;
+                    const int c = addControl(app, get(fk.c_str()), 2, 0, H * 0.012f);
+                    // each finger's first control rides on the hand joint (not on the FK or IK hand control),
+                    // so the fingers stay on the hand in IK and FK alike
+                    if (first && c >= 0 && has("hand")) {
+                        rx(c).joint2 = get("hand"); rx(c).pad[0] = 1.0f;
+                        rigControlWorlds();
+                        g_rig.controls[c].parent = -1;
+                        g_rig.controls[c].local = g_rig.controls[c].bindLocal = inverse(orthoNormal(app.nodeWorld[get("hand")])) * orthoNormal(app.nodeWorld[get(fk.c_str())]);
+                    }
+                    first = false;
+                }
+            }
             if (has("hand")) addFingerAttrCtrl(app, get("hand"), S == "l" ? 1 : 2, H);
         }
         if (has("thigh") && has("calf") && has("foot")) {
-            if (g_arIKLegs) { const int lik = addIK(app, get("thigh"), get("calf"), get("foot"), H * 0.05f, global); poleFollowsFoot(lik, hipsC); }
+            if (g_arIKLegs) {
+                const int fu = addControl(app, get("thigh"), 2, 0, H * 0.07f), fl = addControl(app, get("calf"), 2, 0, H * 0.055f), ff = addControl(app, get("foot"), 2, 0, H * 0.05f);
+                const int lik = addIK(app, get("thigh"), get("calf"), get("foot"), H * 0.05f, global);
+                // a reverse foot (ball / toe / heel roll, bank, twists) like the Rig Builder's, and FK to switch to
+                RigControlX& x = rx(lik); x.kind = 8; x.ikfk = 1.0f; x.fk[0] = fu; x.fk[1] = fl; x.fk[2] = ff;
+                if (has("toe")) x.joint2 = get("toe");
+                x.spaces[1] = -2; x.spaces[2] = hipsC;
+                if (g_rig.controls[lik].pole >= 0) rx(g_rig.controls[lik].pole).kind = 2;
+                poleFollowsFoot(lik, hipsC);
+            }
             else { addControl(app, get("thigh"), 2, 0, H * 0.07f); addControl(app, get("calf"), 2, 0, H * 0.055f); addControl(app, get("foot"), 2, 0, H * 0.05f); }
         }
         if (has("toe")) addControl(app, get("toe"), 2, 0, H * 0.03f);
@@ -2070,9 +2153,17 @@ static void autoRig(App& app) {
         std::sort(rest.begin(), rest.end(), [&](int a, int b) { return depthOf(a) < depthOf(b); });
         for (int n : rest) addControl(app, n, 2, 0, H * 0.03f);
     }
+    // the right side mirrors the left's behaviour (the same turn moves both arms the same way), as the
+    // Rig Builder's rigs do - this also turns the right clavicle's control the right way round
+    rigMirrorBehavior(0);
     rigLookPolish(app, H / std::max(0.1f, g_arSize));
     rigSetHinges(app, 0);
     rigFreezeOffsets(0);
+    // every control's rest (the spine's FK / IK and the spaces are measured from it)
+    rigControlWorlds();
+    for (int i = 0; i < (int)g_rig.controls.size(); i++) rx(i).rest = g_ctrlWorld[i];
+    // the spine starts in FK, like the Maya rig (set once the rests are known: the hidden chest rides the FK)
+    if (startSpineFK) { rigLook(hipsC).spare2[0] = 1.0f; rigControlWorlds(); }
     g_rig.on = true;
     app.settings.showJoints = false;
     showToast(app, "Rig built: " + std::to_string(g_rig.controls.size()) + " controls");
@@ -2728,12 +2819,28 @@ void bakeClipToRig(App& app, int owner) {
         computePose(app, t, 0.0f);
         const std::vector<Mat4>& W = app.nodeWorld;
         rigControlWorlds();
+        // what a control hangs from in the clip's pose: a control riding on a joint (the fingers on the hand)
+        // hangs from that joint as the clip has it, else its parent control as baked (fingers landed off
+        // the hand: they were keyed against the rig's hand, not the clip's)
+        auto bakeParent = [&](int i) -> Mat4 {
+            const int fn = ctrlFollowNode(i);
+            if (fn >= 0 && fn < (int)W.size()) return orthoNormal(W[fn]);
+            const int p = g_rig.controls[i].parent;
+            return (p >= 0 && p < nC && p != i && p < i) ? want[p] : Mat4::identity();
+        };
         for (int i = 0; i < nC; i++) {
             const RigControl& c = g_rig.controls[i];
             Mat4 cw = g_ctrlWorld[i];
             if (c.joint >= 0 && c.joint < (int)W.size() && (c.con > 0 || c.ikUpper >= 0)) cw = W[c.joint] * inverse(c.offset);
+            // an FK spine circle (no joint of its own): it takes its spine joint's turn from the clip
+            const bool fkSpine = c.joint < 0 && i < (int)g_rigX.size() && g_rigX[i].sub == 3 && g_rigX[i].kind == 0 && g_rigX[i].joint2 >= 0 && g_rigX[i].joint2 < (int)W.size();
+            if (fkSpine) {
+                const int j = g_rigX[i].joint2;
+                cw = rotOnly(W[j]) * inverse(rotOnly(sc.restWorld(j))) * rotOnly(g_rigX[i].rest);
+                cw.m[0][3] = W[j].m[0][3]; cw.m[1][3] = W[j].m[1][3]; cw.m[2][3] = W[j].m[2][3];
+            }
             if (c.con == 2 && c.ikUpper < 0) {
-                Mat4 keep = ((c.parent >= 0 && c.parent < i) ? want[c.parent] : Mat4::identity()) * ctrlZero(i) * c.bindLocal;
+                Mat4 keep = bakeParent(i) * ctrlZero(i) * c.bindLocal;
                 cw.m[0][3] = keep.m[0][3]; cw.m[1][3] = keep.m[1][3]; cw.m[2][3] = keep.m[2][3];
             }
             want[i] = cw;
@@ -2752,12 +2859,13 @@ void bakeClipToRig(App& app, int owner) {
         }
         for (int i = 0; i < nC; i++) {
             const RigControl& c = g_rig.controls[i];
-            if (c.joint < 0 && c.ikUpper < 0) {
+            const bool fkSpineK = i < (int)g_rigX.size() && g_rigX[i].sub == 3 && g_rigX[i].kind == 0 && g_rigX[i].joint2 >= 0;
+            if (c.joint < 0 && c.ikUpper < 0 && !fkSpineK) {
                 bool isPole = false;
                 for (const RigControl& o : g_rig.controls) if (o.pole == i) isPole = true;
                 if (!isPole) continue;
             }
-            Mat4 local = inverse(((c.parent >= 0 && c.parent < nC && c.parent != i) ? want[c.parent] : Mat4::identity()) * ctrlZero(i)) * want[i];
+            Mat4 local = inverse(bakeParent(i) * ctrlZero(i)) * want[i];
             float trs[9]; matrixTRS(local, trs, std::clamp((int)std::lround(rx(i).pad[3]), 0, 5));
             for (int k = 0; k < 9; k++) {
                 float v = trs[k];

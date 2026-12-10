@@ -1,6 +1,8 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Quick auto-rig:** the spine gets FK circles *and* IK (mid, chest), switched with the COG's IK / FK buttons (starts in FK, like the Maya rig); the right side mirrors the left's behaviour (the right clavicle's control faces the right way); IK legs get the reverse foot (foot / ball / toe / heel roll, bank, twists); IK arms and legs get FK controls to switch to; each finger's first control rides on the hand joint.
+- **Bake clip to rig:** the fingers are keyed against the clip's hand (they landed off the hand), and the FK spine circles are baked too.
 - **Spine mid pushed far no longer flips:** the chest hangs from the mid, so the mid's push isn't added to the chest's end of the curve a second time (it threw that end past the chest); and the curve can't fold back on itself whatever the controls do.
 - **IK to FK lands on the IK foot / hand:** the knee / elbow only turns on its hinge, so the match now swings the thigh / upper arm until the FK ankle / wrist sits on the IK one, then matches the foot / hand (it could end up beside it).
 - **Fist thumb:** the thumb bends across the palm toward the fingers (not like a finger), its base swings across and barely curls, and its last two joints do the curling - it lies over the fingers.
