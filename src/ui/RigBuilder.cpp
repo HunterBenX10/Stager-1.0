@@ -111,7 +111,7 @@ static void rbAddModuleGuides(int mi) {
         for (int f = 0; f < 5; f++) {
             if (!m.fingers[f]) continue;
             std::string prev = "hand" + s;
-            for (int k = 0; k < 4; k++) {
+            for (int k = 0; k < (f == 0 ? 3 : 4); k++) {   // the thumb ends at its 3rd (no thumb_04 tip)
                 std::string nm = std::string(fn[f]) + "_0" + std::to_string(k + 1) + s;
                 add(nm, P[f][k][0], P[f][k][1], P[f][k][2], prev);
                 prev = nm;
@@ -741,10 +741,10 @@ static void rbBuild(App& app) {
             for (int f = 0; f < 5; f++) {
                 if (!m.fingers[f]) continue;
                 std::string prev = "hand" + s;
-                for (int k = 1; k <= 4; k++) {
+                for (int k = 1; k <= (f == 0 ? 3 : 4); k++) {
                     std::string nm = std::string(fn[f]) + "_0" + std::to_string(k) + s;
                     const RBGuide* g = G(nm); if (!g) break;
-                    const RBGuide* nx = G(std::string(fn[f]) + "_0" + std::to_string(k + 1) + s);
+                    const RBGuide* nx = f == 0 && k == 3 ? nullptr : G(std::string(fn[f]) + "_0" + std::to_string(k + 1) + s);
                     Vec3 aim = nx ? nx->pos : g->pos + (g->pos - G(prev)->pos);
                     mk(nm, prev, g->pos, aim, UP);
                     prev = nm;
@@ -1640,6 +1640,8 @@ void rbVisit(App& app, Archive& ar) {
         }
     }
     curvesVisit(ar);
+    // guides saved before the thumb lost its tip guide
+    if (ar.load) g_rb.g.erase(std::remove_if(g_rb.g.begin(), g_rb.g.end(), [](const RBGuide& g) { return g.name.rfind("thumb_04", 0) == 0; }), g_rb.g.end());
     // corrective joints (1.1)
     {
         uint32_t t4 = ar.load ? 0u : 0x524F4352u;
