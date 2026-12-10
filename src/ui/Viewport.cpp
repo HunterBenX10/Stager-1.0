@@ -802,9 +802,9 @@ bool freeRotateCore(App& app, const CameraView& cam, ImVec2 origin, const Mat4& 
     for (int r = 0; r < 4; r++) clip[r] = pv.m[r][0] * c.x + pv.m[r][1] * c.y + pv.m[r][2] * c.z + pv.m[r][3];
     if (clip[3] <= 1e-6f) return false;
     const ImVec2 sc(origin.x + (clip[0] / clip[3] * 0.5f + 0.5f) * app.viewportW, origin.y + (0.5f - clip[1] / clip[3] * 0.5f) * app.viewportH);
-    const float r = app.gizmoSize * app.viewportH * 0.5f * 0.78f;
+    const float r = app.gizmoSize * app.viewportH * 0.5f;
     const ImVec2 m = ImGui::GetIO().MousePos;
-    return std::hypot(m.x - sc.x, m.y - sc.y) < r * 0.7f;
+    return std::hypot(m.x - sc.x, m.y - sc.y) < r * 0.86f;
 }
 
 bool freeRotate(App& app, ImDrawList* dl, const CameraView& cam, ImVec2 origin, Mat4& world, int id, bool hovered, bool ringBusy, bool& busy) {
@@ -819,15 +819,15 @@ bool freeRotate(App& app, ImDrawList* dl, const CameraView& cam, ImVec2 origin, 
     for (int r = 0; r < 4; r++) clip[r] = pv.m[r][0] * c.x + pv.m[r][1] * c.y + pv.m[r][2] * c.z + pv.m[r][3];
     if (clip[3] <= 1e-6f) { if (active == id) active = -1; return false; }
     const ImVec2 sc(origin.x + (clip[0] / clip[3] * 0.5f + 0.5f) * app.viewportW, origin.y + (0.5f - clip[1] / clip[3] * 0.5f) * app.viewportH);
-    const float r = app.gizmoSize * app.viewportH * 0.5f * 0.78f;
+    const float r = app.gizmoSize * app.viewportH * 0.5f;
     const float d = std::hypot(io.MousePos.x - sc.x, io.MousePos.y - sc.y);
     if (active == id) {
         busy = true;
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) { active = -1; return false; }
         const float dx = io.MousePos.x - last.x, dy = io.MousePos.y - last.y;
         last = io.MousePos;
-        dl->AddCircleFilled(sc, r, IM_COL32(220, 220, 220, 40));
-        dl->AddCircle(sc, r, IM_COL32(255, 255, 255, 120), 0, 1.5f);
+        dl->AddCircleFilled(sc, r * 0.86f, IM_COL32(220, 220, 220, 40));
+        dl->AddCircle(sc, r * 0.86f, IM_COL32(255, 255, 255, 120), 0, 1.5f);
         if (std::fabs(dx) + std::fabs(dy) < 1e-3f) return false;
         // turn about the screen's axes: across = around the view's up, up / down = around its right
         const Vec3 right(cam.view.m[0][0], cam.view.m[0][1], cam.view.m[0][2]), up(cam.view.m[1][0], cam.view.m[1][1], cam.view.m[1][2]);
@@ -848,11 +848,11 @@ bool freeRotate(App& app, ImDrawList* dl, const CameraView& cam, ImVec2 origin, 
         return true;
     }
     // always a faint disc, so the free-rotate area can be seen
-    if (active < 0) dl->AddCircleFilled(sc, r * 0.7f, IM_COL32(200, 200, 200, 14));
-    if (!hovered || ringBusy || active >= 0 || d > r) return false;
+    if (active < 0) dl->AddCircleFilled(sc, r * 0.86f, IM_COL32(200, 200, 200, 14));
+    if (!hovered || ringBusy || active >= 0 || d > r * 0.86f) return false;
     busy = true;
-    dl->AddCircleFilled(sc, r * 0.7f, IM_COL32(220, 220, 220, 45));
-    dl->AddCircle(sc, r * 0.7f, IM_COL32(255, 255, 255, 90), 0, 1.2f);
+    dl->AddCircleFilled(sc, r * 0.86f, IM_COL32(220, 220, 220, 45));
+    dl->AddCircle(sc, r * 0.86f, IM_COL32(255, 255, 255, 90), 0, 1.2f);
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt) { active = id; last = io.MousePos; }
     return false;
 }

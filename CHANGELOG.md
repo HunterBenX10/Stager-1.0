@@ -10,6 +10,7 @@
 - **Hiding controls:** *Rig controls* in the viewport's Show menu; **H** hides the picked controls, **Shift+H** shows everything again. With controls hidden, clicking the body picks the mesh.
 - **Skin step lists every mesh** (body, clothes, hair, props): pick one to bind it or paint its weights, even after the rig is built. **Attach to that joint (prop)** binds a whole mesh rigidly to one joint (a weapon in the hand, a hat on the head).
 - **Bind skin keeps left and right apart:** a point clearly on one side never takes weight from a joint clearly on the other (pants legs, inner thighs, hands at the hips).
+- **Free rotate fills the rotate gizmo:** the middle area that turns on every axis now reaches most of the way to the rings (they still take a click on their outer part).
 - **Elbows and knees are hinges:** their FK controls turn about the one axis the joint bends on - the rotate gizmo shows just that ring, the channels list just that rotation, and IK-to-FK matching keeps to it.
 - **Offset groups (like Maya's zero groups):** a built rig's controls read 0 0 0 at the bind pose - the rest sits in an offset above each control - so Zero, keys, mirroring poses and the Graph Editor work from clean values. Saved with the scene; Unreal export includes it.
 - **Spine, hips, chest, neck and head controls turn on the character's own axes** (Y up, Z the way it faces), with their circles lying flat.
