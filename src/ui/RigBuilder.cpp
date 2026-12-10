@@ -831,7 +831,7 @@ static void rbBuild(App& app) {
             if (m.type == RBSpine) m.count = std::clamp(fileSpineN, 1, 6);
             if (m.type == RBNeck) { m.count = std::max(1, fileNeckN); m.on = fileNeckN > 0 || fileNode.count("head"); }
             if (m.type == RBFace || m.type == RBChain) m.on = false;   // the file has no face / chain joints the builder knows
-            if (m.type == RBArm || m.type == RBLeg) { m.twist = 0; m.bendy = false; }
+            if (m.type == RBArm || m.type == RBLeg) m.twist = 0;   // the file's own twist joints are used (bendy works with them)
         }
         rbRegenerate();
         if (g_rb.g.empty()) { rbDefaultModules(); rbRegenerate(); }
@@ -1240,8 +1240,16 @@ static void rbBuild(App& app) {
         for (const std::string& n : spineNames) sik.joints.push_back(N(n));
         sik.hips = hipsC; sik.mid = mid; sik.chest = chestC;
         g_spineIKs.push_back(sik);
-        // the mid control rides between the hips and the chest
+        // the mid control rides on the COG; the chest rides on the mid (Maya spline-IK spine: turning the mid
+        // carries the chest and the shoulders, the chest turns the upper body, the curve bends between)
         g_rig.controls[mid].parent = cog;
+        {
+            rigControlWorlds();
+            const Mat4 cw = g_ctrlWorld[chestC];
+            g_rig.controls[chestC].parent = mid;
+            rigControlWorlds();
+            g_rig.controls[chestC].local = g_rig.controls[chestC].bindLocal = inverse(g_ctrlWorld[mid]) * cw;
+        }
         if (!fkc.empty()) {
             auto reparent = [&](int c, int p) {
                 if (c < 0 || p < 0) return;
@@ -1850,6 +1858,17 @@ void rigBuilderPanel(App& app) {
         }
         if (changed && !g_rb.g.empty()) rbRegenerate();
         ImGui::TreePop();
+    }
+    {
+        // bendy limbs for every arm and leg at once (each module has its own box too)
+        bool anyB = false, allB = true, anyLimb = false;
+        for (const RBModule& m : g_rb.mods) if (m.type == RBArm || m.type == RBLeg) { anyLimb = true; anyB |= m.bendy; allB &= m.bendy; }
+        if (anyLimb) {
+            bool b = allB;
+            if (lCheckbox(anyB && !allB ? "Bendy arms and legs (some)" : "Bendy arms and legs", &b))
+                for (RBModule& m : g_rb.mods) if (m.type == RBArm || m.type == RBLeg) m.bendy = b;
+            helpMarker("A mid control on each upper / lower arm and leg that bows the limb (cartoony arcs, fixing elbows and knees). Rebuild the rig to add or remove them.");
+        }
     }
     ImGui::Separator();
     if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);

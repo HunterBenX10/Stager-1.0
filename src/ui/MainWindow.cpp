@@ -310,6 +310,9 @@ void drawUI(App& app) {
             if (ImGui::MenuItem("Frame selection", "F")) frameSelected(app);
             if (ImGui::MenuItem("Frame all", "A")) frameCamera(app);
             ImGui::Separator();
+            if (ImGui::MenuItem("Annotate (pen)", "Ctrl+Shift+D", annotateOn())) annotateToggle();
+            if (ImGui::MenuItem("Clear annotations", nullptr, false, annotateHasInk())) annotateClear();
+            ImGui::Separator();
             ImGui::MenuItem("Grid", "G", &app.settings.grid);
             ImGui::MenuItem("Joints", "J", &app.settings.showJoints);
             ImGui::MenuItem("Joints X-ray", nullptr, &app.settings.jointsXRay);
@@ -491,6 +494,7 @@ void drawUI(App& app) {
     importAskPopup(app);
     rayTracingPopup(app);
     eyedropperUpdate();
+    annotateFrame(app);
     if (app.settings.rayTraced && !app.renderer.rtError().empty() && app.message.empty()) {
         app.message = app.renderer.rtError();
         app.settings.rayTraced = false;

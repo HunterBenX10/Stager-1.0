@@ -49,6 +49,7 @@ add_executable(Stager WIN32
   src/ui/RigBuilder.cpp
   src/ui/Rigging.cpp
   src/ui/Curves.cpp
+  src/ui/Annotate.cpp
   src/app/Inbetween.cpp
   src/app/AppLog.cpp
   src/app/ScriptEditor.cpp

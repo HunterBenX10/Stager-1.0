@@ -120,3 +120,11 @@ void setOutlines(RenderSettings& s, bool on);
 bool brushResizeDrag(float& radius, float lo, float hi);
 ImVec2 brushCursorPos();
 int timelineLastFrame(const App& app);
+
+// Annotate (Epic Pen style ink over the window)
+bool annotateOn();
+void annotateToggle();
+void annotateClear();
+bool annotateHasInk();
+struct App;
+void annotateFrame(App& app);

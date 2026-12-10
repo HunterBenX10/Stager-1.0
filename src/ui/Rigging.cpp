@@ -107,7 +107,7 @@ bool bindSkin(App& app, int mi) {
     }
     auto acrossMid = [&](const Vec3& p, int j) {
         const float pv = p.x - midX, jv = jointWorld(app, sc.joints[j].node).x - midX;
-        return std::fabs(pv) > 0.012f * Hc && std::fabs(jv) > 0.04f * Hc && pv * jv < 0;
+        return std::fabs(pv) > 0.004f * Hc && std::fabs(jv) > 0.03f * Hc && pv * jv < 0;
     };
     typedef std::vector<std::pair<int, float>> Wts;   // (joint, weight)
     auto topK = [](Wts& w, int k) {
@@ -829,6 +829,15 @@ void ctrlWorldAligned(int i) {
     for (int r = 0; r < 3; r++) { nw.m[r][0] = (&Xa.x)[r]; nw.m[r][1] = r == 1 ? 1.0f : 0.0f; nw.m[r][2] = (&F.x)[r]; }
     { const Vec3 t = oldW.translation(); nw.m[0][3] = t.x; nw.m[1][3] = t.y; nw.m[2][3] = t.z; }
     c.offset = inverse(nw) * oldW * c.offset;
+    {
+        // the drawing stays where it was in the world (a head box offset above the head stays above it)
+        RigLook& lk = rigLook(i);
+        const Mat4 S = inverse(rotOnly(nw)) * rotOnly(oldW) * shapeMatrix(lk);
+        Mat4 Sx = S;
+        if (lk.spare3[0] > 0.5f) for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) Sx.m[r][k] = -Sx.m[r][k];
+        float trs[9]; matrixTRS(Sx, trs, 0);
+        for (int k = 0; k < 3; k++) { lk.off[k] = trs[k]; lk.rot[k] = trs[3 + k]; lk.scl[k] = std::max(0.02f, trs[6 + k]); }
+    }
     c.local = c.bindLocal = inverse(ctrlParentWorld(i)) * nw;
     rigControlWorlds();
     for (int k = 0; k < (int)g_rig.controls.size(); k++)
@@ -1078,6 +1087,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
     for (size_t s = 0; s < g_spineIKs.size(); s++) if (!spineDone[s]) applySpineIK(app, W, g_spineIKs[s], spineCurve((int)s));
     if (!g_curveIKs.empty()) { curvesUpdate(app, W); curvesApplyIK(app, W); }
     // IK: two bones reach the handle, bending toward the pole; blended with FK by the handle's IK/FK
+    std::vector<std::pair<int, Mat4>> toePlant;   // ball roll: the toes held flat (joint, the turn that undoes the ball's)
     auto solveIK = [&](int i) {
         const RigControl& c = g_rig.controls[i];
         if (c.ikUpper < 0 || c.ikLower < 0 || c.joint < 0 || c.ikUpper >= nN || c.ikLower >= nN || c.joint >= nN) return;
@@ -1093,7 +1103,12 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         Mat4 rollM = Mat4::identity(), ballM = Mat4::identity(); bool rolled = false, ballRolled = false;
         if (x.kind == 8) {
             const RigLook& fl = rigLook(i);
-            const float ballA = std::max(0.0f, x.roll) + fl.spare2[0], toeA = fl.spare2[1], heelA = std::max(0.0f, -x.roll) + fl.spare2[2];
+            // Foot roll like a Maya reverse foot: up to 30 degrees it rolls onto the ball (heel up, toes flat);
+            // from 30 to 60 the ball hands over to the toe tip; past 60 it's all on the tip. Back: the heel.
+            const float r = x.roll, bendLim = 30.0f, straight = 60.0f;
+            const float ballFromRoll = r <= 0 ? 0.0f : r <= bendLim ? r : std::max(0.0f, bendLim * (straight - r) / (straight - bendLim));
+            const float toeFromRoll = r > 0 ? r - ballFromRoll : 0.0f;
+            const float ballA = ballFromRoll + fl.spare2[0], toeA = toeFromRoll + fl.spare2[1], heelA = std::max(0.0f, -r) + fl.spare2[2];
             if (std::fabs(ballA) + std::fabs(toeA) + std::fabs(heelA) > 1e-3f) {
                 const Vec3 side(g_ctrlWorld[i].m[0][0], g_ctrlWorld[i].m[1][0], g_ctrlWorld[i].m[2][0]);
                 const Vec3 ankle = handle.translation();
@@ -1181,6 +1196,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
             Mat4 rb = ballM; rb.m[0][3] = rb.m[1][3] = rb.m[2][3] = 0;
             const Mat4 undo = rg * inverse(rb) * inverse(rg);
             setNodeWorld(sc, W, x.joint2, translation(bp) * undo * translation(bp * -1.0f) * bw);
+            toePlant.push_back({ x.joint2, undo });   // again after the toe's own control has had its say
         }
         if (x.kind == 8 && x.joint2 >= 0 && x.joint2 < nN && std::fabs(rigLook(i).toeTap) > 1e-3f) {
             // toe tap: the toes lift (+) or curl down (-) at the ball
@@ -1220,6 +1236,16 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         bool any = false;
         for (int i = 0; i < nC; i++) if (ctrlFollowNode(i) >= 0 && g_rig.controls[i].ikUpper >= 0) { solveIK(i); any = true; }
         if (any) rigControlWorlds();
+        // the toe control rides on the foot and turned the toes with it: keep them planted (foot peel)
+        if (!toePlant.empty()) {
+            for (int n : g_nodeOrder) {
+                if (n >= nN || byNode[n] < 0 || !late[byNode[n]]) continue;
+                for (const auto& [j, undo] : toePlant) if (j == n) {
+                    const Vec3 bp = W[j].translation();
+                    setNodeWorld(sc, W, j, translation(bp) * undo * translation(bp * -1.0f) * W[j]);
+                }
+            }
+        }
     }
     for (auto& [j, R] : directTurns) {
         const int par = sc.nodeParents[j];
@@ -1619,7 +1645,7 @@ void rigModeHidden(std::vector<char>& hid) {
 // Drawn through the meshes: pole vectors, bend controls, the reverse foot (and the face's, which sit on the skin)
 bool ctrlDrawnOnTopDefault(int i) {
     const int k = i < (int)g_rigX.size() ? g_rigX[i].kind : 0;
-    return k == 2 || k == 3 || k == 8 || k == 5 || k == 6 || k == 7;
+    return k == 3 || k == 8 || k == 5 || k == 6 || k == 7;   // poles stay behind the mesh (Draw: on top to see them through)
 }
 bool ctrlDrawnOnTop(int i) {
     const RigLook& lk = rigLook(i);
@@ -1764,7 +1790,22 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
                     for (int p = g_rig.controls[m].parent; p >= 0 && p < (int)g_rig.controls.size(); p = g_rig.controls[p].parent) if (picked.count(p)) { under = true; break; }
                     if (under) continue;
                     Mat4 wm = g_ctrlWorld[m];
-                    if (app.gizmoOp == 1) { const Vec3 pm = wm.translation(); wm = translation(pm) * dr * translation(pm * -1.0f) * wm; }
+                    if (app.gizmoOp == 1) {
+                        const Vec3 pm = wm.translation();
+                        if (app.gizmoLocal) {
+                            // the same turn in each control's own axes (Maya's Object mode): mirrored controls
+                            // (the right side) turn the mirrored way - both clavicles up, both arms out
+                            const Mat4 dl = inverse(rotOnly(w0)) * rotOnly(nw);
+                            Mat4 rm = rotOnly(wm) * dl;
+                            Mat4 out = rm;
+                            for (int k = 0; k < 3; k++) {
+                                const float s = std::sqrt(wm.m[0][k] * wm.m[0][k] + wm.m[1][k] * wm.m[1][k] + wm.m[2][k] * wm.m[2][k]);
+                                for (int r = 0; r < 3; r++) out.m[r][k] = rm.m[r][k] * s;
+                            }
+                            out.m[0][3] = pm.x; out.m[1][3] = pm.y; out.m[2][3] = pm.z;
+                            wm = out;
+                        } else wm = translation(pm) * dr * translation(pm * -1.0f) * wm;
+                    }
                     else if (app.gizmoOp == 0) { wm.m[0][3] += dt.x; wm.m[1][3] += dt.y; wm.m[2][3] += dt.z; }
                     else continue;
                     g_rig.controls[m].local = inverse(ctrlParentWorld(m)) * wm;
@@ -2388,7 +2429,7 @@ void rigControlProperties(App& app) {
         }
         if (kx.kind == 8) {
             if (lSliderFloat("Foot roll", &kx.roll, -60.0f, 90.0f, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".roll", app.time); }
-            helpMarker("+ rolls onto the ball (the heel lifts), - rocks back onto the heel.");
+            helpMarker("Like a Maya reverse foot: 0-30 rolls onto the ball (heel up, toes planted - a foot peel), 30-60 hands over to the tip of the toes, past 60 up on the tip; negative rocks back on the heel. Ball / Toe / Heel roll add on top.");
             RigLook& fl = rigLook(ik);
             auto footAttr = [&](const char* label, const char* chan, float* v, float lo, float hi) {
                 if (lSliderFloat(label, v, lo, hi, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + "." + chan, app.time); }
