@@ -185,8 +185,8 @@ void addViewmodelSet(App& app, bool withGun) {
     app.cameraLocked = true;
     app.timeJumped = true;
     app.message.clear();
-    showToast(app, withGun ? "Viewmodel stage: a rigged placeholder pistol (gun, slide, trigger controls) - import your arms / gun to replace it. Camera locked (View menu)."
-                           : "Viewmodel set added: camera at eye height looking down -Z, locked (View menu > Lock camera)");
+    showToast(app, withGun ? "Viewmodel stage: a rigged placeholder pistol (gun, slide, trigger controls) - import your arms / gun to replace it. Camera locked (the lock on its row in Scene > Cameras)."
+                           : "Viewmodel set added: camera at eye height looking down -Z, locked (Scene list > Cameras: the lock on the camera you look through)");
 }
 
 static void newViewmodelStage(App& app) {

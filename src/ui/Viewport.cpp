@@ -50,8 +50,7 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         ImGui::Separator();
         if (ImGui::MenuItem("Save current view as camera")) addCameraFromView(app);
         if (ImGui::MenuItem("Frame model", "F")) frameCamera(app);
-        ImGui::MenuItem("Lock camera", nullptr, &app.cameraLocked);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The view stays put: no orbit, pan, zoom or framing (for a fixed shot like a viewmodel camera).");
+
         ImGui::SetNextItemWidth(160 * dpi);
         ImGui::SliderFloat("Lens", &app.orbit.focalLength, 12.0f, 200.0f, "%.0f mm");
         ImGui::SetNextItemWidth(160 * dpi);
@@ -888,7 +887,7 @@ bool freeRotate(App& app, ImDrawList* dl, const CameraView& cam, ImVec2 origin, 
 // F (Maya): frame what's selected - components in a component mode, the selected mesh(es), a rig
 // control - or everything when nothing is. A frames everything.
 void frameSelected(App& app) {
-    if (app.cameraLocked) { showToast(app, "The camera is locked (View menu > Lock camera)"); return; }
+    if (app.cameraLocked) { showToast(app, "The camera is locked (Scene list > Cameras: the lock on the camera you look through)"); return; }
     Vec3 mn(1e30f, 1e30f, 1e30f), mx(-1e30f, -1e30f, -1e30f);
     bool any = false;
     auto grow = [&](const Vec3& p) { mn = vmin(mn, p); mx = vmax(mx, p); any = true; };

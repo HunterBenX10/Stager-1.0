@@ -217,6 +217,9 @@ void addMenuItems(App& app) {
 
 // Set just before an outlinerRow call: the row becomes a drag source and / or a drop target (reset after the row).
 static const char* g_rowDragType = nullptr;
+// per-row extras for the next outlinerRow call: a fold arrow (a parent row), a type tag on the right
+static bool* g_rowOpen = nullptr;
+static const char* g_rowTag = nullptr;
 
  static const void* g_rowDragData = nullptr;
 
@@ -250,12 +253,52 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
         ImGui::EndDragDropTarget();
     }
     g_rowDragType = nullptr; g_rowDropType = nullptr;
-    ImGui::SetCursorPos(ImVec2(p.x + indent, p.y + 2 * dpi));
+    bool* openP = g_rowOpen; const char* tag = g_rowTag;
+    g_rowOpen = nullptr; g_rowTag = nullptr;
+    ImDrawList* rdl = ImGui::GetWindowDrawList();
+    const ImVec2 rowScr = ImVec2(ImGui::GetWindowPos().x + p.x - ImGui::GetScrollX(), ImGui::GetWindowPos().y + p.y - ImGui::GetScrollY());
+    const bool child = indent > 0.5f;
+    // a child row: a faint guide from its parent, so what belongs to what reads at a glance
+    if (child) {
+        const float gx = rowScr.x + indent - 7 * dpi;
+        rdl->AddLine(ImVec2(gx, rowScr.y), ImVec2(gx, rowScr.y + h), IM_COL32(120, 120, 130, 90), 1.0f);
+        rdl->AddLine(ImVec2(gx, rowScr.y + h * 0.5f), ImVec2(gx + 5 * dpi, rowScr.y + h * 0.5f), IM_COL32(120, 120, 130, 90), 1.0f);
+    }
+    // a parent row: its fold arrow (click the arrow to fold; the row itself selects)
+    float arrowW = 0;
+    if (openP) {
+        arrowW = ImGui::GetFontSize() * 0.9f;
+        const float fs = ImGui::GetFontSize();
+        const ImVec2 ac(rowScr.x + indent + arrowW * 0.45f, rowScr.y + h * 0.5f);
+        const float ar = fs * 0.2f;
+        const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
+        if (*openP) rdl->AddTriangleFilled(ImVec2(ac.x - ar, ac.y - ar * 0.6f), ImVec2(ac.x + ar, ac.y - ar * 0.6f), ImVec2(ac.x, ac.y + ar * 0.7f), col);
+        else rdl->AddTriangleFilled(ImVec2(ac.x - ar * 0.6f, ac.y - ar), ImVec2(ac.x + ar * 0.7f, ac.y), ImVec2(ac.x - ar * 0.6f, ac.y + ar), col);
+        const ImVec2 mp = ImGui::GetIO().MousePos;
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered() && mp.x >= rowScr.x + indent && mp.x < rowScr.x + indent + arrowW && mp.y >= rowScr.y && mp.y < rowScr.y + h) {
+            *openP = !*openP; clicked = false;
+        }
+    }
+    ImGui::SetCursorPos(ImVec2(p.x + indent + arrowW, p.y + 2 * dpi));
     iconImage(icon, iconSz);
     ImGui::SameLine(0, 6 * dpi);
     ImGui::SetCursorPosY(p.y + (h - ImGui::GetTextLineHeight()) * 0.5f);
-    if (visible && !*visible) ImGui::TextDisabled("%s", label); else ImGui::TextUnformatted(label);
+    // parents in full white, what's inside them a step greyer, hidden things greyed out
+    if (visible && !*visible) ImGui::TextDisabled("%s", label);
+    else if (child) { ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.72f, 0.72f, 0.75f, 1.0f)); ImGui::TextUnformatted(label); ImGui::PopStyleColor(); }
+    else ImGui::TextUnformatted(label);
     float x = p.x + right - togglesW;
+    if (tag) {
+        // what kind of thing it is, quietly on the right (Skinned, Cloth, Prop, Reference...)
+        const ImVec2 ts = ImGui::CalcTextSize(tag);
+        const float tx = x - ts.x - 6 * dpi;
+        if (tx > ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 8 * dpi) {
+            ImGui::SetCursorPos(ImVec2(tx, p.y + (h - ImGui::GetTextLineHeight()) * 0.5f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.5f, 0.55f, 1.0f));
+            ImGui::TextUnformatted(tag);
+            ImGui::PopStyleColor();
+        }
+    }
     if (visible) {
         ImGui::SetCursorPos(ImVec2(x, p.y));
         if (iconButton("##vis", *visible ? Icon_eye : Icon_eye_off, false, *visible ? "Hide (H)|Hides it in the viewport and renders. Shift+H shows everything again." : "Show|It's hidden. Click to show it again.", iconSz - 6 * dpi)) *visible = !*visible;
@@ -300,7 +343,10 @@ static bool outlinerCategory(const char* name, int icon, int count) {
     iconImage(icon, h - 4 * dpi);
     ImGui::SameLine(0, 6 * dpi);
     ImGui::SetCursorPosY(p.y + 3 * dpi);
-    ImGui::Text("%s", name);
+    {
+        const char* hash = std::strstr(name, "###");
+        if (hash) ImGui::TextUnformatted(name, hash); else ImGui::TextUnformatted(name);
+    }
     if (count >= 0) { ImGui::SameLine(); ImGui::TextDisabled("%d", count); }
     ImGui::SetCursorPos(p);
     ImGui::Dummy(ImVec2(1.0f, h));
@@ -868,7 +914,7 @@ static void kindList(App& app, int kind, int count, const std::function<bool(int
         if (grp.kind != kind) continue;
         char id[24];
         snprintf(id, sizeof(id), "grp%d", g);
-        std::string label = std::string(grp.open ? "v  " : ">  ") + grp.name + "  (" + std::to_string(grp.members.size()) + ")";
+        std::string label = grp.name + "  (" + std::to_string(grp.members.size()) + ")";
         bool rc = false;
         // a mesh group is also a layer (Maya's display layers): its eye hides / shows every mesh in it, its lock
         // makes them Reference - seen, but a click (or a box) goes through them to the controls
@@ -876,6 +922,7 @@ static void kindList(App& app, int kind, int count, const std::function<bool(int
         if (kind == App::GroupMeshes)
             for (int mi : grp.members) if (mi >= 0 && mi < (int)app.scene.meshes.size()) { anyM = true; gv = gv && app.scene.meshes[mi].visible; gl = gl && app.scene.meshes[mi].locked; }
         const bool gv0 = gv, gl0 = gl;
+        g_rowOpen = &grp.open; g_rowTag = "Group";
         if (outlinerRow(id, Icon_folder, label.c_str(), app.selKind == App::SelGroup && app.selIndex == g, 0, anyM ? &gv : nullptr, anyM ? &gl : nullptr,
                         "Group: select it to move and edit all its items together. Double-click to fold. Right-click to rename / ungroup.", &rc)) {
             if (ImGui::IsMouseDoubleClicked(0)) grp.open = !grp.open;
@@ -969,6 +1016,8 @@ void outlinerWindow(App& app) {
         if (outlinerCategory("Character", Icon_character, -1)) {
             std::string charLabel = sc.displayName.empty() ? std::string("Whole character") : sc.displayName;
             bool charRc = false;
+            static bool charOpen = true;
+            g_rowOpen = &charOpen; g_rowTag = "Character";
             if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together. Right-click: delete", &charRc))
                 selectItem(app, App::SelCharacter, -1);
             if (charRc) { selectItem(app, App::SelCharacter, -1); ImGui::OpenPopup("##charctx"); }
@@ -977,7 +1026,7 @@ void outlinerWindow(App& app) {
                 if (ImGui::MenuItem("Delete character", "Del")) deleteSelectedOne(app);
                 ImGui::EndPopup();
             }
-            kindList(app, App::GroupMeshes, (int)sc.meshes.size(), [&](int i, float indent) {
+            if (charOpen) kindList(app, App::GroupMeshes, (int)sc.meshes.size(), [&](int i, float indent) {
                 Mesh& m = sc.meshes[i];
                 if (m.deleted || m.prop || m.owner > 0) return false;
                 bool cloth = app.physics.clothVertices(i) != nullptr;
@@ -987,18 +1036,20 @@ void outlinerWindow(App& app) {
                 bool rc = false;
                 bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
                 g_rowDropType = "STAGER_MAT";
-                if (outlinerRow(id, cloth ? Icon_cloth : Icon_mesh, label.c_str(), sel, 10 * dpi + indent, &m.visible, &m.locked, nullptr, &rc))
+                g_rowTag = cloth ? "Cloth" : m.skinned ? "Skinned" : "Mesh";
+                if (outlinerRow(id, cloth ? Icon_cloth : Icon_mesh, label.c_str(), sel, 18 * dpi + indent, &m.visible, &m.locked, nullptr, &rc))
                     itemClicked(app, App::GroupMeshes, App::SelMesh, i);
                 if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
                 return rc;
             });
-            if (!sc.joints.empty()) {
+            if (charOpen && !sc.joints.empty()) {
                 static bool showJoints = false;
                 char label[64];
                 size_t mainJ = 0;
                 for (const Joint& jj : sc.joints) if (jj.owner == 0) mainJ++;
                 snprintf(label, sizeof(label), "Skeleton  (%zu joints)", mainJ);
-                if (outlinerRow("skel", Icon_skeleton, label, false, 10 * dpi, &app.settings.showJoints, nullptr, "Click to list the joints"))
+                g_rowOpen = &showJoints; g_rowTag = "Joints";
+                if (outlinerRow("skel", Icon_skeleton, label, false, 18 * dpi, &app.settings.showJoints, nullptr, "Click to list the joints (the eye shows them in the viewport)"))
                     showJoints = !showJoints;
                 if (showJoints) {
                     float h = std::min((float)sc.joints.size(), 12.0f) * ImGui::GetTextLineHeightWithSpacing() + 4;
@@ -1034,6 +1085,9 @@ void outlinerWindow(App& app) {
         char id[32];
         snprintf(id, sizeof(id), "xcr%d", k);
         bool xrc = false;
+        static std::map<int, bool> xOpen;
+        bool& xo = xOpen.emplace(k, true).first->second;
+        g_rowOpen = &xo; g_rowTag = "Character";
         if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation. Right-click: delete", &xrc))
             selectItem(app, App::SelExtra, k);
         if (xrc) { selectItem(app, App::SelExtra, k); ImGui::OpenPopup("##xcharctx"); }
@@ -1042,29 +1096,32 @@ void outlinerWindow(App& app) {
             if (ImGui::MenuItem("Delete character", "Del")) deleteSelectedOne(app);
             ImGui::EndPopup();
         }
-        for (int i = 0; i < (int)sc.meshes.size(); i++) {
+        for (int i = 0; i < (int)sc.meshes.size() && xo; i++) {
             Mesh& m = sc.meshes[i];
             if (m.owner != k + 1 || m.deleted) continue;
             snprintf(id, sizeof(id), "xm%d", i);
             bool rc = false;
             bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
             g_rowDropType = "STAGER_MAT";
-            if (outlinerRow(id, app.physics.clothVertices(i) ? Icon_cloth : Icon_mesh, m.name.c_str(), sel, 10 * dpi, &m.visible, &m.locked, nullptr, &rc))
+            g_rowTag = app.physics.clothVertices(i) ? "Cloth" : m.skinned ? "Skinned" : "Mesh";
+            if (outlinerRow(id, app.physics.clothVertices(i) ? Icon_cloth : Icon_mesh, m.name.c_str(), sel, 18 * dpi, &m.visible, &m.locked, nullptr, &rc))
                 itemClicked(app, App::GroupMeshes, App::SelMesh, i);
             if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
             if (rc) { g_ctxKind = App::GroupMeshes; g_ctxIndex = i; ImGui::OpenPopup("##itemctx"); }
         }
-        if (e.jointCount > 0) {
+        if (xo && e.jointCount > 0) {
             char label[64];
             snprintf(label, sizeof(label), "Skeleton  (%d joints)", e.jointCount);
             snprintf(id, sizeof(id), "xs%d", k);
-            outlinerRow(id, Icon_skeleton, label, false, 10 * dpi, &app.settings.showJoints, nullptr, nullptr);
+            g_rowTag = "Joints";
+            outlinerRow(id, Icon_skeleton, label, false, 18 * dpi, &app.settings.showJoints, nullptr, nullptr);
         }
     }
+    if (!g_rig.controls.empty() && outlinerCategory("Rig controls", Icon_joints, (int)g_rig.controls.size())) rigControlsTree(app);
     {
         int props = 0;
         for (const Mesh& m : sc.meshes) if (m.prop && !m.deleted) props++;
-        if (props > 0 && outlinerCategory("Objects", Icon_mesh, props)) {
+        if (props > 0 && outlinerCategory("Objects & set", Icon_mesh, props)) {
             for (int i = 0; i < (int)sc.meshes.size(); i++) {
                 Mesh& m = sc.meshes[i];
                 if (!m.prop || m.deleted) continue;
@@ -1074,6 +1131,7 @@ void outlinerWindow(App& app) {
                 bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
                 std::string label = m.name.empty() ? nameOf(m.sourcePath) : m.name;
                 g_rowDropType = "STAGER_MAT";
+                g_rowTag = m.locked ? "Reference" : m.skinned ? "Rigged prop" : m.role == 2 ? "Set" : "Prop";
                 if (outlinerRow(id, Icon_mesh, label.c_str(), sel, 0, &m.visible, &m.locked, m.sourcePath.c_str(), &rc))
                     itemClicked(app, App::GroupMeshes, App::SelMesh, i);
                 if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
@@ -1108,20 +1166,25 @@ void outlinerWindow(App& app) {
             ImGui::EndPopup();
         }
     }
-    if ((!sc.cameras.empty() || !app.userCameras.empty()) && outlinerCategory("Cameras", Icon_camera, (int)(sc.cameras.size() + app.userCameras.size()))) {
-        if (outlinerRow("orbit", Icon_camera, "Perspective camera", app.activeCamera < 0 && app.viewCam < 0, 0)) { setActiveOrbit(app); app.selKind = App::SelNone; app.selIndex = -1; }
+    if (outlinerCategory("Cameras", Icon_camera, (int)(1 + sc.cameras.size() + app.userCameras.size()))) {
+        // the camera you're looking through has a lock: locked, the view can't be orbited, panned, zoomed or framed
+        const bool perspOn = app.activeCamera < 0 && app.viewCam < 0;
+        g_rowTag = perspOn ? "Viewing" : nullptr;
+        if (outlinerRow("orbit", Icon_camera, "Perspective camera", perspOn, 0, nullptr, perspOn ? &app.cameraLocked : nullptr, "Click to look through it. The lock keeps the view from moving.")) { setActiveOrbit(app); app.selKind = App::SelNone; app.selIndex = -1; }
         for (int i = 0; i < (int)sc.cameras.size(); i++) {
             char id[32];
             snprintf(id, sizeof(id), "fc%d", i);
-            std::string label = sc.cameras[i].name + "  (FBX)";
-            if (outlinerRow(id, Icon_camera, label.c_str(), app.activeCamera == i, 0, nullptr, nullptr, "Click to look through it")) pickFileCamera(app, i);
+            g_rowTag = app.activeCamera == i ? "Viewing" : "From file";
+            if (outlinerRow(id, Icon_camera, sc.cameras[i].name.c_str(), app.activeCamera == i, 0, nullptr, app.activeCamera == i ? &app.cameraLocked : nullptr, "Click to look through it")) pickFileCamera(app, i);
         }
         kindList(app, App::GroupCameras, (int)app.userCameras.size(), [&](int i, float indent) {
             char id[32];
             snprintf(id, sizeof(id), "uc%d", i);
             bool rc = false;
             bool sel = (app.selKind == App::SelCamera && app.selIndex == i) || inMulti(app, App::GroupCameras, i);
-            if (outlinerRow(id, Icon_camera, app.userCameras[i].name.c_str(), sel, indent, nullptr, nullptr, "Click to look through this saved view", &rc)) {
+            const bool viewing = app.viewCam == i && app.activeCamera < 0;
+            g_rowTag = viewing ? "Viewing" : nullptr;
+            if (outlinerRow(id, Icon_camera, app.userCameras[i].name.c_str(), sel || viewing, indent, nullptr, viewing ? &app.cameraLocked : nullptr, "Click to look through this saved view. The lock keeps the view from moving.", &rc)) {
                 itemClicked(app, App::GroupCameras, App::SelCamera, i);
                 setViewCam(app, i);
             }
@@ -1150,6 +1213,7 @@ void outlinerWindow(App& app) {
             if (sl->removed) continue;
             bool rc = false;
             const bool ssel = (app.selKind == App::SelStudioLight && app.selIndex == i) || inMulti(app, App::GroupLights, -1 - i);
+            g_rowTag = "Studio";
             if (outlinerRow(id, Icon_sun, names[i], ssel, 0, &sl->enabled, nullptr,
                             "Part of the look preset - edit it freely; the preset button puts it back", &rc)) lightClicked(app, -1 - i);
             if (rc) { g_ctxStudio = i; ImGui::OpenPopup("##studioctx"); }
@@ -1161,13 +1225,14 @@ void outlinerWindow(App& app) {
             int icon = lightIcon(l.type);
             bool rc = false;
             bool sel = (app.selKind == App::SelLight && app.selIndex == i) || inMulti(app, App::GroupLights, i);
+            static const char* lt[4] = { "Sun", "Spot", "Point", "Area" };
+            g_rowTag = l.type >= 0 && l.type < 4 ? lt[l.type] : nullptr;
             if (outlinerRow(id, icon, l.name, sel, indent, &l.enabled, nullptr, nullptr, &rc)) lightClicked(app, i);
             return rc;
         });
         std::string sky = app.settings.hdri ? std::string("Sky: ") + app.settings.hdriName : std::string("Sky (gradient)");
         if (outlinerRow("sky", Icon_sky, sky.c_str(), g_stagePage == 1 && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, "Sky light and background")) openStagePage(app, 1);
     }
-    if (!g_rig.controls.empty() && outlinerCategory("Rig controls", Icon_joints, (int)g_rig.controls.size())) rigControlsTree(app);
     if (!app.colliders.empty() && outlinerCategory("Colliders", Icon_collider, (int)app.colliders.size())) {
         kindList(app, App::GroupColliders, (int)app.colliders.size(), [&](int i, float indent) {
             App::Collider& c = app.colliders[i];
