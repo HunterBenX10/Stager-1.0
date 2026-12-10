@@ -61,7 +61,6 @@ static void attachPanel(App& app, int mi) {
         helpMarker("Sockets are made in the Rigging workspace (Rig Builder > Sockets). The prop's pivot\nsnaps onto the socket and follows it from this frame; pick Nothing above later to let go.");
     }
     if (!m.attachKeys.empty()) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Key here")) { attachKeyAt(m, f); }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hold the current offset from this frame (so later changes blend from here).");
         ImGui::SameLine();
@@ -80,7 +79,6 @@ static void attachPanel(App& app, int mi) {
         for (int i = 0; i < (int)m.attachKeys.size(); i++) {
             const Mesh::AttachKey& k = m.attachKeys[i];
             ImGui::PushID(i);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             bool here = k.frame == f;
             char lab[160];
             snprintf(lab, sizeof(lab), "%s frame %d: %s", here ? ">" : " ", k.frame, nodeName(k.node).c_str());
@@ -334,7 +332,6 @@ static void transformFields(App& app) {
         if (app.selKind == App::SelLight || app.selKind == App::SelStudioLight) lightFromGizmo(app);
     }
     if (app.selKind != App::SelLight && app.selKind != App::SelGroup) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Reset transform")) *xform = Mat4::identity();
     }
 }
@@ -378,7 +375,6 @@ static void detailsPanel(App& app) {
         for (const Mesh& m : sc.meshes) level = std::max(level, m.subdivLevel);
         if (lSliderInt("Subdivision (all)", &level, 0, 2)) for (Mesh& m : sc.meshes) m.subdivLevel = level;
         helpMarker("Smooths every mesh (Loop subdivision), like Maya's smooth preview. Each level is 4x the triangles.");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Show all meshes")) for (Mesh& m : sc.meshes) m.visible = true;
         ImGui::SameLine();
         if (ImGui::SmallButton("Remove from the scene")) deleteSelectedOne(app);
@@ -401,10 +397,8 @@ static void detailsPanel(App& app) {
             g_labelPending = false;
             helpMarker("Plays on the same timeline as the first character, looping if it's shorter.");
         } else ImGui::TextDisabled("No animation in this file.");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Import animation onto this character...")) importAnimationForDialog(app, app.selIndex);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Play another FBX's animation (e.g. from Mixamo) on this character's skeleton.");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Remove from the scene")) deleteSelectedOne(app);
         break;
     }
@@ -457,11 +451,9 @@ static void detailsPanel(App& app) {
                 if (lCheckbox("Simulate as cloth", &cs.enabled)) app.physics.markDirty();
                 if (cs.enabled && lSliderFloat("Max distance", &cs.maxDistance, 0.01f, 5.0f, "%.2f m")) app.physics.markDirty();
             }
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             if (ImGui::SmallButton(app.paint.active ? "Painting... (Done)" : "Paint cloth weights")) { if (app.paint.active) endPaint(app); else startPaint(app, app.selIndex); }
             helpMarker("Paint which parts simulate, right in the viewport: white = moves with physics, black = stays on the skin.");
         } else {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             if (ImGui::SmallButton("Make cloth")) makeMeshCloth(app, app.selIndex);
             helpMarker("Simulates this mesh as cloth, pinned along its top. Then paint it, or paint a 'cloth' colour set in Maya.");
             ImGui::SameLine();
@@ -523,10 +515,8 @@ static void detailsPanel(App& app) {
         if (l.type != LightOmni) {
             lSliderFloat("Rotation", &l.yaw, -180.0f, 180.0f, "%.0f deg");
             lSliderFloat("Tilt", &l.pitch, -89.0f, 89.0f, "%.0f deg");
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             if (ImGui::SmallButton("Aim at character")) aimLight(app, l);
         }
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Delete light")) deleteLight(app, app.selIndex);
         break;
     }
@@ -537,7 +527,6 @@ static void detailsPanel(App& app) {
         lCheckbox("Follow the model", &ls[app.selIndex]->follow);
         helpMarker("Turns with the character (rotating it, the turntable) even when the other lights stay put.\nAll lights at once: Lighting > Lights move with.");
         lightUI(selectionName(app), tips[app.selIndex], *ls[app.selIndex]);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Reset to preset")) resetStudioLight(app, app.selIndex);
         helpMarker("Puts this light back to the values of the look preset you last applied (Lights > Presets).");
         break;
@@ -548,11 +537,9 @@ static void detailsPanel(App& app) {
         snprintf(buf, sizeof(buf), "%s", c.name.c_str());
         if (lInputText("Name", buf, sizeof(buf))) c.name = buf;
         lSliderFloat("Lens", &c.orbit.focalLength, 12.0f, 200.0f, "%.0f mm");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Look through")) { setActiveOrbit(app); app.orbit = c.orbit; }
         ImGui::SameLine();
         if (ImGui::SmallButton("Set to current view")) c.orbit = app.orbit;
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Delete camera")) { deleteSelected(app); }
         break;
     }
@@ -600,7 +587,6 @@ static void detailsPanel(App& app) {
             if (lColor3("Colour", col)) for (int m : g.members) std::memcpy(app.settings.lights[m].color, col, sizeof(col));
             float size = f.radius;
             if (lSliderFloat("Size / softness", &size, 0.0f, 5.0f)) for (int m : g.members) app.settings.lights[m].radius = size;
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             if (ImGui::SmallButton("Aim all at character")) for (int m : g.members) aimLight(app, app.settings.lights[m]);
         } else if (g.kind == App::GroupColliders) {
             bool on = app.colliders[g.members[0]].enabled;
@@ -614,7 +600,6 @@ static void detailsPanel(App& app) {
             float lens = app.userCameras[g.members[0]].orbit.focalLength;
             if (lSliderFloat("Lens", &lens, 12.0f, 200.0f, "%.0f mm")) for (int m : g.members) app.userCameras[m].orbit.focalLength = lens;
         }
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Ungroup")) { app.groups.erase(app.groups.begin() + app.selIndex); app.selKind = App::SelNone; app.selIndex = -1; }
         break;
     }
@@ -625,7 +610,6 @@ static void detailsPanel(App& app) {
         leftLabel("Source");
         ImGui::TextUnformatted(c.external >= 0 ? "Imported onto this skeleton" : "From the character file");
         if (c.external >= 0 && !app.retargetReport.empty()) { leftLabel("Joints"); ImGui::TextWrapped("%s", app.retargetReport.c_str()); }
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Play")) playClip(app, app.selIndex);
         ImGui::SameLine();
         if (ImGui::SmallButton("Add to sequence")) {
@@ -742,7 +726,6 @@ static bool multiLightDetails(App& app) {
     if (!ImGui::IsItemActive()) scale = applied = 1.0f;
     float col[3] = { cols[0][0], cols[0][1], cols[0][2] };
     if (lColor3("Colour", col)) for (float* c : cols) { c[0] = col[0]; c[1] = col[1]; c[2] = col[2]; }
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
     ImGui::TextDisabled("The gizmo moves them together.");
     return true;
 }

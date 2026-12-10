@@ -161,7 +161,6 @@ void physicsPanel(App& app) {
     if (beginSection("Hair & tails (joints)")) {
         lInputText("Joint names", app.springKeywordsEdit, sizeof(app.springKeywordsEdit));
         helpMarker("Joints whose names contain any of these words (and everything below them) swing.\nExample: hair, tail, cape. Separate words with commas.");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::Button("Apply##keys")) { snprintf(p.springKeywords, sizeof(p.springKeywords), "%s", app.springKeywordsEdit); ph.markDirty(); }
         ImGui::SameLine();
         ImGui::TextDisabled("%d chains, %d joints", chainN, ph.springJointCount());

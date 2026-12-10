@@ -56,7 +56,6 @@ void renderPanel(App& app) {
         helpMarker("Crops the viewport to the render's aspect ratio so you can frame the shot.");
         lInputText("Folder", app.exportFolder, sizeof(app.exportFolder));
         helpMarker("Where renders go. Leave empty for the default (Documents\\Stager\\Renders).");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Browse...")) {
             std::string cur = app.exportFolder[0] ? app.exportFolder : defaultRenderFolder();
             std::string p = pickFolderDialog(app.hwnd, cur);
@@ -71,7 +70,6 @@ void renderPanel(App& app) {
     if (beginSection("Frames")) {
         lInputInt("Start", &app.exportStart);
         lInputInt("End", &app.exportEnd);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Use clip range")) {
             app.exportStart = frameOf(app, app.scene.timeBegin());
             app.exportEnd = frameOf(app, app.scene.timeEnd());
@@ -92,10 +90,8 @@ void renderPanel(App& app) {
             const double secs = total / std::max(1.0, app.scene.fps);
             const double mbps = videoMbps(app.exportW, app.exportH, app.scene.fps, app.videoQuality);
             const double mb = mbps * secs / 8.0;
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             ImGui::TextDisabled("%lld frames, %.1f s, about %.0f MB", total, secs, mb);
             if (total > 3000 || mb > 500) {
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.65f, 0.25f, 1.0f));
                 ImGui::TextWrapped("Warning: that's a %s video. Fewer loops, a lower resolution or Standard bitrate keeps it smaller.", mb > 2000 ? "very big" : total > 3000 ? "long" : "big");
                 ImGui::PopStyleColor();
@@ -139,7 +135,6 @@ void renderPanel(App& app) {
         helpMarker("Orthographic = no perspective, every view at the same scale, like a model sheet.");
         lSliderFloat("View width", &app.turnTileAspect, 0.3f, 1.2f, "%.2f");
         helpMarker("Width of each view compared to its height. The sheet height is the render height.");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::Button("Render turnaround")) renderTurnaround(app);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The current pose from several angles, side by side in one PNG.");
         endSection();

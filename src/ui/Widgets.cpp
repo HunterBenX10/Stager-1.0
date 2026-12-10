@@ -233,7 +233,6 @@ bool lInputInt2(const char* l, int* v) { leftLabel(l); return ImGui::InputInt2(h
 // Checkboxes sit in the value column with their text on the right (like Blender).
 bool lCheckbox(const char* l, bool* v) {
     g_labelPending = false;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
     return ImGui::Checkbox(l, v);
 }
 

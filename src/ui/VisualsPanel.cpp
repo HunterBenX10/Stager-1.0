@@ -68,7 +68,6 @@ void visualsPanel(App& app) {
             {
                 const bool meshSel = app.selKind == App::SelMesh && app.selIndex >= 0 && app.selIndex < (int)app.scene.meshes.size();
                 const bool has = meshSel && smearSet(app.scene.meshes[app.selIndex]) >= 0;
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
                 ImGui::BeginDisabled(!meshSel);
                 if (ImGui::Button(app.paint.active && app.paint.target == 1 ? "Painting... (Done)" : has ? "Paint smear mask" : "Paint where it smears")) {
                     if (app.paint.active) endPaint(app); else startPaint(app, app.selIndex, 1);

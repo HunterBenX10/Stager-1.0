@@ -10,6 +10,9 @@
 - **Hiding controls:** *Rig controls* in the viewport's Show menu; **H** hides the picked controls, **Shift+H** shows everything again. With controls hidden, clicking the body picks the mesh.
 - **Skin step lists every mesh** (body, clothes, hair, props): pick one to bind it or paint its weights, even after the rig is built. **Attach to that joint (prop)** binds a whole mesh rigidly to one joint (a weapon in the hand, a hat on the head).
 - **Bind skin keeps left and right apart:** a point clearly on one side never takes weight from a joint clearly on the other (pants legs, inner thighs, hands at the hips).
+- **Fit to mesh reads the body:** the guides land on the crotch and each leg's centre, the shoulders (from the torso's edge and the top of the arm beside it), the neck's narrowest point and the top of the head, and the spine, neck and legs are spread between those - not just the template stretched to the character's height. The arms still run from the shoulder to the farthest fingertip (T- or A-pose).
+- **Rigging Toolkit reads simply:** sections are named for what you're doing (Rig builder, Skin weights, Controls, Animation, Curves, Sockets, Quick auto-rig...) without step numbers, section names are in one case everywhere, and checkboxes and buttons line up on the left instead of starting halfway across the panel.
+- **Start screen:** the figure stands on the same line as STAGER, from the top of the letters to their baseline.
 - **Each finger curls on its own:** the hand switch control has *Each finger* - Thumb, Index, Middle, Ring and Pinky curl, keyable, on top of Fist.
 - **Hands:** the palm side is found from how the fingers rest (then the thumb), so Fist / Cup / Relax curl toward the palm.
 - **Rotate gizmo:** the middle of the rotate gizmo is free rotate (a faint disc shows it) and wins over the rings crossing it. Gizmos start on the object's own axes (the toolbar button switches to World).

@@ -109,14 +109,14 @@ static void splashWindow(App& app) {
             if (tf) ImGui::PushFont(tf, size);
             const float textW = ImGui::CalcTextSize("STAGER").x;
             if (tf) ImGui::PopFont();
-            const float logoW = g_bannerLogo ? capH * 1.25f * g_bannerLogoAspect + 12 * dpi : 0.0f;
+            // the figure stands on the same line as the letters: from the cap line to the baseline
+            const float logoW = g_bannerLogo ? capH * g_bannerLogoAspect + 0.16f * capH : 0.0f;
             const float x0 = p1.x - 26 * dpi - textW - logoW;
             float tx = x0;
             if (g_bannerLogo) {
-                const float lh = capH * 1.25f, lw = lh * g_bannerLogoAspect;
-                const float drop = capH * 0.14f;   // sits a little below the baseline, so it reads as standing beside the name
-                dl->AddImage((ImTextureID)(intptr_t)g_bannerLogo, ImVec2(x0, base - lh + drop), ImVec2(x0 + lw, base + drop));
-                tx = x0 + lw + 12 * dpi;
+                const float lh = capH, lw = lh * g_bannerLogoAspect;
+                dl->AddImage((ImTextureID)(intptr_t)g_bannerLogo, ImVec2(x0, capTop), ImVec2(x0 + lw, base));
+                tx = x0 + lw + 0.16f * capH;
             }
             if (tf) ImGui::PushFont(tf, size);
             // a soft shadow (a few faint copies around a small offset), then the name

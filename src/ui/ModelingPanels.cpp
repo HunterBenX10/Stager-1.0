@@ -344,7 +344,7 @@ void modelingWindow(App& app) {
         }
         endSection();
     }
-    if (beginSection("Mesh Tools")) {
+    if (beginSection("Mesh tools")) {
         tileGrid(app, kPolyItems, true);
         if (g_ms.tool == 2)
             ImGui::TextWrapped("Drawing on %s. Click to place dots on it; Shift+click between 4 dots (or points) makes a quad. Ctrl+click deletes, drag moves. Esc when done.",
@@ -367,7 +367,7 @@ void modelingWindow(App& app) {
         for (int i = 0; i < 6; i++) { row.next(tileWidth(labels[i])); if (iconTile(ids[i], icons[i], labels[i], labels[i])) addBuiltin(app, ids[i]); }
         endSection();
     }
-    if (beginSection("Texture Paint")) {
+    if (beginSection("Texture paint")) {
         TileRow row;
         row.next(tileWidth("Paint 3D"));
         if (iconTile("p3d", TI_Paint3D, g_ms.tool == 3 ? "Painting" : "Paint 3D", "Paint on the mesh in the viewport (Esc: stop)", g_ms.tool == 3)) startPaintTool(app);

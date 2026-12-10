@@ -37,7 +37,6 @@ void lightsPanel(App& app) {
         int own = (s.key.follow ? 1 : 0) + (s.fill.follow ? 1 : 0) + (s.rim.follow ? 1 : 0);
         for (int i = 0; i < s.lightCount; i++) own += s.lights[i].follow ? 1 : 0;
         if (own > 0) {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.3f, 1), "%d light%s turn%s with the model", own, own == 1 ? "" : "s", own == 1 ? "s" : "");
             ImGui::SameLine();
             if (ImGui::SmallButton("Keep them still")) {

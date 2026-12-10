@@ -43,7 +43,6 @@ void cameraPanel(App& app) {
                 if (g_pickFocus) ImGui::PopStyleColor();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Pick the focus: click a point in the viewport");
             } else {
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
                 if (ImGui::SmallButton("Pick a point instead")) { s.focusDistance = 1.0f; g_pickFocus = true; }
             }
             lSliderFloat("Aperture", &s.fStop, 1.0f, 22.0f, "f/%.1f", ImGuiSliderFlags_Logarithmic);

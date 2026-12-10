@@ -422,7 +422,6 @@ void physicsEditPanel(App& app) {
             ch |= lSliderFloat("Start", &e.extA, -0.2f, 0.2f, "%.3f m");
             ch |= lSliderFloat("End", &e.extB, -0.2f, 0.2f, "%.3f m");
             helpMarker("Push each end out (+) or pull it in (-) along the bone.");
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
             if (ImGui::SmallButton("Reset")) { ph.bodyEdits.erase(key); ph.markDirty(); }
             if (ch) { ph.bodyEdits[key] = e; ph.applyBodyEdits(); ph.markDirty(); }
         }

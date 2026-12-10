@@ -217,7 +217,7 @@ static void uvToolkit(App& app) {
         if (iconTile(id, icon, label, tip, false, ts)) uvShelfOp(app, op);
     };
     if (g_uvPaint) {
-        if (beginSection("Paint Brush")) { brushPanel(app, true); endSection(); }
+        if (beginSection("Paint brush")) { brushPanel(app, true); endSection(); }
     }
     if (beginSection("Create")) {
         TileRow r;
@@ -226,7 +226,7 @@ static void uvToolkit(App& app) {
         tile(r, 5, TI_SphMap, "Sphere", "Spherical map"); tile(r, 6, TI_AutoMap, "Auto", "Automatic: each face from its main side, then laid out");
         endSection();
     }
-    if (beginSection("Cut and Sew")) {
+    if (beginSection("Cut and sew")) {
         TileRow r;
         tile(r, 13, TI_Loop, "Cut", "Cut the UVs along the selected edges (Edge mode)"); tile(r, 14, TI_Sew, "Sew", "Move and sew the selected border edges together");
         r.next(tileWidth("Shell", ts));
@@ -244,7 +244,7 @@ static void uvToolkit(App& app) {
         ImGui::SetNextItemWidth(-1); ImGui::SliderInt("##relaxit", &g_uvRelaxIters, 1, 200, "optimize: %d passes");
         endSection();
     }
-    if (beginSection("Align and Rotate")) {
+    if (beginSection("Align and rotate")) {
         TileRow r;
         tile(r, 10, TI_Rot90, "Rot 90", "Rotate 90 counter-clockwise"); tile(r, 18, TI_Rot90, "Rot -90", "Rotate 90 clockwise");
         tile(r, 11, TI_FlipU, "Flip U", "Flip in U"); tile(r, 12, TI_FlipV, "Flip V", "Flip in V");
@@ -253,7 +253,7 @@ static void uvToolkit(App& app) {
         for (int i = 0; i < 6; i++) { if (i % 3) ImGui::SameLine(); if (ImGui::Button(al[i], ImVec2((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (2 - i % 3)) / (3 - i % 3), 0))) uvShelfOp(app, 19 + i); }
         endSection();
     }
-    if (beginSection("Arrange and Layout")) {
+    if (beginSection("Arrange and layout")) {
         TileRow r;
         tile(r, 8, TI_Layout, "Layout", "Pack the shells into the tile with the settings below"); tile(r, 16, TI_Shell, "Orient", "Rotate each shell to its smallest box");
         tile(r, 9, TI_Normalize, "Normalize", "Scale the selection to fill 0-1");
@@ -267,7 +267,7 @@ static void uvToolkit(App& app) {
         ImGui::TextDisabled("= UDIM %d", 1001 + g_uvLayout.tileU + 10 * g_uvLayout.tileV);
         endSection();
     }
-    if (beginSection("Texel Density")) {
+    if (beginSection("Texel density")) {
         const std::set<int> f = uvOpFaces();
         const int ms = uvMapSizeFor(app);
         const float cur = mdl::texelDensity(g_ms.em, f, ms);

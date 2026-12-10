@@ -476,7 +476,6 @@ void curvesPanel(App& app) {
             for (int k = 0; k < (int)c.pts.size(); k++) c.pts[k] = inverse(cvSpace(c, k)).transformPoint(w[k]);
             changed = true;
         };
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         ImGui::BeginDisabled(g_rig.sel < 0);
         if (ImGui::SmallButton("Selected control")) reparent(g_rig.sel, -1);
         ImGui::EndDisabled();
@@ -629,7 +628,6 @@ void curvesPathProperties(App& app, int ctrl) {
         leftLabel("Curve"); ImGui::TextUnformatted(p.curve >= 0 && p.curve < (int)g_curves.size() ? g_curves[p.curve].name.c_str() : "-"); g_labelPending = false;
         if (lSliderFloat("Path position", &p.u, 0.0f, 1.0f, "%.3f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ctrl) + ".pathU", app.time); }
         if (lCheckbox("Follow", &p.follow)) app.timeJumped = true;
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Off the path")) {
             rigControlWorlds();
             const Mat4 w = g_ctrlWorld[ctrl];

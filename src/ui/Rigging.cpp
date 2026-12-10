@@ -1743,7 +1743,6 @@ static void skinPaintPanel(App& app, Mesh& m, int mi) {
         lSliderFloat("Value", &app.paint.value, 0.0f, 1.0f, "%.2f");
         lSliderFloat("Radius", &app.paint.radius, 0.005f, 0.5f, "%.3f m", ImGuiSliderFlags_Logarithmic);
         lSliderFloat("Strength", &app.paint.strength, 0.05f, 1.0f, "%.2f");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::Button("Flood")) {
             pushGeoUndo(app, mi, "Flood weights");
             const int was = app.paint.target; app.paint.target = 2;
@@ -1792,7 +1791,7 @@ void riggingWindow(App& app) {
     rigBuilderPanel(app);
     Scene& sc = app.scene;
     const int mi = app.paint.active && app.paint.target == 2 ? app.paint.mesh : (app.selKind == App::SelMesh ? app.selIndex : -1);
-    if (beginSection("2  Skin", false)) {
+    if (beginSection("Skin weights", false)) {
         // every mesh in the scene: the body, clothes, hair, props - pick one to bind it or fix its weights
         // (clicking the body in the viewport picks controls, so the list is the way in once rigged)
         {
@@ -1853,15 +1852,14 @@ void riggingWindow(App& app) {
         endSection();
     }
     rigControlsPanel(app);
-    if (!g_rig.controls.empty() && beginSection("4  Animate", false)) {
+    if (!g_rig.controls.empty() && beginSection("Animation", false)) {
         subHeading("Inbetweening");
         inbetweenPanel(app);
         subHeading("Bake the clip onto the rig");
         bakeToRigPanel(app);
         endSection();
     }
-    if (beginSection("5  Extras", false)) {
-        subHeading("Curves");
+    if (beginSection("Curves", false)) {
         curvesPanel(app);
         endSection();
     }
@@ -2064,7 +2062,7 @@ static void setRotOrder(App& app, int i, int order) {
 
 // Controls / auto-rig part of the toolkit (works without a mesh selected)
 static void quickAutoRigPanel(App& app) {
-    if (beginSection("Quick auto-rig (no guides)", false)) {
+    if (beginSection("Quick auto-rig", false)) {
         lCheckbox("IK legs", &g_arIKLegs);
         lCheckbox("IK arms", &g_arIKArms);
         helpMarker("IK: a handle at the hand / foot and a pole for the elbow / knee. Off: FK circles on each bone.");
@@ -2091,12 +2089,11 @@ static void bakeToRigPanel(App& app) {
 
 static void rigControlsPanel(App& app) {
     Scene& sc = app.scene;
-    if (beginSection("3  Controls")) {
+    if (beginSection("Controls")) {
         lCheckbox("Rig drives the skeleton", &g_rig.on);
         helpMarker("On: the controls pose the joints (the clip is ignored where a control drives a joint). Off: the animation plays as it was.");
         if (lCheckbox("Show controls", &g_rig.show) && !g_rig.show) { g_rig.sel = -1; g_rigMulti.clear(); }
         helpMarker("Also in the viewport's Show menu. H hides the picked controls, Shift+H shows them all again.");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::Button("Reset pose")) { rigResetPose(); app.timeJumped = true; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every control back to where the rig was built");
         ImGui::SameLine();
@@ -2116,7 +2113,7 @@ static void rigControlsPanel(App& app) {
         if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size()) { subHeading("Selected control"); rigControlProperties(app); }
         endSection();
     }
-    if (beginSection("Add a control", false)) {
+    if (beginSection("Add control", false)) {
         static char filter[64] = "";
         static int pick = -1, shape = 0, con = 2;
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -2136,7 +2133,6 @@ static void rigControlsPanel(App& app) {
         lCombo("Shape##add", &shape, shapes, 7);
         const char* cons[] = { "None", "Parent (move + turn)", "Orient (turn)", "Point (move)" };
         lCombo("Constraint##add", &con, cons, 4);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         ImGui::BeginDisabled(pick < 0);
         if (ImGui::Button("Add control")) {
             float y0 = 1e30f, y1 = -1e30f;
@@ -2169,7 +2165,6 @@ void rigControlProperties(App& app) {
     lSliderFloat("Thickness", &lk.width, 0.25f, 4.0f, "%.2fx");
     {
         // Edit shape: the gizmo reshapes the drawing without moving the pivot or the rig's orientation
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (g_editShape) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
         if (ImGui::Button(g_editShape ? "Editing shape (click when done)" : "Edit shape", ImVec2(-FLT_MIN, 0))) g_editShape = !g_editShape;
         if (g_editShape) ImGui::PopStyleColor();
@@ -2184,7 +2179,6 @@ void rigControlProperties(App& app) {
         if (lCombo("Draw", &top, tops, 3)) lk.xray = top - 1;
     }
     lCheckbox("Visible", &c.visible);
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
     if (ImGui::SmallButton("Same look on its side")) {
         // every control of the same colour family (left / right / centre) takes this one's look
         auto sideOf = [](const float* col) { return col[2] > col[0] + 0.2f ? 1 : col[0] > col[2] + 0.2f && col[1] < 0.6f ? 2 : 0; };
@@ -2296,7 +2290,6 @@ void rigControlProperties(App& app) {
         lCombo("Constraint", &c.con, cons, 4);
     }
     if (c.joint >= 0 && c.joint < (int)sc.nodeNames.size()) { leftLabel("Joint"); ImGui::TextDisabled("%s", sc.nodeNames[c.joint].c_str()); g_labelPending = false; }
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
     if (ImGui::Button("Zero")) { c.local = c.bindLocal; rigControlWorlds(); app.timeJumped = true; }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Back to where it was built (Maya: zero out)");
     ImGui::SameLine();

@@ -259,7 +259,71 @@ static void rbFit(App& app) {
         float best = -1e30f;
         for (const Vec3& p : P) if (p.y > mn.y + 0.40f * H && p.x - cx > best) { best = p.x - cx; tip = p; }
     }
-    const Vec3 shoulder(cx + 0.085f * H, mn.y + 0.815f * H, cz);
+    // landmarks from the mesh's front silhouette (like Mixamo / AccuRIG): the crotch, the legs' centres,
+    // the shoulders (torso edge and the top of the arm beside it) and the neck's narrowest point. Each falls
+    // back to the template's proportions when the mesh doesn't show it clearly.
+    auto slice = [&](float y, float band, float x0, float x1, float& lo, float& hi) {
+        lo = 1e30f; hi = -1e30f; int n = 0;
+        for (const Vec3& p : P) if (std::fabs(p.y - y) < band && p.x >= x0 && p.x <= x1) { lo = std::min(lo, p.x); hi = std::max(hi, p.x); n++; }
+        return n;
+    };
+    float crotchY = -1;
+    for (float f = 0.30f; f < 0.62f; f += 0.004f) {
+        float lo, hi;
+        if (slice(mn.y + f * H, 0.004f * H, cx - 0.012f * H, cx + 0.012f * H, lo, hi) > 0) { crotchY = mn.y + f * H; break; }
+    }
+    float thighY = mn.y + 0.50f * H, legX = cx + 0.055f * H;
+    if (crotchY > mn.y + 0.38f * H && crotchY < mn.y + 0.58f * H) {
+        thighY = crotchY + 0.03f * H;
+        float lo, hi;
+        if (slice(crotchY - 0.04f * H, 0.006f * H, cx + 0.004f * H, cx + 0.16f * H, lo, hi) > 3) {
+            // the left leg alone: stop at the first gap (a hand by the hip would widen it)
+            std::vector<float> xs;
+            for (const Vec3& p : P) if (std::fabs(p.y - (crotchY - 0.04f * H)) < 0.006f * H && p.x > cx + 0.004f * H && p.x < cx + 0.16f * H) xs.push_back(p.x);
+            std::sort(xs.begin(), xs.end());
+            float e = xs.empty() ? hi : xs[0];
+            for (size_t k = 1; k < xs.size(); k++) { if (xs[k] - xs[k - 1] > 0.012f * H) break; e = xs[k]; }
+            const float c = (xs.empty() ? lo : xs[0]) * 0.5f + e * 0.5f;
+            if (c > cx + 0.02f * H && c < cx + 0.12f * H) legX = c;
+        }
+    }
+    // torso edge at the chest (stop at the first gap: an A-pose arm hangs beside it)
+    float torsoEdge = cx + 0.12f * H;
+    {
+        std::vector<float> xs;
+        const float y = mn.y + 0.72f * H;
+        for (const Vec3& p : P) if (std::fabs(p.y - y) < 0.006f * H && p.x > cx && p.x < cx + 0.3f * H) xs.push_back(p.x);
+        std::sort(xs.begin(), xs.end());
+        if (!xs.empty()) { float e = xs[0]; for (size_t k = 1; k < xs.size(); k++) { if (xs[k] - xs[k - 1] > 0.012f * H) break; e = xs[k]; } if (e > cx + 0.06f * H && e < cx + 0.22f * H) torsoEdge = e; }
+    }
+    float shoulderY = mn.y + 0.815f * H, shoulderX = cx + 0.085f * H;
+    {
+        shoulderX = cx + (torsoEdge - cx) * 0.78f;
+        // the top of the shoulder just outside the joint, then down by about half the arm's thickness
+        float top = -1e30f;
+        for (const Vec3& p : P) if (std::fabs(p.x - (torsoEdge + 0.01f * H)) < 0.008f * H && p.y > mn.y + 0.66f * H && p.y < mn.y + 0.92f * H) top = std::max(top, p.y);
+        if (top > mn.y + 0.72f * H && top < mn.y + 0.9f * H) shoulderY = top - 0.035f * H;
+    }
+    // the neck: the narrowest slice between the shoulders and the head
+    float neckY = mn.y + 0.855f * H;
+    {
+        float best = 1e30f;
+        for (float y = shoulderY + 0.02f * H; y < mx.y - 0.09f * H; y += 0.004f * H) {
+            float lo, hi;
+            if (slice(y, 0.004f * H, cx - 0.12f * H, cx + 0.12f * H, lo, hi) < 3) continue;
+            if (hi - lo < best) { best = hi - lo; neckY = y; }
+        }
+        neckY = std::clamp(neckY, shoulderY + 0.02f * H, mx.y - 0.09f * H);
+    }
+    // the template's heights onto the measured ones (piecewise: ground, hips, shoulders, neck, top of the head)
+    auto mapY = [&](float ty) {
+        const float A[5] = { 0.0f, 0.50f, 0.815f, 0.855f, 1.0f };
+        const float Bm[5] = { mn.y, thighY, shoulderY, neckY, mx.y };
+        if (ty <= A[0]) return mn.y + ty * H;
+        for (int k = 0; k < 4; k++) if (ty <= A[k + 1]) { const float u = (ty - A[k]) / (A[k + 1] - A[k]); return Bm[k] + (Bm[k + 1] - Bm[k]) * u; }
+        return mx.y + (ty - 1.0f) * H;
+    };
+    const Vec3 shoulder(shoulderX, shoulderY, cz);
     const Vec3 armDir = tip - shoulder;
     const float armLen = std::max(0.05f * H, length(armDir));
     // start from the template
@@ -282,7 +346,13 @@ static void rbFit(App& app) {
             Vec3 upv = normalize(cross(Vec3(0, 0, 1), dir)); if (upv.y < 0) upv = upv * -1.0f;
             const float k = armLen / (0.471f * H);
             g.pos = along + upv * ((g.pos.y - 0.815f) * H * k) + Vec3(0, 0, g.pos.z * H * k);
-        } else g.pos = Vec3(cx + g.pos.x * H, mn.y + g.pos.y * H, cz + g.pos.z * H);
+        } else if (type == RBLeg && g.side != 2) {
+            // the leg: its centre measured below the crotch, the template's offsets kept; heights scaled to the hip
+            const float ky = g.pos.y < 0.06f ? mn.y + g.pos.y * H : mapY(g.pos.y);
+            g.pos = Vec3(legX + (g.pos.x - 0.055f) * H, ky, cz + g.pos.z * H);
+        } else if (g.name.rfind("clavicle", 0) == 0) {
+            g.pos = Vec3(cx + g.pos.x * H, shoulderY, cz + g.pos.z * H);
+        } else g.pos = Vec3(cx + g.pos.x * H, mapY(g.pos.y), cz + g.pos.z * H);
     }
     // centre each guide in the body around it (depth; and height for arms, width for legs)
     auto centre = [&](RBGuide& g, int type) {
@@ -1443,7 +1513,7 @@ static void rbRetargetMocap(App& app, int owner) {
 
 // The panel
 void rigBuilderPanel(App& app) {
-    if (!beginSection("1  Build the rig")) return;
+    if (!beginSection("Rig builder")) return;
     Scene& sc = app.scene;
     // which character: any on the stage can have its own rig
     {
@@ -1514,7 +1584,6 @@ void rigBuilderPanel(App& app) {
             for (RBGuide& gg : g_rb.g) if (gg.side == 2 && gg.mirror >= 0) { const Vec3& o = g_rb.g[gg.mirror].pos; gg.pos = Vec3(2 * g_rb.origin.x - o.x, o.y, o.z); }
         }
         helpMarker("Left and right mirror across the character's centre line, and the spine, neck, head and face-centre\nguides stay on it (they only move up / down and forward / back).");
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::SmallButton("Snap centre to world X = 0")) {
             const float d = -g_rb.origin.x;
             g_rb.origin.x = 0.0f;
@@ -1838,7 +1907,7 @@ bool socketOverlay(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
 }
 
 void socketsPanel(App& app) {
-    if (!beginSection("Sockets (weapons, props)", false)) return;
+    if (!beginSection("Sockets", false)) return;
     Scene& sc = app.scene;
     auto jointName = [&](int node) -> std::string {
         for (const Joint& j : sc.joints) if (j.node == node) return j.name;
