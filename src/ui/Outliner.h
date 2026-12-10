@@ -3,6 +3,9 @@
 
 // Outliner + Details
 inline int g_selJoint = -1;
+// the Scene panel's look: rows one step in from their headings; picked rows in the accent blue
+inline constexpr float kOutlinerStep = 14.0f;
+inline const ImVec4 kOutlinerSel(0.20f, 0.36f, 0.58f, 1.0f), kOutlinerSelHover(0.25f, 0.43f, 0.68f, 1.0f);
 // the Scene panel's search (lower case): rows whose names don't hold it hide
 inline std::string g_sceneFilter;
 inline bool sceneFilterHides(const char* name) {

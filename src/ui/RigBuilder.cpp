@@ -113,6 +113,12 @@ static void rbAddModuleGuides(int mi) {
         for (int f = 0; f < 5; f++) {
             if (!m.fingers[f]) continue;
             std::string prev = "hand" + s;
+            if (m.metacarpals && f > 0) {
+                // the palm bone: from by the wrist out to the knuckle
+                const std::string mc = std::string(fn[f]) + "_metacarpal" + s;
+                add(mc, 0.415f + (P[f][0][0] - 0.415f) * 0.25f, 0.815f + (P[f][0][1] - 0.815f) * 0.25f, -0.005f + (P[f][0][2] + 0.005f) * 0.25f, prev);
+                prev = mc;
+            }
             for (int k = 0; k < (f == 0 ? 3 : 4); k++) {   // the thumb ends at its 3rd (no thumb_04 tip)
                 std::string nm = std::string(fn[f]) + "_0" + std::to_string(k + 1) + s;
                 add(nm, P[f][k][0], P[f][k][1], P[f][k][2], prev);
@@ -478,6 +484,7 @@ static void rbFit(App& app) {
                         const float fr4[4] = { 0.0f, 0.45f, 0.72f, 0.96f };
                         const std::string nm = fnames[want[k]];
                         for (int j = 0; j < 4; j++) if (RBGuide* g = G(nm + "_0" + std::to_string(j + 1) + "_l")) g->pos = at(aK + Lf * fr4[j]);
+                        if (RBGuide* mg = G(nm + "_metacarpal_l")) { const RBGuide* hg = G("hand_l"); const RBGuide* k1 = G(nm + "_01_l"); if (hg && k1) mg->pos = hg->pos + (k1->pos - hg->pos) * 0.25f; }
                     }
                     // the thumb: a piece in front of the index, nearer the wrist; followed to its tip
                     if (g_rb.mods[handMod].fingers[0]) {
@@ -636,10 +643,26 @@ bool guideViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
     if (g_rb.sel >= 0 && g_rb.drag < 0 && app.gizmoOp != 3) {
         float view[16], pr[16], m16[16];
         Mat4 m = Mat4::identity();
+        // its axes follow the joint it makes (Object / local): Y down the bone (to its child, else on from its
+        // parent), Z to the front (world Z as the second axis), X across - easy to slide it along the limb
+        if (app.gizmoLocal) {
+            const RBGuide& sg = g_rb.g[g_rb.sel];
+            int child = -1;
+            for (size_t k = 0; k < g_rb.g.size(); k++) if (g_rb.g[k].parent == g_rb.sel && !g_rb.g[k].face) { child = (int)k; if (g_rb.g[k].mod == sg.mod) break; }
+            Vec3 y = child >= 0 ? g_rb.g[child].pos - sg.pos : sg.parent >= 0 ? sg.pos - g_rb.g[sg.parent].pos : Vec3(0, 1, 0);
+            y = length(y) > 1e-6f ? normalize(y) : Vec3(0, 1, 0);
+            Vec3 fz = Vec3(0, 0, 1);
+            if (std::fabs(dot(fz, y)) > 0.95f) fz = Vec3(0, 1, 0);
+            Vec3 x = normalize(cross(y, fz));
+            Vec3 z = cross(x, y);
+            m.m[0][0] = x.x; m.m[1][0] = x.y; m.m[2][0] = x.z;
+            m.m[0][1] = y.x; m.m[1][1] = y.y; m.m[2][1] = y.z;
+            m.m[0][2] = z.x; m.m[1][2] = z.y; m.m[2][2] = z.z;
+        }
         m.m[0][3] = g_rb.g[g_rb.sel].pos.x; m.m[1][3] = g_rb.g[g_rb.sel].pos.y; m.m[2][3] = g_rb.g[g_rb.sel].pos.z;
         toGL(cam.view, view); toGL(cam.proj, pr); toGL(m, m16);
         ImGuizmo::PushID(4343);
-        if (ImGuizmo::Manipulate(view, pr, ImGuizmo::TRANSLATE, ImGuizmo::WORLD, m16)) {
+        if (ImGuizmo::Manipulate(view, pr, ImGuizmo::TRANSLATE, app.gizmoLocal ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16)) {
             Mat4 nm = fromGL(m16);
             moveGuide(g_rb.sel, Vec3(nm.m[0][3], nm.m[1][3], nm.m[2][3]), io.KeyShift);
         }
@@ -705,6 +728,63 @@ bool guideViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
         return true;
     }
     return g_rb.hover >= 0 && hovered;
+}
+
+// Fit to mesh once the guides are placed: each guide slides only across its bone (not along it) to the middle
+// of the mesh around it - rays out in 8 directions square to the bone, nearest surface each way, halfway between
+// opposite hits. Guides whose surroundings aren't a closed ring (nothing found one way) stay put.
+static void rbCentreInMesh(App& app) {
+    std::vector<Vec3> P;
+    rbMeshPoints(app, P);
+    if (P.empty()) { app.message = "No mesh to centre the guides in."; return; }
+    const float H = std::max(0.1f, g_rb.height);
+    const float slab = 0.012f * H, reach = 0.16f * H, maxMove = 0.05f * H;
+    int moved = 0;
+    std::vector<Vec3> newPos(g_rb.g.size());
+    for (size_t i = 0; i < g_rb.g.size(); i++) {
+        RBGuide& g = g_rb.g[i];
+        newPos[i] = g.pos;
+        if (g.face || (g_rb.symmetry && g.side == 2 && g.mirror >= 0)) continue;
+        int child = -1;
+        for (size_t k = 0; k < g_rb.g.size(); k++) if (g_rb.g[k].parent == (int)i && !g_rb.g[k].face) { child = (int)k; if (g_rb.g[k].mod == g.mod) break; }
+        Vec3 d = child >= 0 ? g_rb.g[child].pos - g.pos : g.parent >= 0 ? g.pos - g_rb.g[g.parent].pos : Vec3(0, 1, 0);
+        if (length(d) < 1e-6f) continue;
+        d = normalize(d);
+        Vec3 a = std::fabs(d.y) < 0.9f ? normalize(cross(d, Vec3(0, 1, 0))) : normalize(cross(d, Vec3(1, 0, 0)));
+        Vec3 b = cross(d, a);
+        // nearest surface point in each of 8 directions around the bone
+        float hit[8]; for (float& h : hit) h = 1e30f;
+        for (const Vec3& p : P) {
+            const Vec3 r = p - g.pos;
+            const float along = dot(r, d);
+            if (std::fabs(along) > slab) continue;
+            const Vec3 q = r - d * along;
+            const float dist = length(q);
+            if (dist < 1e-5f || dist > reach) continue;
+            float ang = std::atan2(dot(q, b), dot(q, a));
+            if (ang < 0) ang += 2 * kPi;
+            const int sec = (int)std::floor(ang / (2 * kPi) * 8.0f + 0.5f) % 8;
+            hit[sec] = std::min(hit[sec], dist);
+        }
+        Vec3 off(0, 0, 0); int pairs = 0;
+        for (int k = 0; k < 4; k++) {
+            if (hit[k] > reach || hit[k + 4] > reach) continue;
+            const float ang = k * 2 * kPi / 8.0f;
+            const Vec3 u = a * std::cos(ang) + b * std::sin(ang);
+            off = off + u * ((hit[k] - hit[k + 4]) * 0.5f);
+            pairs++;
+        }
+        if (pairs < 2) continue;
+        off = off * (2.0f / pairs);   // each pair gives the centre along its own line; n pairs evenly round add up to n/2 of it
+        if (length(off) > maxMove) off = normalize(off) * maxMove;
+        Vec3 np = g.pos + off;
+        if (g.side == 0 && !(g.mod >= 0 && g.mod < (int)g_rb.mods.size() && g_rb.mods[g.mod].type == RBChain) && g_rb.symmetry) np.x = g_rb.origin.x;
+        if (length(np - g.pos) > 1e-5f) moved++;
+        newPos[i] = np;
+    }
+    for (size_t i = 0; i < g_rb.g.size(); i++) g_rb.g[i].pos = newPos[i];
+    if (g_rb.symmetry) for (RBGuide& gg : g_rb.g) if (gg.side == 2 && gg.mirror >= 0) { const Vec3& o = g_rb.g[gg.mirror].pos; gg.pos = Vec3(2 * g_rb.origin.x - o.x, o.y, o.z); }
+    app.message = std::to_string(moved) + " guides centred in the mesh (Shift-click Fit to mesh to place them all again).";
 }
 
 static void rbView(App& app, int which) {
@@ -808,6 +888,152 @@ static bool rbFileSkeletonMap(const App& app, int owner, std::map<std::string, i
 static bool rbHasFileSkeleton(const App& app, int owner) {
     std::map<std::string, int> m; int a, b;
     return rbFileSkeletonMap(app, owner, m, a, b);
+}
+
+// Rig templates (.stagerig): the guides (relative to the body's height and centre line), the modules, the
+// correctives' ranges and the skin weights (by joint name, at points relative to the body) - load onto a
+// similar character to skip placing and painting. The weights land on the next Build rig.
+struct RBTplCor { std::string name; float follow, push, maxAngle, move[3], bulge, start; };
+struct RBTplSkin { std::string mesh; SkinByName w; };
+static std::vector<RBTplCor> g_tplCor;
+static std::vector<RBTplSkin> g_tplSkin;
+
+namespace {
+struct TplOut { FILE* f; void raw(const void* p, size_t n) { fwrite(p, 1, n, f); } template <class T> void pod(const T& v) { raw(&v, sizeof(T)); }
+    void str(const std::string& s2) { uint32_t n = (uint32_t)s2.size(); pod(n); raw(s2.data(), n); } };
+struct TplIn { FILE* f; bool ok = true; void raw(void* p, size_t n) { if (fread(p, 1, n, f) != n) ok = false; } template <class T> void pod(T& v) { raw(&v, sizeof(T)); }
+    void str(std::string& s2) { uint32_t n = 0; pod(n); if (!ok || n > 4096) { ok = false; return; } s2.resize(n); if (n) raw(&s2[0], n); } };
+}
+
+static void rbSaveTemplate(App& app) {
+    if (g_rb.g.empty()) { app.message = "No guides to save."; return; }
+    const std::string path = saveFileDialog(app.hwnd, L"Stager rig template (*.stagerig)\0*.stagerig\0", L"stagerig", "biped.stagerig");
+    if (path.empty()) return;
+    FILE* f = _wfopen(toWide(path).c_str(), L"wb");
+    if (!f) { app.message = "Couldn't write " + path; return; }
+    TplOut o{ f };
+    o.raw("SRIGTPL1", 8);
+    const float H = std::max(0.1f, g_rb.height);
+    const Vec3 O = g_rb.origin;
+    uint32_t nm = (uint32_t)g_rb.mods.size(); o.pod(nm);
+    for (const RBModule& m : g_rb.mods) {
+        o.pod(m.type); o.pod(m.side); o.pod(m.on); o.pod(m.count); o.pod(m.twist); o.pod(m.bendy); o.pod(m.ikfk); o.pod(m.spineMode);
+        for (bool b : m.fingers) o.pod(b);
+        o.pod(m.ikFingers); o.pod(m.metacarpals); o.str(m.name); o.str(m.parentGuide);
+    }
+    uint32_t ng = (uint32_t)g_rb.g.size(); o.pod(ng);
+    for (const RBGuide& g : g_rb.g) { o.str(g.name); const Vec3 r = (g.pos - O) * (1.0f / H); o.pod(r); }
+    const Scene& sc = app.scene;
+    uint32_t nc = 0; for (const RigCorrective& c : g_correctives) if (c.node >= 0 && c.node < (int)sc.nodeNames.size()) nc++;
+    o.pod(nc);
+    for (const RigCorrective& c : g_correctives) {
+        if (c.node < 0 || c.node >= (int)sc.nodeNames.size()) continue;
+        o.str(sc.nodeNames[c.node]); o.pod(c.follow); o.pod(c.push); o.pod(c.maxAngle); o.raw(c.move, sizeof(c.move)); o.pod(c.bulge); o.pod(c.spare[0]);
+    }
+    std::vector<std::pair<std::string, SkinByName>> skins;
+    for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
+        const Mesh& m = sc.meshes[mi];
+        if (!rbCharMesh(m, g_rbOwner) || m.role != 0 || !m.skinned) continue;
+        SkinByName w;
+        if (skinSaveByName(app, mi, w)) skins.push_back({ m.name, std::move(w) });
+    }
+    uint32_t ns = (uint32_t)skins.size(); o.pod(ns);
+    for (auto& [name, w] : skins) {
+        o.str(name);
+        uint32_t nv = (uint32_t)w.nv; o.pod(nv);
+        for (uint32_t v = 0; v < nv; v++) {
+            const Vec3 r = (w.pos[v] - O) * (1.0f / H); o.pod(r);
+            uint8_t k = (uint8_t)std::min<size_t>(w.w[v].size(), 8); o.pod(k);
+            for (uint8_t q = 0; q < k; q++) { o.str(w.w[v][q].first); o.pod(w.w[v][q].second); }
+        }
+    }
+    fclose(f);
+    app.message = "Saved the rig template: " + std::to_string(ng) + " guides, " + std::to_string(nc) + " correctives, " + std::to_string(ns) + " skinned meshes.";
+}
+
+static void rbLoadTemplate(App& app) {
+    const std::string path = openFileDialog(app.hwnd, L"Stager rig template (*.stagerig)\0*.stagerig\0All files\0*.*\0");
+    if (path.empty()) return;
+    FILE* f = _wfopen(toWide(path).c_str(), L"rb");
+    if (!f) { app.message = "Couldn't open " + path; return; }
+    TplIn in{ f };
+    char magic[8] = {}; in.raw(magic, 8);
+    if (!in.ok || std::memcmp(magic, "SRIGTPL1", 8) != 0) { fclose(f); app.message = "That isn't a Stager rig template."; return; }
+    std::vector<RBModule> mods;
+    uint32_t nm = 0; in.pod(nm);
+    for (uint32_t i = 0; in.ok && i < nm && i < 256; i++) {
+        RBModule m;
+        in.pod(m.type); in.pod(m.side); in.pod(m.on); in.pod(m.count); in.pod(m.twist); in.pod(m.bendy); in.pod(m.ikfk); in.pod(m.spineMode);
+        for (bool& b : m.fingers) in.pod(b);
+        in.pod(m.ikFingers); in.pod(m.metacarpals); in.str(m.name); in.str(m.parentGuide);
+        mods.push_back(m);
+    }
+    std::map<std::string, Vec3> rel;
+    uint32_t ng = 0; in.pod(ng);
+    for (uint32_t i = 0; in.ok && i < ng && i < 4096; i++) { std::string n; Vec3 r; in.str(n); in.pod(r); rel[n] = r; }
+    std::vector<RBTplCor> cors;
+    uint32_t nc = 0; in.pod(nc);
+    for (uint32_t i = 0; in.ok && i < nc && i < 4096; i++) {
+        RBTplCor c; in.str(c.name); in.pod(c.follow); in.pod(c.push); in.pod(c.maxAngle); in.raw(c.move, sizeof(c.move)); in.pod(c.bulge); in.pod(c.start);
+        cors.push_back(c);
+    }
+    std::vector<RBTplSkin> skins;
+    uint32_t ns = 0; in.pod(ns);
+    for (uint32_t i = 0; in.ok && i < ns && i < 256; i++) {
+        RBTplSkin sk; in.str(sk.mesh);
+        uint32_t nv = 0; in.pod(nv);
+        if (nv > 5000000) { in.ok = false; break; }
+        sk.w.nv = nv; sk.w.pos.resize(nv); sk.w.w.resize(nv);
+        for (uint32_t v = 0; in.ok && v < nv; v++) {
+            in.pod(sk.w.pos[v]);
+            uint8_t k = 0; in.pod(k);
+            for (uint8_t q = 0; in.ok && q < k && q < 8; q++) { std::string n; float wt = 0; in.str(n); in.pod(wt); sk.w.w[v].push_back({ n, wt }); sk.w.names.insert(n); }
+        }
+        skins.push_back(std::move(sk));
+    }
+    fclose(f);
+    if (!in.ok || mods.empty()) { app.message = "The rig template is damaged or from a newer Stager."; return; }
+    // the modules, then the guides placed for this character (its height and centre line) and moved to the template's
+    g_rb.mods = mods;
+    g_rb.g.clear();
+    rbRegenerate();
+    rbFit(app);
+    const float H = std::max(0.1f, g_rb.height);
+    for (RBGuide& g : g_rb.g) { auto it = rel.find(g.name); if (it != rel.end()) g.pos = g_rb.origin + it->second * H; }
+    g_rb.editing = true; g_rb.show = true;
+    g_tplCor = std::move(cors);
+    g_tplSkin = std::move(skins);
+    app.message = "Rig template loaded: " + std::to_string(rel.size()) + " guides placed. Check them, then Build rig - the template's corrective ranges and skin weights go on with it.";
+}
+
+// after a build: the template's corrective ranges (by joint name) and skin weights (nearest point, by joint name)
+static void rbApplyTemplate(App& app, int owner) {
+    Scene& sc = app.scene;
+    for (const RBTplCor& t : g_tplCor)
+        for (RigCorrective& c : g_correctives)
+            if (c.node >= 0 && c.node < (int)sc.nodeNames.size() && sc.nodeNames[c.node] == t.name) {
+                c.follow = t.follow; c.push = t.push; c.maxAngle = t.maxAngle; std::memcpy(c.move, t.move, sizeof(c.move)); c.bulge = t.bulge; c.spare[0] = t.start;
+            }
+    if (g_tplSkin.empty()) return;
+    const float H = std::max(0.1f, g_rb.height);
+    int done = 0;
+    for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
+        const Mesh& m = sc.meshes[mi];
+        if (!rbCharMesh(m, owner) || m.role != 0 || !m.skinned) continue;
+        // the template mesh of the same name, else every template mesh together
+        SkinByName w;
+        const RBTplSkin* same = nullptr;
+        for (const RBTplSkin& t : g_tplSkin) if (t.mesh == m.name) same = &t;
+        for (const RBTplSkin& t : g_tplSkin) {
+            if (same && &t != same) continue;
+            for (size_t v = 0; v < t.w.nv; v++) { w.pos.push_back(g_rb.origin + t.w.pos[v] * H); w.w.push_back(t.w.w[v]); }
+            w.names.insert(t.w.names.begin(), t.w.names.end());
+        }
+        w.nv = w.pos.size();
+        if (w.nv && skinRestoreByName(app, mi, owner, w, 0.03f * H, true)) done++;
+    }
+    g_tplSkin.clear(); g_tplCor.clear();
+    if (done) app.message += "\nTemplate weights on " + std::to_string(done) + " meshes.";
 }
 
 static void rbBuild(App& app) {
@@ -988,6 +1214,11 @@ static void rbBuild(App& app) {
             for (int f = 0; f < 5; f++) {
                 if (!m.fingers[f]) continue;
                 std::string prev = "hand" + s;
+                if (const RBGuide* mg = G(std::string(fn[f]) + "_metacarpal" + s)) {
+                    const RBGuide* k1 = G(std::string(fn[f]) + "_01" + s);
+                    mk(std::string(fn[f]) + "_metacarpal" + s, prev, mg->pos, k1 ? k1->pos : mg->pos + (mg->pos - G(prev)->pos), UP);
+                    prev = std::string(fn[f]) + "_metacarpal" + s;
+                }
                 for (int k = 1; k <= (f == 0 ? 3 : 4); k++) {
                     std::string nm = std::string(fn[f]) + "_0" + std::to_string(k) + s;
                     const RBGuide* g = G(nm); if (!g) break;
@@ -1103,9 +1334,9 @@ static void rbBuild(App& app) {
                 const Vec3 pecP = Vec3(ua.x + (pel.x - ua.x) * 0.15f, ua.y - 0.35f * arm, ua.z) + FWD * (0.25f * arm);
                 const Vec3 chsP = Vec3(ua.x + (pel.x - ua.x) * 0.45f, ua.y - 0.5f * arm, ua.z) + FWD * (0.35f * arm);
                 const Vec3 latP = Vec3(ua.x + (pel.x - ua.x) * 0.2f, ua.y - 0.6f * arm, ua.z) - FWD * (0.28f * arm);
-                addCor(mk("pec" + q + "_cor", chestJ, pecP, pecP + FWD, UP), node[chestJ], up, lo, 0.35f, 1);
+                addCor(mk("pec" + q + "_cor", chestJ, pecP, pecP + FWD, UP), node[chestJ], up, lo, 0.2f, 1);
                 addCor(mk("chest" + q + "_cor", chestJ, chsP, chsP + FWD, UP), node[chestJ], up, lo, 0.0f, 1);
-                addCor(mk("lat" + q + "_cor", chestJ, latP, latP - FWD, UP), node[chestJ], up, lo, 0.2f, 1);
+                addCor(mk("lat" + q + "_cor", chestJ, latP, latP - FWD, UP), node[chestJ], up, lo, 0.12f, 1);
             }
             if (m.type == RBLeg && node.count("thigh" + s) && node.count("calf" + s) && node.count("foot" + s)) {
                 const Vec3 th = G("thigh" + s)->pos, ca = G("calf" + s)->pos, ft = G("foot" + s)->pos;
@@ -1262,6 +1493,7 @@ static void rbBuild(App& app) {
                 Mat4 w = orthoNormal(app.nodeWorld[n]);
                 g_rig.controls[f].local = g_rig.controls[f].bindLocal = inverse(g_ctrlWorld[prev]) * w;
                 g_rig.controls[f].axis = 1;
+                rx(f).joint2 = n; rx(f).sub = 3;   // an FK spine control: drives this joint when the COG's Spine is FK
                 fkc.push_back(f); prev = f;
             }
         }
@@ -1349,11 +1581,13 @@ static void rbBuild(App& app) {
         if (m.type == RBHand && N("hand" + s) >= 0) {
             static const char* fn[5] = { "thumb", "index", "middle", "ring", "pinky" };
             int fingerFK[5][3]; for (auto& r : fingerFK) r[0] = r[1] = r[2] = -1;
-            for (int f = 0; f < 5; f++) for (int k = 1; k <= 3; k++) {
-                int n = N(std::string(fn[f]) + "_0" + std::to_string(k) + s);
+            for (int f = 0; f < 5; f++) for (int k = 0; k <= 3; k++) {
+                // k 0: the metacarpal (when the hand has them) - it rides on the hand and carries the finger
+                const int mcN = N(std::string(fn[f]) + "_metacarpal" + s);
+                int n = k == 0 ? mcN : N(std::string(fn[f]) + "_0" + std::to_string(k) + s);
                 if (n < 0) continue;
-                int c = addControl(app, n, 2, 0, H * 0.012f);
-                if (k == 1) {
+                int c = addControl(app, n, 2, 0, H * (k == 0 ? 0.016f : 0.012f));
+                if (k == 0 || (k == 1 && mcN < 0)) {
                     rx(c).sub = 0;
                     rx(c).joint2 = N("hand" + s);
                     rx(c).pad[0] = 1.0f;
@@ -1361,7 +1595,7 @@ static void rbBuild(App& app) {
                     g_rig.controls[c].parent = -1;
                     g_rig.controls[c].local = g_rig.controls[c].bindLocal = inverse(orthoNormal(app.nodeWorld[N("hand" + s)])) * orthoNormal(app.nodeWorld[n]);
                 }
-                fingerFK[f][k - 1] = c;
+                if (k >= 1) fingerFK[f][k - 1] = c;
             }
             addFingerAttrCtrl(app, N("hand" + s), m.side, H);
             if (m.ikFingers) for (int f = 0; f < 5; f++) {
@@ -1553,6 +1787,7 @@ static void rbBuild(App& app) {
              rbCharName(app, owner).c_str(), nj, (int)g_rig.controls.size() - firstCtrl,
              fileSkel ? " on the file's own skeleton and skin" : g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
     app.message = b;
+    if (!fileSkel) rbApplyTemplate(app, owner);
     afterRigBuilt(app);
 }
 
@@ -1807,14 +2042,28 @@ void rigBuilderPanel(App& app) {
     const float w3 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
     if (fileMode) ImGui::BeginDisabled();
     if (ImGui::Button(g_rb.g.empty() ? "Start guides" : "Fit to mesh", ImVec2(w3, 0))) {
-        if (g_rb.g.empty()) rbRegenerate();
-        rbFit(app); g_rb.editing = true; g_rb.show = true; rbView(app, 0);
+        if (g_rb.g.empty()) { rbRegenerate(); rbFit(app); g_rb.editing = true; g_rb.show = true; rbView(app, 0); }
+        else if (ImGui::GetIO().KeyShift) { rbFit(app); g_rb.editing = true; g_rb.show = true; }
+        else { rbCentreInMesh(app); g_rb.editing = true; g_rb.show = true; }
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Places every guide on the character from its height, arm span and shape.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(g_rb.g.empty() ? "Places every guide on the character from its height, arm span and shape."
+        : "Centres each guide inside the mesh around it (across its bone), keeping where you put it along the bone.\nShift-click: place every guide again from scratch.");
     ImGui::SameLine();
     if (ImGui::Button("Front view", ImVec2(w3, 0))) rbView(app, 0);
     ImGui::SameLine();
     if (ImGui::Button("Side view", ImVec2(w3, 0))) rbView(app, 1);
+    if (!fileMode) {
+        // templates: guides, modules, corrective ranges and skin weights from a rig made before
+        const float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+        if (ImGui::Button("Load template...", ImVec2(w2, 0))) rbLoadTemplate(app);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Places the guides as a saved rig had them (scaled to this character) and sets its modules.\nThe next Build rig also takes its corrective ranges and skin weights (by joint name, nearest point).");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(g_rb.g.empty());
+        if (ImGui::Button("Save template...", ImVec2(w2, 0))) rbSaveTemplate(app);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Saves these guides, modules, corrective ranges and the skin weights you painted, to reuse on a similar character.");
+        if (!g_tplSkin.empty() || !g_tplCor.empty()) ImGui::TextDisabled("Template weights go on at the next Build rig.");
+    }
     if (fileMode) ImGui::EndDisabled();
     if (!g_rb.g.empty() && !fileMode) {
         lCheckbox("Edit guides", &g_rb.editing);
@@ -1873,6 +2122,8 @@ void rigBuilderPanel(App& app) {
                 if (m.type == RBHand) {
                     static const char* fn[5] = { "Thumb", "Index", "Middle", "Ring", "Pinky" };
                     for (int f = 0; f < 5; f++) { if (f) ImGui::SameLine(); changed |= ImGui::Checkbox(fn[f], &m.fingers[f]); }
+                    changed |= ImGui::Checkbox("Metacarpals", &m.metacarpals);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A palm bone before each finger (Unreal: index_metacarpal_l), so the finger keeps its three joints\nand the palm can cup. Each gets a control that carries its finger.");
                     ImGui::Checkbox("IK fingers", &m.ikFingers);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each finger also gets an IK handle at its last knuckle (with a pole), riding on the hand:\nplant fingertips on a prop or the floor. IK/FK blends per finger, like the arms.");
                 }
@@ -2094,6 +2345,31 @@ void rbVisit(App& app, Archive& ar) {
             }
         }
         else if (ar.load) { ar.pos -= sizeof(t4); g_correctives.clear(); }
+    }
+    {
+        // custom control shapes (CVs)
+        uint32_t t6 = ar.load ? 0u : 0x48535643u;
+        ar.pod(t6);
+        if (!ar.load || t6 == 0x48535643u) {
+            uint32_t n = (uint32_t)g_ctrlCVs.size(); ar.pod(n);
+            if (ar.load) g_ctrlCVs.clear();
+            auto it = g_ctrlCVs.begin();
+            for (uint32_t q = 0; q < n && q < 100000; q++) {
+                int idx = ar.load ? 0 : it->first; ar.pod(idx);
+                std::vector<CVLoop>& loops = ar.load ? g_ctrlCVs[idx] : it->second;
+                ar.vec(loops, [&](CVLoop& L) { ar.vec(L.p, [&](Vec3& v) { ar.pod(v); }); ar.pod(L.closed); ar.pod(L.linear); });
+                if (!ar.load) ++it;
+            }
+        } else if (ar.load) { ar.pos -= sizeof(t6); g_ctrlCVs.clear(); }
+    }
+    {
+        // hand modules' metacarpals (1.1)
+        uint32_t t5 = ar.load ? 0u : 0x4154454Du;
+        ar.pod(t5);
+        if (!ar.load || t5 == 0x4154454Du) {
+            uint32_t nm = (uint32_t)g_rb.mods.size(); ar.pod(nm);
+            for (uint32_t i = 0; i < nm; i++) { bool b = i < g_rb.mods.size() ? g_rb.mods[i].metacarpals : false; ar.pod(b); if (ar.load && i < g_rb.mods.size()) g_rb.mods[i].metacarpals = b; }
+        } else if (ar.load) ar.pos -= sizeof(t5);
     }
     if (ar.load) {
         Scene& sc = app.scene;

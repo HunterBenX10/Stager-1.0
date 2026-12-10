@@ -16,9 +16,10 @@ struct RBModule {
     int count = 3;                     // spine / neck joints, chain length
     int twist = 2;                     // twist joints per segment (arms / legs)
     bool bendy = false, ikfk = true;   // bendy mid controls: off unless asked for
-    uint8_t spineMode = 1;             // spine: 0 FK, 1 IK (hips / mid / chest), 2 both (FK controls carry the IK ones)
+    uint8_t spineMode = 2;             // spine: 0 FK, 1 IK (hips / mid / chest), 2 both (FK controls carry the IK ones)
     bool fingers[5] = { true, true, true, true, true };
     bool ikFingers = false;            // hand: an IK handle per finger too (FK / IK blend like the arms)
+    bool metacarpals = false;          // hand: a metacarpal joint (palm bone) before each finger's 3 (Unreal: index_metacarpal_l)
     std::string name;
     std::string parentGuide;           // chain: what it hangs from
 };

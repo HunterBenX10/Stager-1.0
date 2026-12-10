@@ -212,6 +212,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
+        ImGuizmo::AllowAxisFlip(false);   // the arrows keep pointing along +X / +Y / +Z wherever the camera is (Maya)
         drawUI(app);
         appLogFrame(app);
         if (g_focusTab && --g_focusTabFrames <= 0) g_focusTab = nullptr;

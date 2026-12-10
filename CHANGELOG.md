@@ -1,6 +1,18 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Spine IK no longer flips:** the spine follows its curve a small step at a time from the hips (Maya's spline IK with advanced twist), so moving the mid above the chest bends it round instead of flipping the joints above.
+- **COG spine settings:** pick the COG for **Spine: IK / FK** (FK: the spine circles turn it joint by joint, the mid hides; keyable) and **Spine stretch** (off: the spine keeps its length). New rigs build the spine as FK + IK so both are there.
+- **Right-hand finger controls** are now the true mirror of the left's (they were half-mirrored: the drawing flipped but not the frame).
+- **Metacarpals** (Hand module): a palm bone before each finger (Unreal: index_metacarpal_l) with a control that carries the finger, so the finger keeps all three joints.
+- **Rig templates:** *Save template* / *Load template* in the Rig builder keep the guides (scaled to the next character), modules, corrective ranges and painted skin weights (by joint name, nearest point), for building similar rigs fast.
+- **Fit to mesh, once the guides are placed, centres them** inside the mesh across their bone (keeping where you put them along it), and no longer moves the camera. Shift-click places them all again from scratch.
+- **Guide gizmo** follows the joint in Object mode: Y down the bone, Z to the front.
+- **Custom control shapes with CVs:** right-click a control > *Edit CVs* (or *Custom (CVs)* / *Edit CVs* in its Look): click CVs (Shift adds) and move / turn / scale them with W / E / R; *Mirror CVs to the other side*. Esc finishes.
+- **Scene panel:** headings start at the very left with everything one step in; picked rows are blue, so they no longer look like headings.
+- **Wireframe (4)** shows every edge, through the mesh too, for placing things inside it.
+- **The transform gizmo** keeps its arrows pointing the same way wherever the camera is.
+- **Skinning:** a second, local blending pass where the thighs meet the pelvis; the pec and lat correctives follow the arm less.
 - **Corrective ranges (min / max):** *Skin weights > Correctives* edits each _cor joint: **Starts at** / **Full at** (the bend range, with *Starts here* / *Full here* to take it from the pose), **Move** (out, up, forward at the full bend), **Bulge** (the skin around it swells or shrinks), **Follow** and **Push out**. Edits go to the other side's twin too. Picking a _cor joint in the joint list opens it.
 - **Biceps, triceps and chest correctives:** new rigs get **bicep_l/r_cor** (bulges forward as the elbow bends), **tricep_l/r_cor**, and **chest_l/r_cor**, which keeps the nipple area on the ribcage while the arm lifts; the pec corrective sits by the armpit and goes further with the arm.
 - **Rebuild rig keeps painted weights** (*Keep painted weights*, on): each mesh gets its painting back joint by joint name; new joints keep the share the fresh bind gives them.

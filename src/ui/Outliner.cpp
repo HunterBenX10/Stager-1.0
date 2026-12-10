@@ -240,12 +240,20 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
     const float dpi = ImGui::GetStyle().FontScaleDpi;
     const float h = ImGui::GetTextLineHeight() + 4 * dpi;
     const float iconSz = h - 4 * dpi;
+    // everything sits one step in from its heading (the headings start at the very left)
+    const bool child = indent > 0.5f;
+    indent += kOutlinerStep * dpi;
     ImGui::PushID(id);
     ImVec2 p = ImGui::GetCursorPos();
     float right = ImGui::GetContentRegionAvail().x;
     float togglesW = ((visible ? 1 : 0) + (locked ? 1 : 0)) * (iconSz + 6 * dpi);
+    // picked rows in the accent blue (headings stay grey), so what's selected never looks like a heading
+    ImGui::PushStyleColor(ImGuiCol_Header, kOutlinerSel);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, selected ? kOutlinerSelHover : ImVec4(1, 1, 1, 0.06f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, kOutlinerSelHover);
     bool clicked = ImGui::Selectable("##row", selected, ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick,
                                      ImVec2(std::max(10.0f, right - togglesW), h));
+    ImGui::PopStyleColor(3);
     if (tip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", tip);
     if (rightClicked) *rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
     if (g_rowDragType && ImGui::BeginDragDropSource()) {
@@ -263,7 +271,6 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
     g_rowOpen = nullptr; g_rowTag = nullptr;
     ImDrawList* rdl = ImGui::GetWindowDrawList();
     const ImVec2 rowScr = ImVec2(ImGui::GetWindowPos().x + p.x - ImGui::GetScrollX(), ImGui::GetWindowPos().y + p.y - ImGui::GetScrollY());
-    const bool child = indent > 0.5f;
     // a child row: a faint guide from its parent, so what belongs to what reads at a glance
     if (child) {
         const float gx = rowScr.x + indent - 7 * dpi;
@@ -329,23 +336,24 @@ static bool outlinerCategory(const char* name, int icon, int count) {
     const float h = ImGui::GetTextLineHeight() + 6 * dpi;
     ImGui::PushID(name);
     ImVec2 p = ImGui::GetCursorPos();
-    ImGui::PushStyleColor(ImGuiCol_Header, kSectionHeader);
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kSectionHeaderHover);
+    // headings: a flat band from the very left, darker than a picked row (picked rows are blue)
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.19f, 0.19f, 0.20f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.24f, 0.24f, 0.25f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.24f, 0.24f, 0.25f, 1.0f));
     bool clicked = ImGui::Selectable("##cat", true, ImGuiSelectableFlags_None, ImVec2(0, h));
-    ImGui::PopStyleColor(2);
+    ImGui::PopStyleColor(3);
     {
-        // the same arrow as the panels' section headers on the right
-        const ImVec2 sp = ImGui::GetCursorScreenPos();
+        // the same arrow as the panels' section headers on the right, at the row's left edge
+        const ImVec2 sp = ImGui::GetItemRectMin();
         const float fs = ImGui::GetFontSize();
-        const ImVec2 ac(sp.x + 4 * dpi + fs * 0.35f, sp.y + h * 0.5f);
+        const ImVec2 ac(sp.x + 2 * dpi + fs * 0.35f, sp.y + h * 0.5f);
         const float ar = fs * 0.22f;
         const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         if (it->second) dl->AddTriangleFilled(ImVec2(ac.x - ar, ac.y - ar * 0.6f), ImVec2(ac.x + ar, ac.y - ar * 0.6f), ImVec2(ac.x, ac.y + ar * 0.7f), col);
         else dl->AddTriangleFilled(ImVec2(ac.x - ar * 0.6f, ac.y - ar), ImVec2(ac.x + ar * 0.7f, ac.y), ImVec2(ac.x - ar * 0.6f, ac.y + ar), col);
     }
-    ImGui::SetCursorPos(ImVec2(p.x + 4 * dpi + ImGui::GetFontSize() * 0.9f, p.y + 3 * dpi));
-    ImGui::SetCursorPosY(p.y + 2 * dpi);
+    ImGui::SetCursorPos(ImVec2(p.x + 2 * dpi + ImGui::GetFontSize() * 0.9f, p.y + 2 * dpi));
     iconImage(icon, h - 4 * dpi);
     ImGui::SameLine(0, 6 * dpi);
     ImGui::SetCursorPosY(p.y + 3 * dpi);
@@ -1105,6 +1113,8 @@ void outlinerWindow(App& app) {
                 if ((showJoints || !g_sceneFilter.empty()) && !jl.empty()) {
                     float h = std::min((float)jl.size(), 12.0f) * ImGui::GetTextLineHeightWithSpacing() + 4;
                     ImGui::BeginChild("##joints", ImVec2(0, h), ImGuiChildFlags_None);
+                    ImGui::PushStyleColor(ImGuiCol_Header, kOutlinerSel);
+                    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kOutlinerSelHover);
                     ImGuiListClipper clip;
                     clip.Begin((int)jl.size());
                     while (clip.Step())
@@ -1122,6 +1132,7 @@ void outlinerWindow(App& app) {
                             ImGui::PopStyleColor();
                             ImGui::PopID();
                         }
+                    ImGui::PopStyleColor(2);
                     ImGui::EndChild();
                 }
             }

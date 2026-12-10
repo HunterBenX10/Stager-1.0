@@ -121,7 +121,7 @@ float* chanFloat(App& app, const std::string& obj, const std::string& a) {
         RigLook& lk = rigLook(i);
         const std::pair<const char*, float*> attrs[] = {
             { "fist", &lk.fist }, { "cup", &lk.cup }, { "spread", &lk.spread }, { "relax", &lk.relax },
-            { "bank", &lk.bank }, { "heelTwist", &lk.heelTwist }, { "toeTwist", &lk.toeTwist }, { "toeTap", &lk.toeTap }, { "ballRoll", &lk.spare2[0] }, { "toeRoll", &lk.spare2[1] }, { "heelRoll", &lk.spare2[2] },
+            { "bank", &lk.bank }, { "heelTwist", &lk.heelTwist }, { "toeTwist", &lk.toeTwist }, { "toeTap", &lk.toeTap }, { "ballRoll", &lk.spare2[0] }, { "toeRoll", &lk.spare2[1] }, { "heelRoll", &lk.spare2[2] }, { "spineFK", &lk.spare2[0] },
             { "thumbCurl", &lk.fingerCurl[0] }, { "indexCurl", &lk.fingerCurl[1] }, { "middleCurl", &lk.fingerCurl[2] }, { "ringCurl", &lk.fingerCurl[3] }, { "pinkyCurl", &lk.fingerCurl[4] },
             { "upperLen", &lk.upperLen }, { "lowerLen", &lk.lowerLen } };
         for (const auto& [name, value] : attrs) if (a == name) return value;

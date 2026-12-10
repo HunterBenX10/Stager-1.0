@@ -1290,11 +1290,8 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         m_ctx->VSSetShader(m_vsMain, nullptr, 0);
         m_ctx->PSSetShader(m_psMain, nullptr, 0);
         if (s.wireframe == 2) {
-            m_ctx->OMSetBlendState(m_blendNoColor, nullptr, 0xffffffff);
-            m_ctx->PSSetShader(nullptr, nullptr, 0);
-            m_ctx->RSSetState(m_rsNone);
-            drawMeshes(scene, s, Pass::Depth);
-            m_ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+            // wireframe only (Maya's 4): no surfaces at all, so every edge shows - through the mesh too, to
+            // place joints and guides inside it
         } else drawMeshes(scene, s, Pass::Main);
 
         if ((s.mode == 1 || s.outlineEverywhere) && s.outline && s.outlineWidth > 0.0f && s.wireframe != 2) {

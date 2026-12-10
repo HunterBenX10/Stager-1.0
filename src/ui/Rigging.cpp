@@ -16,6 +16,7 @@ static char g_rigFilter[64] = "";
 static float g_bindFalloff = 4.0f;
 
 static int g_bindMaxInf = 4;
+static int continuingChild(const Scene& sc, const std::vector<Mat4>& W, int node);
 static int g_bindSmooth = 8;      // passes of smoothing over the surface
 static int g_bindOneJoint = -1;
 static std::vector<char> g_bindMask;   // Bind to: these joints only (by joint index; empty = all)
@@ -211,6 +212,39 @@ bool bindSkin(App& app, int mi) {
         }
         Wd.swap(nx);
     }
+    // 2b. the hips: where the thighs meet the pelvis, a plain distance bind gives a hard line between the pelvis
+    // and the thigh (and the buttocks pinch). A second, local pass blends it wider there, on top of the first.
+    {
+        std::vector<char> zone(nW, 0);
+        bool any = false;
+        for (int j : js) {
+            const int node = sc.joints[j].node;
+            std::string nm = sc.nodeNames[node]; for (char& ch : nm) ch = (char)std::tolower((unsigned char)ch);
+            const bool thigh = (nm.find("thigh") != std::string::npos || nm.find("upleg") != std::string::npos) && nm.find("twist") == std::string::npos && nm.find("_cor") == std::string::npos;
+            if (!thigh) continue;
+            const int knee = continuingChild(sc, app.nodeWorld, node);
+            if (knee < 0) continue;
+            const Vec3 hp = jointWorld(app, node);
+            const float r = 0.45f * length(jointWorld(app, knee) - hp);
+            for (int v = 0; v < nW; v++) if (length(wp[firstV[v]] - hp) < r) { zone[v] = 1; any = true; }
+        }
+        for (int it = 0; any && it < 10; it++) {
+            std::vector<Wts> nx = Wd;
+            for (int v = 0; v < nW; v++) {
+                if (!zone[v] || adj[v].empty()) continue;
+                std::map<int, float> acc;
+                for (auto& p : Wd[v]) acc[p.first] += p.second * 0.4f;
+                const float k = 0.6f / adj[v].size();
+                for (int u : adj[v]) for (auto& p : Wd[u]) acc[p.first] += p.second * k;
+                if (acc.size() > 1) for (auto a = acc.begin(); a != acc.end();) { if (acc.size() > 1 && acrossMid(wp[firstV[v]], a->first)) a = acc.erase(a); else ++a; }
+                Wts w(acc.begin(), acc.end());
+                topK(w, 6);
+                normalizeW(w);
+                nx[v] = std::move(w);
+            }
+            Wd.swap(nx);
+        }
+    }
     // 3. correctives: a share around each _cor joint, taken from what's there
     for (const RigCorrective& cr : g_correctives) {
         int cj = -1;
@@ -321,18 +355,18 @@ bool skinSaveByName(App& app, int mi, SkinByName& out) {
 
 // The saved weights onto the mesh's new skin, joint by joint name. Joints the old skin didn't have (new
 // correctives) keep the share the fresh bind gave them; the rest of each point is the saved painting.
-bool skinRestoreByName(App& app, int mi, int owner, const SkinByName& in) {
+bool skinRestoreByName(App& app, int mi, int owner, const SkinByName& in, float cellIn, bool nearestOnly) {
     Scene& sc = app.scene;
     if (mi < 0 || mi >= (int)sc.meshes.size()) return false;
     Mesh& m = sc.meshes[mi];
     if (!m.skinned || m.boneNodes.empty() || in.nv == 0) return false;
     // each point's saved weights: the same point if the mesh kept its layout, else the nearest saved point
     std::vector<int> from(m.vertices.size(), -1);
-    if (m.vertices.size() == in.nv) { for (size_t v = 0; v < in.nv; v++) from[v] = (int)v; }
+    if (m.vertices.size() == in.nv && !nearestOnly) { for (size_t v = 0; v < in.nv; v++) from[v] = (int)v; }
     else if (in.pos.size() == in.nv) {
         std::vector<Vec3> now;
         restPositions(app, mi, now);
-        float cell = 0.01f;
+        const float cell = cellIn;
         std::unordered_map<long long, std::vector<int>> grid;
         auto key = [&](int x, int y, int z) { return ((long long)(x & 0x1FFFFF) << 42) | ((long long)(y & 0x1FFFFF) << 21) | (long long)(z & 0x1FFFFF); };
         auto cellOf = [&](const Vec3& p, int& x, int& y, int& z) { x = (int)std::floor(p.x / cell); y = (int)std::floor(p.y / cell); z = (int)std::floor(p.z / cell); };
@@ -720,8 +754,11 @@ void rigMirrorBehavior(int first) {
         const int p = c.parent;
         const bool parentMoved = p >= 0 && p < nC && changed[p];
         if (!changed[i] && !parentMoved) continue;
-        if (g_rigX[i].kind == 3 || ctrlFollowNode(i) >= 0) continue;
-        const Mat4 pw = (p >= 0 && p < nC) ? W1[p] : Mat4::identity();
+        if (g_rigX[i].kind == 3) continue;
+        // a control riding on a joint (fingers on the hand) hangs from that joint, which hasn't moved
+        const bool rides = ctrlFollowNode(i) >= 0;
+        if (rides && !changed[i]) continue;
+        const Mat4 pw = rides ? ctrlParentWorld(i) : (p >= 0 && p < nC) ? W1[p] : Mat4::identity();
         c.local = c.bindLocal = inverse(pw) * W1[i];
         if (changed[i]) c.offset = inverse(W1[i]) * W0[i] * c.offset;
     }
@@ -957,7 +994,9 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
     auto RP = [&](int n) { return sc.restWorld(n).translation(); };
     const float deg = kPi / 180.0f;
     const int nf = (int)h.order.size();
-    auto turnsFor = [&](const std::vector<int>& ch, int fi, bool thumb) {
+    auto turnsFor = [&](std::vector<int> ch, int fi, bool thumb) {
+        // a metacarpal (palm bone) doesn't curl: the finger's curl starts at the knuckle after it
+        if (ch.size() > 2) { std::string n0 = sc.nodeNames[ch[0]]; for (char& c0 : n0) c0 = (char)std::tolower((unsigned char)c0); if (n0.find("metacarpal") != std::string::npos) ch.erase(ch.begin()); }
         for (size_t k = 0; k + 1 < ch.size(); k++) {
             const int j = ch[k];
             const Vec3 b = RP(ch[k + 1]) - RP(j);
@@ -1146,6 +1185,13 @@ int addFingerAttrCtrl(App& app, int hand, int side, float H) {
 // length and turn with it, the twist shared from the hips to the chest. At rest it's exactly the bind pose.
 static Vec3 bez(const Vec3* P, float u) { const float v = 1 - u; return P[0] * (v * v * v) + P[1] * (3 * v * v * u) + P[2] * (3 * v * u * u) + P[3] * (u * u * u); }
 static Vec3 bezD(const Vec3* P, float u) { const float v = 1 - u; return (P[1] - P[0]) * (3 * v * v) + (P[2] - P[1]) * (6 * v * u) + (P[3] - P[2]) * (3 * u * u); }
+// The COG a spine hangs from (its hips control's parent): it carries the spine's IK / FK and stretch settings
+int spineCog(const RigSpineIK& sp) {
+    if (sp.hips < 0 || sp.hips >= (int)g_rig.controls.size()) return -1;
+    const int c = g_rig.controls[sp.hips].parent;
+    return c >= 0 && c < (int)g_rig.controls.size() ? c : -1;
+}
+
 struct ArcTable {
     float len[33] = {};
     void build(const Vec3* P) { Vec3 prev = P[0]; len[0] = 0; for (int k = 1; k <= 32; k++) { Vec3 q = bez(P, k / 32.0f); len[k] = len[k - 1] + length(q - prev); prev = q; } }
@@ -1163,6 +1209,27 @@ static void applySpineIK(App& app, std::vector<Mat4>& W, const RigSpineIK& sp, s
     const Scene& sc = app.scene;
     const Mat4 H = g_ctrlWorld[sp.hips] * g_rig.controls[sp.hips].offset;
     const Mat4 C = g_ctrlWorld[sp.chest] * g_rig.controls[sp.chest].offset;
+    const int cogC = spineCog(sp);
+    if (cogC >= 0 && rigLook(cogC).spare2[0] > 0.5f) {
+        // FK: each spine joint turns with its FK control (the top one with the chest control); joints without
+        // one keep their rest turn on the joint below
+        for (int k = 1; k < n; k++) {
+            const int j = sp.joints[k], pj = sc.nodeParents[j];
+            if (pj < 0 || pj >= (int)W.size()) continue;
+            Mat4 rot;
+            int f = -1;
+            for (int i = 0; i < (int)g_rig.controls.size() && i < (int)g_rigX.size(); i++) if (g_rigX[i].sub == 3 && g_rigX[i].kind == 0 && g_rigX[i].joint2 == j) { f = i; break; }
+            if (k == n - 1) rot = rotOnly(C);
+            else if (f >= 0) rot = rotOnly(g_ctrlWorld[f]) * inverse(rotOnly(g_rigX[f].rest)) * rotOnly(sc.restWorld(j));
+            else rot = rotOnly(W[pj]) * inverse(rotOnly(sc.restWorld(pj))) * rotOnly(sc.restWorld(j));
+            const Vec3 pos = W[pj].transformPoint((inverse(sc.restWorld(pj)) * sc.restWorld(j)).translation());
+            Mat4 nw = rot; nw.m[0][3] = pos.x; nw.m[1][3] = pos.y; nw.m[2][3] = pos.z;
+            setNodeWorld(sc, W, j, nw);
+        }
+        if (curveOut) curveOut->clear();
+        return;
+    }
+    const bool noStretch = cogC >= 0 && rigLook(cogC).spare2[1] > 0.5f;
     std::vector<Vec3> rp(n);
     std::vector<float> rl(n, 0);
     for (int k = 0; k < n; k++) rp[k] = sc.restWorld(sp.joints[k]).translation();
@@ -1181,15 +1248,51 @@ static void applySpineIK(App& app, std::vector<Mat4>& W, const RigSpineIK& sp, s
     const Vec3 p0 = W[sp.joints[0]].translation(), p3 = C.translation();
     const Vec3 P[4] = { p0, p0 + rotV(dH, tH) * hl + mid * (4.0f / 3.0f), p3 - rotV(dC, tC) * hl + mid * (4.0f / 3.0f), p3 };
     ArcTable ar, ac; ar.build(R); ac.build(P);
+    // stretch off: the joints keep their lengths along the curve (they stop short of a chest pulled away)
+    const float fs = noStretch && ac.len[32] > total ? total / ac.len[32] : 1.0f;
+    // The turn at each joint, carried up the curve a small step at a time (parallel transport) from the hips:
+    // each step only follows how much the curve's direction changes there, so a curve that folds back on
+    // itself (the mid above the chest) bends round smoothly instead of flipping. The chest's twist is then
+    // spread along it (Maya's spline IK advanced twist).
+    auto tanAt = [&](const Vec3* B4, float u) { Vec3 t = bezD(B4, u); return length(t) > 1e-7f ? normalize(t) : Vec3(0, 0, 0); };
+    std::vector<Mat4> Qk(n, Mat4::identity());
+    std::vector<Vec3> TcK(n);
+    {
+        Vec3 pr = tanAt(R, 0.0f), pc = tanAt(P, 0.0f);
+        if (length(pr) < 0.5f) pr = tH;
+        if (length(pc) < 0.5f) pc = rotV(dH, tH);
+        Mat4 Q = rotOnly(rotBetween(rotV(dH, pr), pc) * dH);
+        Qk[0] = Q; TcK[0] = pc;
+        const int S = 8;
+        for (int k = 1; k < n; k++) {
+            const float f0 = rl[k - 1] / total, f1 = rl[k] / total;
+            for (int s2 = 1; s2 <= S; s2++) {
+                const float f = f0 + (f1 - f0) * s2 / S;
+                const Vec3 tr = tanAt(R, ar.param(f)), tc = tanAt(P, ac.param(f * fs));
+                if (length(tr) < 0.5f || length(tc) < 0.5f) continue;
+                // Q' = (turn of the current curve) * Q * (turn of the rest curve)^-1: keeps Q * tr == tc
+                Q = rotOnly(rotBetween(pc, tc) * Q * inverse(rotBetween(pr, tr)));
+                pr = tr; pc = tc;
+            }
+            Qk[k] = Q; TcK[k] = pc;
+        }
+        // the twist left between the carried frame and the chest's, about the curve's end direction
+        const Vec3 tEnd = TcK[n - 1];
+        Vec3 ref = rotV(rotOnly(sc.restWorld(sp.joints[n - 1])), Vec3(0, 0, 1));
+        if (std::fabs(dot(ref, tC)) > 0.9f) ref = rotV(rotOnly(sc.restWorld(sp.joints[n - 1])), Vec3(1, 0, 0));
+        Vec3 a = rotV(Qk[n - 1], ref), b = rotV(dC, ref);
+        a = a - tEnd * dot(a, tEnd); b = b - tEnd * dot(b, tEnd);
+        if (length(a) > 1e-5f && length(b) > 1e-5f) {
+            a = normalize(a); b = normalize(b);
+            const float tw = std::atan2(dot(cross(a, b), tEnd), dot(a, b));
+            for (int k = 1; k < n; k++) Qk[k] = rotOnly(rotAxisAngle(TcK[k], tw * rl[k] / total) * Qk[k]);
+        }
+    }
     for (int k = 1; k < n; k++) {
         const float f = rl[k] / total;
-        const float ur = ar.param(f), uc = ac.param(f);
+        const float ur = ar.param(f), uc = ac.param(f * fs);
         const Vec3 Rr = bez(R, ur), Rc = bez(P, uc);
-        Vec3 Tr = bezD(R, ur), Tc = bezD(P, uc);
-        if (length(Tr) < 1e-6f || length(Tc) < 1e-6f) continue;
-        const Mat4 B = blendRot(dH, dC, f);
-        // the twist from the hips / chest, then the bend onto the curve's direction there
-        const Mat4 Q = rotOnly(rotBetween(rotV(B, normalize(Tr)), normalize(Tc)) * B);
+        const Mat4 Q = Qk[k];
         Mat4 nw = rotOnly(Q * rotOnly(sc.restWorld(sp.joints[k])));
         const Vec3 pos = Rc + rotV(Q, rp[k] - Rr);
         nw.m[0][3] = pos.x; nw.m[1][3] = pos.y; nw.m[2][3] = pos.z;
@@ -1625,10 +1728,44 @@ void rigApply(App& app, std::vector<Mat4>& W) {
     if (!g_curves.empty()) curvesUpdate(app, app.nodeWorld);
 }
 
-static void ctrlSegments(const RigControl& c, std::vector<Vec3>& seg);
+static void ctrlSegments(const RigControl& c, std::vector<Vec3>& seg, int idx = -1);
+static void ctrlToCVs(int i);
+static bool cvEditViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered);
+static int g_cvCtrl = -1;               // the control whose CVs are being edited
+static int g_ctrlMenuFor = -1;
+static void mirrorCVs(int i);
+static std::vector<std::pair<int, int>> g_cvSel;   // picked CVs (loop, index)
 // Shapes, as line segments in the control's own space (unit size; flat shapes face along `axis`)
-static void ctrlSegments(const RigControl& c, std::vector<Vec3>& seg) {
+static void ctrlSegments(const RigControl& c, std::vector<Vec3>& seg, int idx) {
     seg.clear();
+    if (c.shape == 11) {
+        // custom CVs: each loop as a uniform cubic B-spline (Maya's degree 3), or straight between its CVs
+        auto it = g_ctrlCVs.find(idx);
+        if (it == g_ctrlCVs.end()) return;
+        for (const CVLoop& L : it->second) {
+            const int n = (int)L.p.size();
+            if (n < 2) continue;
+            if (L.linear || n < 3) {
+                for (int k = 0; k + 1 < n; k++) { seg.push_back(L.p[k]); seg.push_back(L.p[k + 1]); }
+                if (L.closed && n > 2) { seg.push_back(L.p[n - 1]); seg.push_back(L.p[0]); }
+                continue;
+            }
+            auto at = [&](int k) { return L.closed ? L.p[((k % n) + n) % n] : L.p[std::clamp(k, 0, n - 1)]; };
+            const int spans = L.closed ? n : n + 1, steps = 8;
+            Vec3 prev; bool first = true;
+            for (int sp = L.closed ? 0 : -1; sp < (L.closed ? spans : n); sp++) {
+                const Vec3 p0 = at(sp - 1), p1 = at(sp), p2 = at(sp + 1), p3 = at(sp + 2);
+                for (int st = 0; st <= steps; st++) {
+                    if (st == 0 && !first) continue;
+                    const float t = (float)st / steps, t2 = t * t, t3 = t2 * t;
+                    const Vec3 q = p0 * ((1 - t) * (1 - t) * (1 - t) / 6.0f) + p1 * ((3 * t3 - 6 * t2 + 4) / 6.0f) + p2 * ((-3 * t3 + 3 * t2 + 3 * t + 1) / 6.0f) + p3 * (t3 / 6.0f);
+                    if (!first) { seg.push_back(prev); seg.push_back(q); }
+                    prev = q; first = false;
+                }
+            }
+        }
+        return;
+    }
     auto P = [&](float a, float b, float n) {
         if (c.axis == 0) return Vec3(n, a, b);
         if (c.axis == 1) return Vec3(a, n, b);
@@ -1876,6 +2013,11 @@ void rigModeHidden(std::vector<char>& hid) {
         if (x.ikfk >= 0.999f) { for (int f : x.fk) if (f >= 0 && f < nC) hid[f] = 1; }
         else if (x.ikfk <= 0.001f) { hid[i] = 1; const int p = g_rig.controls[i].pole; if (p >= 0 && p < nC) hid[p] = 1; }
     }
+    // a spine switched to FK: its IK mid control hides
+    for (const RigSpineIK& sp : g_spineIKs) {
+        const int cg = spineCog(sp);
+        if (cg >= 0 && cg < (int)g_rigLook.size() && g_rigLook[cg].spare2[0] > 0.5f && sp.mid >= 0 && sp.mid < nC) hid[sp.mid] = 1;
+    }
 }
 
 // Drawn through the meshes: pole vectors, bend controls, the reverse foot (and the face's, which sit on the skin)
@@ -1931,7 +2073,7 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
     for (int i = 0; i < (int)g_rig.controls.size(); i++) {
         const RigControl& c = g_rig.controls[i];
         if (!c.visible || hid[i]) continue;
-        ctrlSegments(c, seg);
+        ctrlSegments(c, seg, i);
         Mat4 w = g_ctrlWorld[i];
         const bool sel = g_rig.sel == i || rigInMulti(i);
         const RigLook& lk = rigLook(i);
@@ -1967,6 +2109,26 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
     }
     (void)dl;
     bool used = false;
+    if (g_cvCtrl >= 0 && cvEditViewport(app, dl, origin, cam, hovered)) return true;
+    // right-click a control: its menu (edit its CVs like Maya's Control Vertex mode, or its shape)
+    if (hover >= 0 && hovered && !io.KeyAlt && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetMouseDragDelta(ImGuiMouseButton_Right).x * ImGui::GetMouseDragDelta(ImGuiMouseButton_Right).x + ImGui::GetMouseDragDelta(ImGuiMouseButton_Right).y * ImGui::GetMouseDragDelta(ImGuiMouseButton_Right).y < 16.0f) {
+        g_ctrlMenuFor = hover;
+        ImGui::OpenPopup("##ctrlmenu");
+    }
+    // (the press over a control is ours: the viewport's own right-click menu stays shut)
+    if (hover >= 0 && hovered && !io.KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) used = true;
+    if (ImGui::BeginPopup("##ctrlmenu")) {
+        const int ci = g_ctrlMenuFor;
+        if (ci >= 0 && ci < (int)g_rig.controls.size()) {
+            ImGui::TextDisabled("%s", g_rig.controls[ci].name);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Edit CVs")) { rigPick(ci); ctrlToCVs(ci); g_cvCtrl = ci; g_cvSel.clear(); g_editShape = false; }
+            if (ImGui::MenuItem("Edit shape (move / turn / scale)")) { rigPick(ci); g_editShape = true; g_cvCtrl = -1; }
+            if (g_rig.controls[ci].shape == 11 && ImGui::MenuItem("Mirror CVs to the other side")) mirrorCVs(ci);
+            if (ImGui::MenuItem("Hide", "H")) g_rig.controls[ci].visible = false;
+        }
+        ImGui::EndPopup();
+    }
     // gizmo on the selected control
     if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size() && app.gizmoOp != 3 && !hid[g_rig.sel]) {
         RigControl& c = g_rig.controls[g_rig.sel];
@@ -2129,6 +2291,12 @@ static void deleteControl(int i) {
     if (i < (int)g_rigX.size()) g_rigX.erase(g_rigX.begin() + i);
     if (i < (int)g_ctrlZero.size()) g_ctrlZero.erase(g_ctrlZero.begin() + i);
     if (i < (int)g_rigLook.size()) g_rigLook.erase(g_rigLook.begin() + i);
+    {
+        std::map<int, std::vector<CVLoop>> cv;
+        for (auto& [k, v] : g_ctrlCVs) if (k != i) cv[k > i ? k - 1 : k] = std::move(v);
+        g_ctrlCVs.swap(cv);
+        g_cvCtrl = -1; g_cvSel.clear();
+    }
     g_rig.controls.erase(g_rig.controls.begin() + i);
     for (RigControl& c : g_rig.controls) { if (c.parent > i) c.parent--; if (c.pole > i) c.pole--; }
     auto fix = [&](int& r) { if (r == i) r = -1; else if (r > i) r--; };
@@ -2681,8 +2849,20 @@ void rigControlProperties(App& app) {
     RigLook& lk = rigLook(i);
     lInputText("Name", c.name, sizeof(c.name));
     subHeading("Look");
-    const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle", "Curve (drawn)", "Arrow" };
-    lCombo("Shape", &c.shape, shapes, 11);
+    const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle", "Curve (drawn)", "Arrow", "Custom (CVs)" };
+    {
+        int sh = c.shape;
+        if (lCombo("Shape", &sh, shapes, 12)) {
+            if (sh == 11) ctrlToCVs(i);   // from the shape it was
+            else c.shape = sh;
+        }
+    }
+    if (ImGui::Button(g_cvCtrl == i ? "Editing CVs (click when done)" : "Edit CVs", ImVec2(-FLT_MIN, 0))) {
+        if (g_cvCtrl == i) { g_cvCtrl = -1; g_cvSel.clear(); }
+        else { ctrlToCVs(i); g_cvCtrl = i; g_cvSel.clear(); g_editShape = false; }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Like Maya's Control Vertex mode: click CVs in the viewport (Shift adds), move / turn / scale them\nwith W / E / R. Also on right-click in the viewport. Esc finishes.");
+    if (c.shape == 11 && ImGui::SmallButton("Mirror CVs to the other side")) mirrorCVs(i);
     const char* axes[] = { "X", "Y", "Z" };
     lCombo("Facing", &c.axis, axes, 3);
     lSliderFloat("Size", &c.size, 0.002f, 3.0f, "%.3f m", ImGuiSliderFlags_Logarithmic);
@@ -2790,6 +2970,22 @@ void rigControlProperties(App& app) {
             footAttr("Toe twist", "toeTwist", &fl.toeTwist, -90.0f, 90.0f);
             footAttr("Toe tap", "toeTap", &fl.toeTap, -60.0f, 60.0f);
         }
+    }
+    for (const RigSpineIK& sp : g_spineIKs) {
+        if (spineCog(sp) != i) continue;
+        RigLook& sl = rigLook(i);
+        bool hasFK = false;
+        for (int q = 0; q < (int)g_rigX.size(); q++) if (g_rigX[q].sub == 3 && g_rigX[q].kind == 0) hasFK = true;
+        int mode = sl.spare2[0] > 0.5f ? 1 : 0;
+        const char* modes[] = { "IK", "FK" };
+        if (hasFK) {
+            if (lCombo("Spine", &mode, modes, 2)) { sl.spare2[0] = (float)mode; app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(i) + ".spineFK", app.time); }
+            helpMarker("IK: hips, mid and chest bend the spine as a curve. FK: the spine circles turn it joint by joint (the mid hides).");
+        } else { leftLabel("Spine"); ImGui::TextDisabled("IK (Rebuild with Spine controls: FK + IK to switch)"); g_labelPending = false; }
+        bool st = sl.spare2[1] < 0.5f;
+        if (mode == 0 && lCheckbox("Spine stretch", &st)) { sl.spare2[1] = st ? 0.0f : 1.0f; app.timeJumped = true; }
+        if (mode == 0) helpMarker("Off: the spine keeps its length and stops short of a chest pulled further away.");
+        break;
     }
     if (spaces) {
         std::vector<std::string> names;
@@ -2904,11 +3100,16 @@ void rigControlsTree(App& app) {
         ImVec2 p = ImGui::GetCursorPos();
         const float right = ImGui::GetContentRegionAvail().x;
         const float eyeW = h;
-        if (ImGui::Selectable("##r", g_rig.sel == i || rigInMulti(i), ImGuiSelectableFlags_AllowOverlap, ImVec2(std::max(10.0f, right - eyeW), h))) {
+        const bool picked = g_rig.sel == i || rigInMulti(i);
+        ImGui::PushStyleColor(ImGuiCol_Header, kOutlinerSel);
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, picked ? kOutlinerSelHover : ImVec4(1, 1, 1, 0.06f));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, kOutlinerSelHover);
+        if (ImGui::Selectable("##r", picked, ImGuiSelectableFlags_AllowOverlap, ImVec2(std::max(10.0f, right - eyeW), h))) {
             rigPick(i); app.selKind = App::SelNone; app.selIndex = -1; app.multi.clear();
             if (app.gizmoOp == 3) app.gizmoOp = 1;
         }
-        float x = p.x + depth * 12 * dpi;
+        ImGui::PopStyleColor(3);
+        float x = p.x + kOutlinerStep * dpi + depth * 12 * dpi;
         if (!kids[i].empty()) {
             ImGui::SetCursorPos(ImVec2(x, p.y));
             if (ImGui::InvisibleButton("##fold", ImVec2(10 * dpi, h))) open[i] = !open[i];
@@ -3066,8 +3267,141 @@ bool ctrlTouches(int i, const std::function<bool(const Vec3&)>& inside) {
     if (inside(w.translation())) return true;
     const RigControl& c = g_rig.controls[i];
     std::vector<Vec3> seg;
-    ctrlSegments(c, seg);
+    ctrlSegments(c, seg, i);
     const Mat4 SM = shapeMatrix(rigLook(i));
     for (size_t k = 0; k < seg.size(); k++) if (inside(w.transformPoint(SM.transformPoint(seg[k] * c.size)))) return true;
     return false;
+}
+
+
+// The control's drawing as CVs to edit (shape 11): its lines joined into loops; round shapes become 8-CV
+// cubic loops (sized so the curve keeps the shape's radius), shapes with corners keep a CV on each corner
+static void ctrlToCVs(int i) {
+    if (i < 0 || i >= (int)g_rig.controls.size()) return;
+    RigControl& c = g_rig.controls[i];
+    if (c.shape == 11 && g_ctrlCVs.count(i)) return;
+    RigControl tmp = c;
+    const bool round = c.shape == 0 || c.shape == 3 || c.shape == 7 || c.shape == 8;
+    if (c.shape == 7 || c.shape == 8 || c.shape == 9) tmp.shape = 0;
+    std::vector<Vec3> seg;
+    ctrlSegments(tmp, seg, i);
+    std::vector<CVLoop> loops;
+    auto same = [](const Vec3& a, const Vec3& b) { return length(a - b) < 1e-4f; };
+    for (size_t k = 0; k + 1 < seg.size(); k += 2) {
+        if (loops.empty() || !same(loops.back().p.back(), seg[k])) { loops.push_back({}); loops.back().p.push_back(seg[k]); }
+        loops.back().p.push_back(seg[k + 1]);
+    }
+    for (CVLoop& L : loops) {
+        L.closed = L.p.size() > 2 && same(L.p.front(), L.p.back());
+        if (L.closed) L.p.pop_back();
+        L.linear = !round;
+        if (round && L.closed && L.p.size() > 8) {
+            // 8 CVs round the loop, pushed out so the cubic curve through them keeps the radius
+            Vec3 ctr(0, 0, 0); for (const Vec3& q : L.p) ctr = ctr + q; ctr = ctr * (1.0f / L.p.size());
+            std::vector<Vec3> r;
+            for (int k = 0; k < 8; k++) r.push_back(ctr + (L.p[k * L.p.size() / 8] - ctr) * (1.0f / 0.9024f));
+            L.p = r;
+        }
+    }
+    if (loops.empty()) { CVLoop L; for (int k = 0; k < 8; k++) { const float a = k * 2 * kPi / 8; L.p.push_back(Vec3(std::cos(a), 0, std::sin(a)) * (1.0f / 0.9024f)); } loops.push_back(L); }
+    g_ctrlCVs[i] = loops;
+    c.shape = 11;
+}
+
+// Editing CVs in the viewport (Maya: right-click > Control Vertex): click a CV (Shift adds), then move / turn /
+// scale them with the gizmo (W / E / R). The control, its pivot and the joint stay where they are.
+static bool cvEditViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered) {
+    const int i = g_cvCtrl;
+    if (i < 0 || i >= (int)g_rig.controls.size() || i >= (int)g_ctrlWorld.size() || g_rig.controls[i].shape != 11) { g_cvCtrl = -1; return false; }
+    auto it = g_ctrlCVs.find(i);
+    if (it == g_ctrlCVs.end()) { g_cvCtrl = -1; return false; }
+    ImGuiIO& io = ImGui::GetIO();
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    const RigControl& c = g_rig.controls[i];
+    const Mat4 M = g_ctrlWorld[i] * shapeMatrix(rigLook(i));
+    const float sz = std::max(1e-6f, c.size);
+    auto toW = [&](const Vec3& p) { return M.transformPoint(p * sz); };
+    const Mat4 vp = cam.proj * cam.view;
+    auto proj = [&](const Vec3& p, ImVec2& out) {
+        const float x = vp.m[0][0] * p.x + vp.m[0][1] * p.y + vp.m[0][2] * p.z + vp.m[0][3];
+        const float y = vp.m[1][0] * p.x + vp.m[1][1] * p.y + vp.m[1][2] * p.z + vp.m[1][3];
+        const float w = vp.m[3][0] * p.x + vp.m[3][1] * p.y + vp.m[3][2] * p.z + vp.m[3][3];
+        if (w <= 1e-6f) return false;
+        out = ImVec2(origin.x + (x / w * 0.5f + 0.5f) * app.viewportW, origin.y + (0.5f - y / w * 0.5f) * app.viewportH);
+        return true;
+    };
+    auto isSel = [&](int L, int k) { return std::find(g_cvSel.begin(), g_cvSel.end(), std::make_pair(L, k)) != g_cvSel.end(); };
+    // the gizmo on the picked CVs (their middle, in the control's axes)
+    if (!g_cvSel.empty()) {
+        Vec3 ctr(0, 0, 0); int n = 0;
+        for (auto [L, k] : g_cvSel) if (L < (int)it->second.size() && k < (int)it->second[L].p.size()) { ctr = ctr + toW(it->second[L].p[k]); n++; }
+        if (n) {
+            ctr = ctr * (1.0f / n);
+            Mat4 g = rotOnly(g_ctrlWorld[i]); g.m[0][3] = ctr.x; g.m[1][3] = ctr.y; g.m[2][3] = ctr.z;
+            float view[16], pr[16], m16[16];
+            toGL(cam.view, view); toGL(cam.proj, pr); toGL(g, m16);
+            const ImGuizmo::OPERATION op = app.gizmoOp == 1 ? ImGuizmo::ROTATE : app.gizmoOp == 2 ? ImGuizmo::SCALE : ImGuizmo::TRANSLATE;
+            ImGuizmo::PushID(4545);
+            if (ImGuizmo::Manipulate(view, pr, op, ImGuizmo::LOCAL, m16)) {
+                const Mat4 d = fromGL(m16) * inverse(g);
+                const Mat4 inv = inverse(M);
+                for (auto [L, k] : g_cvSel)
+                    if (L < (int)it->second.size() && k < (int)it->second[L].p.size())
+                        it->second[L].p[k] = inv.transformPoint(d.transformPoint(toW(it->second[L].p[k]))) * (1.0f / sz);
+            }
+            const bool busy = ImGuizmo::IsUsing() || ImGuizmo::IsOver();
+            g_overlayGizmoBusy |= busy;
+            ImGuizmo::PopID();
+            if (busy) { (void)dl; return true; }
+        }
+    }
+    // the CVs (magenta, picked ones yellow), the hull between them faint
+    ImDrawList* fg = ImGui::GetForegroundDrawList();
+    int hovL = -1, hovK = -1; float best = 9.0f * dpi;
+    for (int L = 0; L < (int)it->second.size(); L++) {
+        const CVLoop& lp = it->second[L];
+        ImVec2 prev; bool have = false;
+        for (int k = 0; k < (int)lp.p.size(); k++) {
+            ImVec2 s2;
+            if (!proj(toW(lp.p[k]), s2)) { have = false; continue; }
+            if (have) fg->AddLine(prev, s2, IM_COL32(200, 120, 220, 70), 1.0f);
+            prev = s2; have = true;
+            const bool sl = isSel(L, k);
+            const float r = 3.5f * dpi;
+            fg->AddRectFilled(ImVec2(s2.x - r, s2.y - r), ImVec2(s2.x + r, s2.y + r), sl ? IM_COL32(255, 230, 60, 255) : IM_COL32(220, 80, 230, 255));
+            const float d = std::hypot(s2.x - io.MousePos.x, s2.y - io.MousePos.y);
+            if (d < best) { best = d; hovL = L; hovK = k; }
+        }
+    }
+    if (hovered && !io.KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (hovL >= 0) {
+            const auto pk = std::make_pair(hovL, hovK);
+            auto f = std::find(g_cvSel.begin(), g_cvSel.end(), pk);
+            if (io.KeyCtrl && f != g_cvSel.end()) g_cvSel.erase(f);
+            else { if (!io.KeyShift && !io.KeyCtrl) g_cvSel.clear(); if (f == g_cvSel.end()) g_cvSel.push_back(pk); }
+        } else if (!io.KeyShift && !io.KeyCtrl) g_cvSel.clear();
+        return true;
+    }
+    if (hovered && ImGui::IsKeyPressed(ImGuiKey_Escape)) { g_cvCtrl = -1; g_cvSel.clear(); return true; }
+    if (hovL >= 0 && hovered) ImGui::SetTooltip("CV %d", hovK);
+    return hovered;   // while editing CVs, clicks don't pick controls
+}
+
+// The same CVs on the other side's control (left <-> right by name): copied as they are in the control's own
+// space - its frame is already the mirror of this one's, so the drawing comes out mirrored
+static void mirrorCVs(int i) {
+    if (i < 0 || i >= (int)g_rig.controls.size() || !g_ctrlCVs.count(i)) return;
+    std::string nm = g_rig.controls[i].name;
+    for (auto [a, b] : { std::pair<const char*, const char*>{ "_l_", "_r_" }, { "_r_", "_l_" }, { "_l", "_r" }, { "_r", "_l" } }) {
+        const size_t at = nm.rfind(a);
+        if (at == std::string::npos) continue;
+        std::string other = nm; other.replace(at, std::strlen(a), b);
+        for (int k = 0; k < (int)g_rig.controls.size(); k++)
+            if (k != i && other == g_rig.controls[k].name) {
+                g_ctrlCVs[k] = g_ctrlCVs[i];
+                g_rig.controls[k].shape = 11;
+                rigLook(k).off[0] = rigLook(i).off[0]; rigLook(k).off[1] = rigLook(i).off[1]; rigLook(k).off[2] = rigLook(i).off[2];
+                return;
+            }
+    }
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 // Per-frame evaluation: animation, rig, attachments, physics and the simulation cache.
 
 // Sockets (Unreal): named attach points on joints, with an offset. A prop attached to a socket
@@ -27,6 +28,10 @@ struct RigControl {
     bool visible = true;
 };
 struct RigState { std::vector<RigControl> controls; bool on = true; int sel = -1; bool show = true; };
+// custom control shapes (shape 11, "Custom (CVs)"): loops of CVs in the control's own unit space, drawn as
+// Maya-style cubic curves (the curve passes near, not through, the CVs) or as straight lines between them
+struct CVLoop { std::vector<Vec3> p; bool closed = true; bool linear = false; };
+inline std::map<int, std::vector<CVLoop>> g_ctrlCVs;
 inline RigState g_rig;
 inline Vec3 g_rigForward(0, 0, 1);   // the way the character being rigged faces (knee poles go this way, elbow poles the other)
 // Rig Builder extras (kept beside RigControl so older saved rigs still load)
