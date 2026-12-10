@@ -1863,6 +1863,24 @@ void rbMatchFKtoIK(App& app, int ik) {
         g_rig.controls[f].local = inverse(ctrlParentWorld(f)) * want;
         hingeLimit(f, g_rig.controls[f].local);
         rigControlWorlds();
+        // the elbow / knee only turns on its hinge, so what the IK bent off that axis is lost and the FK wrist /
+        // ankle would land beside the IK one: swing the upper control about the shoulder / hip so the end lands
+        // on the IK wrist / ankle (Maya's match does the same with its pole), then the hand / foot matches exactly
+        if (k == 1 && x.fk[0] >= 0 && x.fk[2] >= 0 && c.joint >= 0 && c.joint < (int)app.nodeWorld.size()) {
+            const int up = x.fk[0], end = x.fk[2];
+            const Vec3 hip = g_ctrlWorld[up].translation();
+            const Vec3 cur = (g_ctrlWorld[end] * g_rig.controls[end].offset).translation();
+            const Vec3 tgt = app.nodeWorld[c.joint].translation();
+            if (length(cur - hip) > 1e-5f && length(tgt - hip) > 1e-5f) {
+                const Mat4 d = rotBetween(normalize(cur - hip), normalize(tgt - hip));
+                const Mat4 w0 = g_ctrlWorld[up];
+                // d turns w0's axes (scale kept: d is a pure turn)
+                Mat4 nw = d * w0;
+                nw.m[0][3] = hip.x; nw.m[1][3] = hip.y; nw.m[2][3] = hip.z;
+                g_rig.controls[up].local = inverse(ctrlParentWorld(up)) * nw;
+                rigControlWorlds();
+            }
+        }
     }
     rx(ik).ikfk = 0.0f;
     keyMatched(app, ik, false, { "ikfk" });

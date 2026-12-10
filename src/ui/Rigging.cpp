@@ -1030,6 +1030,9 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
     auto RP = [&](int n) { return sc.restWorld(n).translation(); };
     const float deg = kPi / 180.0f;
     const int nf = (int)h.order.size();
+    // the middle of the palm (the middle finger's base): where the thumb folds toward
+    Vec3 palmMid = RP(hand);
+    if (nf > 0 && !h.chains[h.order[nf / 2]].empty()) palmMid = (RP(hand) + RP(h.chains[h.order[nf / 2]][0]) * 2.0f) * (1.0f / 3.0f);
     auto turnsFor = [&](std::vector<int> ch, int fi, bool thumb) {
         // a finger's metacarpal (palm bone) doesn't curl: the curl starts at the knuckle after it. (The thumb's
         // meta is its base joint, which does the swing across the palm.)
@@ -1040,12 +1043,22 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
             const Vec3 b = k + 1 < ch.size() ? RP(ch[k + 1]) - RP(j) : k > 0 ? RP(j) - RP(ch[k - 1]) : Vec3(0, 0, 0);
             if (length(b) < 1e-6f) continue;
             Vec3 ax = cross(b, h.n);
+            if (thumb) {
+                // the thumb doesn't fold like a finger: it bends across the palm, toward the middle of the hand
+                // and into it (its nail faces sideways), so its tip ends on the fingers in a fist
+                Vec3 toMid = palmMid - RP(j);
+                toMid = toMid - b * (dot(toMid, b) / std::max(1e-8f, dot(b, b)));
+                const Vec3 T = (length(toMid) > 1e-6f ? normalize(toMid) * 0.6f : Vec3(0, 0, 0)) + h.n * 0.8f;
+                ax = cross(b, T);
+            }
             if (length(ax) < 1e-6f) continue;
             ax = normalize(ax);
             const float t = nf > 1 ? (float)fi / (nf - 1) : 0.0f;   // 0 index .. 1 pinky
             // each finger's own curl on top (thumb, index, middle, ring, pinky)
             const int slot = thumb ? 0 : std::min(4, 1 + fi);
-            float curl = thumb ? (a.fist + a.fingerCurl[0]) * 5.0f : (a.fist + a.fingerCurl[slot]) * 9.0f + a.relax * (1.5f + 3.5f * t);
+            // the thumb's base hardly curls (it swings across instead, below); its last two joints do (at 10:
+            // about 15 / 35 / 45 degrees)
+            float curl = thumb ? (a.fist + a.fingerCurl[0]) * (k == 0 ? 1.5f : k == 1 ? 3.5f : 4.5f) : (a.fist + a.fingerCurl[slot]) * 9.0f + a.relax * (1.5f + 3.5f * t);
             // relax: the thumb eases in too - mostly at its base and middle, only a little at its last joint
             if (thumb) curl += a.relax * (k == 0 ? 1.2f : k == 1 ? 2.0f : 0.7f);
             // cup: the hand round a ball - every joint of each finger curves a little (at 10: about 30 / 35 / 25
@@ -1060,6 +1073,11 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
                 const float sgn = dot(cross(h.n, b), h.side) >= 0 ? 1.0f : -1.0f;
                 const float spr = a.spread * 2.0f + (thumb ? 0.0f : std::max(0.0f, a.cup) * 0.5f);
                 R = rotAxisAngle(h.n, spr * w * sgn * deg) * R;
+                if (thumb && std::fabs(a.fist + a.fingerCurl[0]) > 1e-4f) {
+                    // in a fist the thumb's base swings round across the palm so the thumb lies over the fingers
+                    const float s2 = dot(cross(h.D, b), h.n) >= 0 ? 1.0f : -1.0f;
+                    R = rotAxisAngle(h.D, (a.fist + a.fingerCurl[0]) * 2.5f * s2 * deg) * R;
+                }
                 if (thumb && std::fabs(a.relax) > 1e-4f) {
                     // relaxed, the thumb also drifts a little in toward the palm
                     const float s2 = dot(cross(h.D, b), h.n) >= 0 ? 1.0f : -1.0f;
