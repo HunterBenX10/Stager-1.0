@@ -2,6 +2,7 @@
 #include "StagerApp.h"
 
 static void rigControlsPanel(App& app);
+static void addControlPanel(App& app);
 static void quickAutoRigPanel(App& app);
 static void bakeToRigPanel(App& app);
 static void riggingDisplay(App& app);
@@ -307,24 +308,46 @@ static int mirrorWeights(App& app, int mi) {
         std::string mn = mirrorJointName(sc.nodeNames[node]);
         if (mn == sc.nodeNames[node]) return b;
         int other = -1;
-        for (const Joint& j : sc.joints) if (j.owner == 0 && sc.nodeNames[j.node] == mn) { other = j.node; break; }
+        const int owner = std::max(0, m.owner);
+        for (const Joint& j : sc.joints) if (j.owner == owner && j.node >= 0 && sc.nodeNames[j.node] == mn) { other = j.node; break; }
         if (other < 0) return b;
         auto it = nodeSlot.find(other);
         if (it != nodeSlot.end()) return it->second;
-        // a new bone slot: its bind matrix from the source's (mirrored joint, same mesh space)
+        // a new bone slot: its bind matrix from the source's (mirrored joint, same mesh space, at the bind pose)
         int s = (int)m.boneNodes.size();
         m.boneNodes.push_back(other);
-        const Mat4 meshToWorld = app.nodeWorld[node] * m.geometryToBone[b];
-        m.geometryToBone.push_back(inverse(app.nodeWorld[other]) * meshToWorld);
+        const Mat4 meshToWorld = sc.restWorld(node) * m.geometryToBone[b];
+        m.geometryToBone.push_back(inverse(sc.restWorld(other)) * meshToWorld);
         nodeSlot[other] = s;
         return s;
     };
-    // bind-space positions (the mesh's own)
+    // where each point is at the bind pose (world), measured from the character's middle (its hips),
+    // so a mesh modelled off the world's centre still mirrors across the body
     const size_t nv = m.vertices.size();
     std::vector<Vec3> P(nv);
-    for (size_t v = 0; v < nv; v++) P[v] = Vec3(m.vertices[v].pos[0], m.vertices[v].pos[1], m.vertices[v].pos[2]);
+    std::vector<Mat4> pal(m.boneNodes.size());
+    for (size_t b = 0; b < m.boneNodes.size(); b++) pal[b] = sc.restWorld(m.boneNodes[b]) * m.geometryToBone[b];
+    float midX = 0; int nmid = 0;
+    {
+        const int owner = std::max(0, m.owner);
+        for (const Joint& j : sc.joints) {
+            if (j.owner != owner || j.node < 0) continue;
+            std::string ln = j.name; for (char& ch : ln) ch = (char)std::tolower((unsigned char)ch);
+            if (ln.find("pelvis") != std::string::npos || ln.find("hips") != std::string::npos) { midX = sc.restWorld(j.node).translation().x; nmid = 1; break; }
+        }
+    }
+    for (size_t v = 0; v < nv; v++) {
+        const Vertex& x = m.vertices[v];
+        Vec3 p(0, 0, 0); float ws = 0;
+        for (int k = 0; k < 4; k++) if (x.weights[k] > 0 && x.bones[k] < pal.size()) { p += pal[x.bones[k]].transformPoint(Vec3(x.pos[0], x.pos[1], x.pos[2])) * x.weights[k]; ws += x.weights[k]; }
+        P[v] = ws > 0 ? p : Vec3(x.pos[0], x.pos[1], x.pos[2]);
+        P[v].x -= midX;
+    }
+    (void)nmid;
+    Vec3 lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
+    for (const Vec3& p : P) { lo = vmin(lo, p); hi = vmax(hi, p); }
     // a coarse grid for the nearest search
-    float cell = std::max(1e-3f, length(m.localMax - m.localMin) / 64.0f);
+    float cell = std::max(1e-3f, length(hi - lo) / 64.0f);
     std::unordered_map<int64_t, std::vector<int>> grid;
     auto key = [&](const Vec3& p) { int64_t x = (int64_t)std::floor(p.x / cell), y = (int64_t)std::floor(p.y / cell), z = (int64_t)std::floor(p.z / cell); return (x * 73856093) ^ (y * 19349663) ^ (z * 83492791); };
     for (size_t v = 0; v < nv; v++) grid[key(P[v])].push_back((int)v);
@@ -2010,11 +2033,26 @@ static void skinPaintPanel(App& app, Mesh& m, int mi) {
             app.renderer.uploadMesh(sc, mi); m.edited = true;
         }
         ImGui::SameLine(); if (ImGui::Button("Prune < 0.01")) pruneWeights(app, mi, 0.01f);
-        ImGui::SameLine();
-        if (ImGui::Button("Mirror")) { int n = mirrorWeights(app, mi); showToast(app, "Mirrored " + std::to_string(n) + " points"); }
-        ImGui::SameLine();
-        const char* md[] = { "+X to -X", "-X to +X" };
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6); ImGui::Combo("##mdir", &g_mirrorDir, md, 2);
+        // mirror (Maya: Mirror Skin Weights): one side's weights onto the other, joint names swapped (_l / _r)
+        subHeading("Mirror weights");
+        {
+            // the character's left: +X when it faces +Z, -X when it faces -Z
+            const bool leftIsPlusX = g_rigForward.z >= 0;
+            static bool allMeshes = false;
+            auto run = [&](bool leftToRight) {
+                g_mirrorDir = (leftToRight == leftIsPlusX) ? 0 : 1;   // 0: +X side copied onto -X
+                int n = 0, meshes = 0;
+                if (allMeshes) { for (int k = 0; k < (int)sc.meshes.size(); k++) if (sc.meshes[k].skinned && !sc.meshes[k].deleted && sc.meshes[k].owner == m.owner) { n += mirrorWeights(app, k); meshes++; } }
+                else { n = mirrorWeights(app, mi); meshes = 1; }
+                showToast(app, std::string("Mirrored ") + (leftToRight ? "left to right" : "right to left") + ": " + std::to_string(n) + " points on " + std::to_string(meshes) + " mesh(es)");
+            };
+            if (ImGui::Button("Left -> Right")) run(true);
+            ImGui::SameLine();
+            if (ImGui::Button("Right -> Left")) run(false);
+            ImGui::SameLine();
+            ImGui::Checkbox("Every skinned mesh", &allMeshes);
+            helpMarker("Copies the weights from one side of the character onto the other - each point takes its mirror twin's weights, with the joints swapped (_l <-> _r, Left <-> Right). The middle line is the hips.");
+        }
         // influences
         ImGui::Spacing();
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -2154,26 +2192,26 @@ void riggingWindow(App& app) {
         endSection();
     }
     rigControlsPanel(app);
-    constraintsPanel(app);
-    drivenKeysPanel(app);
     if (!g_rig.controls.empty() && beginSection("Animation", false)) {
+        subHeading("Mocap and clips");
+        rbAnimationButtons(app);
         subHeading("Inbetweening");
         inbetweenPanel(app);
         subHeading("Bake the clip onto the rig");
         bakeToRigPanel(app);
         endSection();
     }
-    if (beginSection("Curves", false)) {
-        curvesPanel(app);
+    // everything else, folded away until you need it (exports are in File > Export)
+    if (beginSection("More tools", false)) {
+        addControlPanel(app);
+        constraintsPanel(app);
+        drivenKeysPanel(app);
+        if (beginSection("Curves", false)) { curvesPanel(app); endSection(); }
+        socketsPanel(app);
+        quickAutoRigPanel(app);
+        riggingDisplay(app);
         endSection();
     }
-    socketsPanel(app);
-    if (!g_rig.controls.empty() && beginSection("Export", false)) {
-        if (ImGui::Button("Unreal Control Rig (Python)...", ImVec2(-FLT_MIN, 0))) exportControlRigDialog(app);
-        endSection();
-    }
-    quickAutoRigPanel(app);
-    riggingDisplay(app);
     ImGui::End();
 }
 
@@ -2406,20 +2444,14 @@ static void rigControlsPanel(App& app) {
         ImGui::SameLine();
         if (ImGui::Button("Delete all rigs")) { g_rig.controls.clear(); rigExtrasClear(); g_rig.sel = -1; app.timeJumped = true; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every character's controls go (the joints stay). For one character: Rig Builder > Remove rig.");
-        ImGui::BeginChild("##ctrls", ImVec2(0, ImGui::GetFontSize() * 10), ImGuiChildFlags_Borders);
-        for (int i = 0; i < (int)g_rig.controls.size(); i++) {
-            RigControl& c = g_rig.controls[i];
-            int d = 0; for (int p = c.parent; p >= 0 && d < 50; p = g_rig.controls[p].parent) d++;
-            ImGui::PushID(i);
-            ImGui::ColorButton("##c", ImVec4(c.color[0], c.color[1], c.color[2], 1), ImGuiColorEditFlags_NoTooltip, ImVec2(ImGui::GetFontSize() * 0.7f, ImGui::GetFontSize() * 0.7f));
-            ImGui::SameLine(0, 4 + d * 8.0f);
-            if (ImGui::Selectable(c.name, g_rig.sel == i)) { g_rig.sel = i; app.selKind = App::SelNone; app.selIndex = -1; if (app.gizmoOp == 3) app.gizmoOp = 1; }
-            ImGui::PopID();
-        }
-        ImGui::EndChild();
-        if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size()) { subHeading("Selected control"); rigControlProperties(app); }
+        ImGui::TextDisabled("The controls are listed in the Scene panel (Rig controls); a picked one's settings show under it.");
         endSection();
     }
+    (void)sc;
+}
+
+static void addControlPanel(App& app) {
+    Scene& sc = app.scene;
     if (beginSection("Add control", false)) {
         static char filter[64] = "";
         static int pick = -1, shape = 0, con = 2;

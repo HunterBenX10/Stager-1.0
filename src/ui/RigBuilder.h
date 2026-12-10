@@ -57,3 +57,4 @@ void rbRemoveCharacter(App& app, int owner);
 void rbSetTarget(App& app, int owner);
 bool socketOverlay(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered);
 void socketsPanel(App& app);
+void rbAnimationButtons(App& app);

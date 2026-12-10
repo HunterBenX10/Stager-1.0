@@ -1805,7 +1805,9 @@ void rigBuilderPanel(App& app) {
         lSliderFloat("Guide size", &g_rb.guideSize, 0.5f, 2.5f, "%.1fx");
     }
     // modules (Auto-Rig Pro style): each part on / off with its options
-    if (ImGui::TreeNodeEx("Modules", ImGuiTreeNodeFlags_DefaultOpen)) {
+    // open while setting up; folded once the character is rigged (the list is long)
+    ImGui::SetNextItemOpen(!rbHasRig(g_rbOwner), ImGuiCond_Appearing);
+    if (ImGui::TreeNodeEx("Modules", 0)) {
         bool changed = false;
         int remove = -1;
         for (int mi = 0; mi < (int)g_rb.mods.size(); mi++) {
@@ -1881,13 +1883,17 @@ void rigBuilderPanel(App& app) {
     if (rigged) {
         if (ImGui::Button("Remove rig", ImVec2(-FLT_MIN, 0))) rbRemoveRig(app, g_rbOwner, true);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes this character's rig off: controls, built joints and their keys.\nIts own skeleton and skin (from its file) come back; a mesh that had none is a plain mesh again.");
-        subHeading("Animation");
-        if (ImGui::Button("Retarget mocap onto this rig...", ImVec2(-FLT_MIN, 0))) rbRetargetMocap(app, g_rbOwner);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick an FBX (Mixamo, Unreal, HumanIK, Rokoko...): its motion is matched onto this skeleton by joint\nnames and baked onto the controls, a key per frame (extra keys trimmed). Edit it in the Graph Editor.");
-        if (ImGui::Button("Bake the playing clip onto this rig", ImVec2(-FLT_MIN, 0))) bakeClipToRig(app, g_rbOwner);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The clip this character plays now (an imported animation) becomes keys on its controls.");
     }
     endSection();
+}
+
+// the rig's animation in / out (shown in the Rigging Toolkit's Animation section)
+void rbAnimationButtons(App& app) {
+    if (!rbHasRig(g_rbOwner)) return;
+    if (ImGui::Button("Retarget mocap onto this rig...", ImVec2(-FLT_MIN, 0))) rbRetargetMocap(app, g_rbOwner);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick an FBX (Mixamo, Unreal, HumanIK, Rokoko...): its motion is matched onto this skeleton by joint\nnames and baked onto the controls, a key per frame (extra keys trimmed). Edit it in the Graph Editor.");
+    if (ImGui::Button("Bake the playing clip onto this rig", ImVec2(-FLT_MIN, 0))) bakeClipToRig(app, g_rbOwner);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The clip this character plays now (an imported animation) becomes keys on its controls.");
 }
 
 // Saving: the joints the builder made (they aren't in the character's file), and its settings
