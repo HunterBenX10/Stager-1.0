@@ -719,6 +719,36 @@ static int groupOf(const App& app, int kind, int idx) {
 }
 
 // Click = select; Ctrl+click = add to / remove from the multi-selection (same kind only).
+// Renaming a mesh in place: double-click its row or press F2 (Enter keeps it, Esc cancels)
+static int g_renameMesh = -1;
+static bool g_renameFocus = false;
+static char g_meshNameBuf[128] = "";
+static void startMeshRename(App& app, int i) {
+    if (i < 0 || i >= (int)app.scene.meshes.size()) return;
+    g_renameMesh = i; g_renameFocus = true;
+    snprintf(g_meshNameBuf, sizeof(g_meshNameBuf), "%s", app.scene.meshes[i].name.c_str());
+}
+// draws the name box in the row instead of the row; true while renaming this one
+static bool meshRenameRow(App& app, int i, float indent) {
+    if (g_renameMesh != i) return false;
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent + 20 * dpi);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (g_renameFocus) { ImGui::SetKeyboardFocusHere(); g_renameFocus = false; }
+    ImGui::PushID(i);
+    const bool enter = ImGui::InputText("##meshname", g_meshNameBuf, sizeof(g_meshNameBuf), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    const bool done = enter || (ImGui::IsItemDeactivated() && !ImGui::IsKeyPressed(ImGuiKey_Escape));
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) g_renameMesh = -1;
+    else if (done) {
+        std::string nm = g_meshNameBuf;
+        while (!nm.empty() && nm.back() == ' ') nm.pop_back();
+        if (!nm.empty() && i < (int)app.scene.meshes.size()) app.scene.meshes[i].name = nm;
+        g_renameMesh = -1;
+    }
+    ImGui::PopID();
+    return true;
+}
+
 static void itemClicked(App& app, int kind, App::SelKind sk, int idx) {
     if (ImGui::GetIO().KeyShift && kind >= 0 && app.selKind == sk && app.selIndex >= 0) {
         // Shift + click: everything between the last clicked item and this one (like Maya's Outliner)
@@ -964,6 +994,7 @@ void outlinerWindow(App& app) {
     struct PopSV { ~PopSV() { ImGui::PopStyleVar(); } } popSV;
     Scene& sc = app.scene;
     const float dpi = ImGui::GetStyle().FontScaleDpi;
+    if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false) && app.selKind == App::SelMesh) startMeshRename(app, app.selIndex);
     // a little smaller than the rest, like a tree list (Maya / Marmoset outliners)
     const int fontDepth = GImGui->FontStack.Size;
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.9f);
@@ -1035,10 +1066,11 @@ void outlinerWindow(App& app) {
                 std::string label = m.name + (m.subdivLevel > 0 ? "  (smooth " + std::to_string(m.subdivLevel) + ")" : std::string());
                 bool rc = false;
                 bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
+                if (meshRenameRow(app, i, 18 * dpi + indent)) return false;
                 g_rowDropType = "STAGER_MAT";
                 g_rowTag = cloth ? "Cloth" : m.skinned ? "Skinned" : "Mesh";
                 if (outlinerRow(id, cloth ? Icon_cloth : Icon_mesh, label.c_str(), sel, 18 * dpi + indent, &m.visible, &m.locked, nullptr, &rc))
-                    itemClicked(app, App::GroupMeshes, App::SelMesh, i);
+                    { itemClicked(app, App::GroupMeshes, App::SelMesh, i); if (ImGui::IsMouseDoubleClicked(0)) startMeshRename(app, i); }
                 if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
                 return rc;
             });
@@ -1102,10 +1134,11 @@ void outlinerWindow(App& app) {
             snprintf(id, sizeof(id), "xm%d", i);
             bool rc = false;
             bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
+            if (meshRenameRow(app, i, 18 * dpi)) continue;
             g_rowDropType = "STAGER_MAT";
             g_rowTag = app.physics.clothVertices(i) ? "Cloth" : m.skinned ? "Skinned" : "Mesh";
             if (outlinerRow(id, app.physics.clothVertices(i) ? Icon_cloth : Icon_mesh, m.name.c_str(), sel, 18 * dpi, &m.visible, &m.locked, nullptr, &rc))
-                itemClicked(app, App::GroupMeshes, App::SelMesh, i);
+                { itemClicked(app, App::GroupMeshes, App::SelMesh, i); if (ImGui::IsMouseDoubleClicked(0)) startMeshRename(app, i); }
             if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
             if (rc) { g_ctxKind = App::GroupMeshes; g_ctxIndex = i; ImGui::OpenPopup("##itemctx"); }
         }
@@ -1130,10 +1163,11 @@ void outlinerWindow(App& app) {
                 bool rc = false;
                 bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
                 std::string label = m.name.empty() ? nameOf(m.sourcePath) : m.name;
+                if (meshRenameRow(app, i, 0)) continue;
                 g_rowDropType = "STAGER_MAT";
                 g_rowTag = m.locked ? "Reference" : m.skinned ? "Rigged prop" : m.role == 2 ? "Set" : "Prop";
                 if (outlinerRow(id, Icon_mesh, label.c_str(), sel, 0, &m.visible, &m.locked, m.sourcePath.c_str(), &rc))
-                    itemClicked(app, App::GroupMeshes, App::SelMesh, i);
+                    { itemClicked(app, App::GroupMeshes, App::SelMesh, i); if (ImGui::IsMouseDoubleClicked(0)) startMeshRename(app, i); }
                 if (g_rowDropped.size() == sizeof(int)) { int mat; std::memcpy(&mat, g_rowDropped.data(), sizeof(int)); if (mat >= 0 && mat < (int)app.scene.materials.size()) assignDroppedMaterial(app, (int)i, mat, -1); }
                 if (rc) { g_ctxKind = App::GroupMeshes; g_ctxIndex = i; ImGui::OpenPopup("##itemctx"); }
             }

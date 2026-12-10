@@ -10,6 +10,7 @@
 - **Hiding controls:** *Rig controls* in the viewport's Show menu; **H** hides the picked controls, **Shift+H** shows everything again. With controls hidden, clicking the body picks the mesh.
 - **Skin step lists every mesh** (body, clothes, hair, props): pick one to bind it or paint its weights, even after the rig is built. **Attach to that joint (prop)** binds a whole mesh rigidly to one joint (a weapon in the hand, a hat on the head).
 - **Bind skin keeps left and right apart:** a point clearly on one side never takes weight from a joint clearly on the other (pants legs, inner thighs, hands at the hips).
+- **Rename meshes in the Scene list:** double-click a mesh (or select it and press **F2**), type, Enter (Esc cancels).
 - **Skin weights by the skeleton's hierarchy:** the paint influence list is the skeleton as a tree (fold arrows, left blue / right red / middle yellow); joints with weight on the mesh in full colour, the rest dim - pick a dim one to add it as an influence and paint onto it (Maya's Add Influence). **Bind to: Ticked joints** binds a mesh to just the joints ticked in the tree (ticking a joint ticks its branch).
 - **Fix: the right hand's finger curls** (Fist, Cup, each finger) turned the wrong way on the mirrored right side.
 - **Controls start with no Shape turn:** turning a control to the character's axes keeps its drawing in place by its offset and box size, not a turn.
