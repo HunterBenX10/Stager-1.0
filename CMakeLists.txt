@@ -51,7 +51,9 @@ add_executable(Stager WIN32
   src/ui/Curves.cpp
   src/ui/Annotate.cpp
   src/ui/Constraints.cpp
+  src/ui/DrivenKeys.cpp
   src/io/FbxSkinExport.cpp
+  src/io/MayaRigExport.cpp
   src/app/Inbetween.cpp
   src/app/AppLog.cpp
   src/app/ScriptEditor.cpp

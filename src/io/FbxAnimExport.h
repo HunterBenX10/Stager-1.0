@@ -5,3 +5,5 @@ void exportAnimationDialog(App& app);
 void importAnimationDialog(App& app);
 void takeSnapshot(App& app);
 void exportCharacterDialog(App& app);
+void exportMayaRigDialog(App& app);
+void exportBlenderRigDialog(App& app);

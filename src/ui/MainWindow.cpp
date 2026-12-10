@@ -277,6 +277,10 @@ void drawUI(App& app) {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("The rigged character for Maya, Unreal, Blender: every visible mesh, the skeleton and the skin weights, at the bind pose.");
                 if (ImGui::MenuItem("Animation (FBX)...", nullptr, false, !app.scene.joints.empty())) exportAnimationDialog(app);
                 if (ImGui::MenuItem("Unreal Control Rig (Python)...", nullptr, false, !g_rig.controls.empty())) exportControlRigDialog(app);
+                if (ImGui::MenuItem("Maya rig (Python)...", nullptr, false, !g_rig.controls.empty() || !g_constraints.empty())) exportMayaRigDialog(app);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("A script that rebuilds this rig in Maya on the same character: controls in offset groups, FK, IK limbs with an ikFk switch, the spine, constraints and driven keys.");
+                if (ImGui::MenuItem("Blender rig (Python)...", nullptr, false, !g_rig.controls.empty() || !g_constraints.empty())) exportBlenderRigDialog(app);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("A script that rebuilds this rig in Blender on the imported character: control bones with custom shapes, FK, IK with poles and an ikFk switch, the spine, constraints and driven keys (drivers).");
                 ImGui::EndMenu();
             }
             ImGui::Separator();

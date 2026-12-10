@@ -65,6 +65,9 @@ struct RigConstraint {
     int pad = 0;
 };
 inline std::vector<RigConstraint> g_constraints;
+// Set Driven Key: a driver channel drives a driven channel through key pairs (linear between, held past the ends)
+struct RigSDK { char driver[96] = {}; char driven[96] = {}; int n = 0; float dv[12] = {}; float v[12] = {}; int on = 1; };
+inline std::vector<RigSDK> g_sdks;
 // selection mask (Rig workspace): a click on the body picks the mesh too (for painting its weights), not just controls
 inline bool g_rigPickMeshes = false;
 inline const Mat4& ctrlZero(int i) { static const Mat4 I = Mat4::identity(); return i >= 0 && i < (int)g_ctrlZero.size() ? g_ctrlZero[i] : I; }

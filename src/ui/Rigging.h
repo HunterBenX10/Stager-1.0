@@ -62,3 +62,6 @@ extern std::map<int, Mat4> g_ctrlOverride;
 bool constraintsApply(App& app, std::vector<Mat4>& W, int drivenKind);
 void constraintsPanel(App& app);
 void constraintsVisit(Archive& ar);
+void drivenKeysApply(App& app);
+void drivenKeysPanel(App& app);
+void drivenKeysVisit(Archive& ar);

@@ -243,6 +243,7 @@ static int cutCameraAt(const App& app, double t) {
 void computePose(App& app, double time, float turntableDegrees) {
     pushView(app);
     evalKeys(app, time);
+    drivenKeysApply(app);   // driven keys after the animation keys: their drivers may be animated
     if (app.useCuts && !app.cuts.empty()) {
         int cam = cutCameraAt(app, time);
         if (cam >= 1000) { if (cam - 1000 < (int)app.scene.cameras.size()) { app.activeCamera = cam - 1000; app.viewCam = -1; } }

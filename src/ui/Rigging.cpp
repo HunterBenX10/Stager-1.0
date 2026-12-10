@@ -2046,6 +2046,7 @@ void riggingWindow(App& app) {
     }
     rigControlsPanel(app);
     constraintsPanel(app);
+    drivenKeysPanel(app);
     if (!g_rig.controls.empty() && beginSection("Animation", false)) {
         subHeading("Inbetweening");
         inbetweenPanel(app);

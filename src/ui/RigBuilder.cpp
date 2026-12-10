@@ -1964,6 +1964,7 @@ void rbVisit(App& app, Archive& ar) {
         } else { ar.pos -= sizeof(tag); g_ctrlZero.clear(); }
     }
     constraintsVisit(ar);
+    drivenKeysVisit(ar);
     n = (uint32_t)g_twists.size(); ar.pod(n);
     if (ar.load) { if (n > 100000) n = 0; g_twists.resize(n); }
     for (uint32_t i = 0; i < n; i++) ar.pod(g_twists[i]);
