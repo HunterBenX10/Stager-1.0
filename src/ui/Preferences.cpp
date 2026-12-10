@@ -31,7 +31,7 @@ void prefsWindow(App& app) {
         lCheckbox("Show joints", &s.showJoints);
         lCheckbox("X-ray##joints", &s.jointsXRay);
         helpMarker("Draw joints through the mesh.");
-        lSliderFloat("Joint size", &s.jointSize, 0.2f, 4.0f, "%.1fx");
+        lSliderFloat("Joint size", &s.jointSize, 0.05f, 4.0f, "%.2fx", ImGuiSliderFlags_Logarithmic);
         lCheckbox("Joints in renders", &app.jointsInRenders);
         endSection();
     }

@@ -1270,7 +1270,8 @@ static void rbBuild(App& app) {
     int headC = -1;
     for (int k = 1; k <= 4; k++) if (N("neck_0" + std::to_string(k)) >= 0) addControl(app, N("neck_0" + std::to_string(k)), 2, 0, H * 0.06f);
     if (N("head") >= 0) {
-        headC = addControl(app, N("head"), 2, 2, H * 0.07f);
+        headC = addControl(app, N("head"), 1, 2, H * 0.07f);   // moves too: the neck stretches to follow
+        rigLook(headC).spare3[2] = 1.0f;
         {
             // a box floating over the head, like the Maya rig's
             const Vec3 hp = app.nodeWorld[N("head")].translation();

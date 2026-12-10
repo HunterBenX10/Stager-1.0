@@ -79,9 +79,60 @@ void newScene(App& app) {
 }
 
 // Ready-made stages (File > New from preset). New stage itself is empty.
-const char* const kStagePresetNames[kStagePresetCount] = { "Character showcase", "Animation", "Still life (material spheres)", "Cloth test" };
+const char* const kStagePresetNames[kStagePresetCount] = { "Character showcase", "Animation", "Still life (material spheres)", "Cloth test", "Viewmodel (FPS gun reel)" };
+
+// A first-person viewmodel stage (gun / arms animation reels): a plain grey room with the grid, the camera at
+// eye height looking down +Z with a game's FOV, and white reference cubes - a 3x3 grid far ahead (the centre
+// one is the aim point) and bigger ones close in at the frame's corners and edges - so motion reads against
+// fixed points. The cubes are a set (locked: clicks go through to the gun and arms).
+static void newViewmodelStage(App& app) {
+    newScene(app);
+    applyPreset(app, 0);
+    setBackground(app.settings, 0);
+    RenderSettings& s = app.settings;
+    for (int k = 0; k < 3; k++) { s.bgTop[k] = 0.30f; s.bgBottom[k] = 0.30f; }
+    s.grid = true;
+    s.vignette = 0.0f;
+    // the camera: eye at 1.6 m, looking straight down +Z; 21 mm (about 90 degrees across at 16:9)
+    const Vec3 eye(0, 1.6f, 0);
+    OrbitCamera o;
+    o.distance = 0.25f; o.yaw = 180.0f; o.pitch = 0.0f; o.focalLength = 21.0f;
+    o.target = eye + Vec3(0, 0, o.distance);
+    app.orbit = o; app.perspOrbit = o; app.viewCam = -1;
+    App::UserCamera uc; uc.name = "Viewmodel camera"; uc.orbit = o; app.userCameras.push_back(uc);
+    const float fovY = 2.0f * std::atan(12.0f / o.focalLength), aspect = 16.0f / 9.0f;
+    auto cube = [&](float fx, float fy, float dist, float sizeFrac) {
+        std::string err;
+        const int before = (int)app.scene.meshes.size();
+        if (app.scene.appendProps("builtin:cube", err) == 0) return;
+        const float hy = dist * std::tan(fovY * 0.5f), hx = hy * aspect;
+        const float size = sizeFrac * hy;            // metres
+        const float k = size / 0.5f;                 // the built-in cube is 50 cm, standing on its base
+        const Vec3 c = eye + Vec3(-fx * hx, fy * hy, dist);   // +x on screen is -X in the world looking down +Z
+        Mat4 m = Mat4::identity();
+        m.m[0][0] = m.m[1][1] = m.m[2][2] = k;
+        m.m[0][3] = c.x; m.m[1][3] = c.y - 0.25f * k; m.m[2][3] = c.z;
+        for (int i = before; i < (int)app.scene.meshes.size(); i++) {
+            Mesh& me = app.scene.meshes[i];
+            me.userXform = m; me.locked = true; me.role = 2; me.prop = true;
+            me.name = "Reference cube";
+        }
+    };
+    // far: 3x3, a third of the way to each edge
+    for (int r = -1; r <= 1; r++) for (int c = -1; c <= 1; c++) cube(c * 0.333f, r * 0.4f, 14.0f, 0.065f);
+    // near: the frame's corners and edges (the bottom middle is where the gun sits)
+    const float ex = 0.94f, ey = 0.9f;
+    cube(-ex, ey, 3.0f, 0.17f); cube(0, ey, 3.0f, 0.15f); cube(ex, ey, 3.0f, 0.17f);
+    cube(-ex, 0, 3.0f, 0.17f); cube(ex, 0, 3.0f, 0.17f);
+    cube(-ex, -ey, 3.0f, 0.17f); cube(ex, -ey, 3.0f, 0.17f);
+    meshesChanged(app);
+    app.message.clear();
+    showToast(app, "Viewmodel stage: import your arms / gun (File > Import) - the camera is at eye height looking down +Z");
+}
+
 void newFromPreset(App& app, int preset) {
     auto dress = [&](int bg) { applyPreset(app, 0); setBackground(app.settings, bg); };
+    if (preset == 4) { newViewmodelStage(app); return; }
     if (preset == 2) { newScene(app); loadDemo(app, false); dress(savedBackground(g_bgPresetSaved) == 5 ? 0 : savedBackground(g_bgPresetSaved)); return; }
     if (preset == 3) { newScene(app); loadDemo(app, true); dress(0); return; }
     const std::string sample = exeDirectory() + "samples\\Jigsaw.fbx";

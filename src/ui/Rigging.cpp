@@ -1043,6 +1043,25 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         const RigControl& c = g_rig.controls[byNode[n]];
         Mat4 t = g_ctrlWorld[byNode[n]] * c.offset;
         Mat4 nw = W[n];
+        // neck stretch: a head control moved away from where the neck holds the head spreads the move
+        // down the neck joints (each takes an even share), then the head goes where the control is
+        if (c.con == 1 && byNode[n] < (int)g_rigLook.size() && g_rigLook[byNode[n]].spare3[2] > 0.5f) {
+            const int p = sc.nodeParents[n];
+            if (p >= 0 && p < nN) {
+                std::vector<int> chain;   // neck joints, bottom first
+                for (int q = p; q >= 0 && q < nN; q = sc.nodeParents[q]) {
+                    std::string ln = sc.nodeNames[q]; for (char& ch : ln) ch = (char)std::tolower((unsigned char)ch);
+                    if (ln.find("neck") == std::string::npos) break;
+                    chain.insert(chain.begin(), q);
+                }
+                const Vec3 natural = (W[p] * inverse(sc.restWorld(p)) * sc.restWorld(n)).translation();
+                const Vec3 d = t.translation() - natural;
+                if (!chain.empty() && length(d) > 1e-5f) {
+                    const Vec3 step = d * (1.0f / (float)(chain.size() + 1));
+                    for (int q : chain) { Mat4 qw = W[q]; qw.m[0][3] += step.x; qw.m[1][3] += step.y; qw.m[2][3] += step.z; setNodeWorld(sc, W, q, qw); }
+                }
+            }
+        }
         if (c.con == 1) nw = t;
         else if (c.con == 2) { for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) nw.m[r][k] = t.m[r][k]; }
         else if (c.con == 3) { nw.m[0][3] = t.m[0][3]; nw.m[1][3] = t.m[1][3]; nw.m[2][3] = t.m[2][3]; }
@@ -1785,8 +1804,23 @@ void rigPick(int i) {
     g_rig.sel = i;
 }
 
+// every control you can see (the rig showing, not hidden, not the IK / FK set that's switched off)
+void rigSelectAllControls() {
+    if (!g_rig.show) return;
+    std::vector<char> hid; rigModeHidden(hid);
+    g_rigMulti.clear();
+    for (int i = 0; i < (int)g_rig.controls.size(); i++) if (g_rig.controls[i].visible && !(i < (int)hid.size() && hid[i])) g_rigMulti.push_back(i);
+    g_rig.sel = g_rigMulti.empty() ? -1 : g_rigMulti.front();
+}
+
 bool rigKeys(App& app) {
     ImGuiIO& io = ImGui::GetIO();
+    // Ctrl+A: all the controls, none of the meshes
+    if (!io.WantTextInput && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A, false) && g_rig.show && !g_rig.controls.empty()) {
+        rigSelectAllControls(); app.selKind = App::SelNone; app.selIndex = -1; app.multi.clear();
+        showToast(app, std::to_string(g_rigMulti.size()) + " controls picked");
+        return true;
+    }
     if (io.WantTextInput || g_rig.sel < 0) return false;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { g_rig.sel = -1; g_rigMulti.clear(); return true; }
     (void)app;
@@ -2189,6 +2223,9 @@ static void rigControlsPanel(App& app) {
         helpMarker("On: the controls pose the joints (the clip is ignored where a control drives a joint). Off: the animation plays as it was.");
         if (lCheckbox("Show controls", &g_rig.show) && !g_rig.show) { g_rig.sel = -1; g_rigMulti.clear(); }
         helpMarker("Also in the viewport's Show menu. H hides the picked controls, Shift+H shows them all again.");
+        if (ImGui::Button("Select all (Ctrl+A)")) { rigSelectAllControls(); app.selKind = App::SelNone; app.selIndex = -1; }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every control you can see - no meshes. Drag a box in the viewport to pick some.");
+        ImGui::SameLine();
         if (ImGui::Button("Reset pose")) { rigResetPose(); app.timeJumped = true; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every control back to where the rig was built");
         ImGui::SameLine();

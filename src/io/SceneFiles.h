@@ -6,7 +6,7 @@ std::string nameOf(const std::string& p);
 void addRecent(const std::string& path);
 void meshesChanged(App& app);
 void importPropDialog(App& app);
-inline const int kStagePresetCount = 4;
+inline const int kStagePresetCount = 5;
 extern const char* const kStagePresetNames[kStagePresetCount];
 void newFromPreset(App& app, int preset);
 void newScene(App& app);

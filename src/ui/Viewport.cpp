@@ -170,6 +170,8 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         if (!g_rig.controls.empty()) ImGui::MenuItem("Click picks meshes too (rig)", nullptr, &g_rigPickMeshes);
         ImGui::MenuItem("Joints", "J", &s.showJoints);
         ImGui::MenuItem("Joints X-ray", nullptr, &s.jointsXRay);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
+        ImGui::SliderFloat("Joint size", &s.jointSize, 0.05f, 4.0f, "%.2fx", ImGuiSliderFlags_Logarithmic);
         ImGui::MenuItem("Icons (lights, cameras, colliders)", "I", &app.showIcons);
         ImGui::MenuItem("Physics colliders", nullptr, &app.physics.settings.showColliders);
         ImGui::MenuItem("Render frame", nullptr, &app.matchRenderAspect);
@@ -567,9 +569,27 @@ void viewportWindow(App& app) {
             ImVec2 a(std::min(pressPos.x, io.MousePos.x), std::min(pressPos.y, io.MousePos.y)), b(std::max(pressPos.x, io.MousePos.x), std::max(pressPos.y, io.MousePos.y));
             auto inside = [&](const Vec3& p) { ImVec2 sp; return toScreen(p, sp) && sp.x >= a.x && sp.x <= b.x && sp.y >= a.y && sp.y <= b.y; };
             std::vector<int> hit;
+            // rig controls first (Maya: the controls are what an animator boxes): their pivots in the box
+            bool tookControls = false;
+            if (g_rig.show && !g_rig.controls.empty() && (int)g_ctrlWorld.size() == (int)g_rig.controls.size()) {
+                std::vector<char> hid; rigModeHidden(hid);
+                std::vector<int> ch;
+                for (int i = 0; i < (int)g_rig.controls.size(); i++)
+                    if (g_rig.controls[i].visible && !(i < (int)hid.size() && hid[i]) && inside(g_ctrlWorld[i].translation())) ch.push_back(i);
+                if (!ch.empty()) {
+                    if (!io.KeyCtrl) g_rigMulti.clear();
+                    else if (g_rigMulti.empty() && g_rig.sel >= 0) g_rigMulti.push_back(g_rig.sel);
+                    for (int i : ch) if (std::find(g_rigMulti.begin(), g_rigMulti.end(), i) == g_rigMulti.end()) g_rigMulti.push_back(i);
+                    g_rig.sel = g_rigMulti.back();
+                    app.selKind = App::SelNone; app.selIndex = -1; app.multi.clear();
+                    tookControls = true;
+                }
+            }
+            if (!tookControls) {
             int kind = App::GroupMeshes;
             forEachPosedMesh(app, [&](int inst, int mi, const std::vector<Vec3>& pos) {
                 if (inst != 0 || app.scene.meshes[mi].locked || app.scene.meshes[mi].deleted) return;
+                if (g_workspace == 7 && g_rig.show && !g_rig.controls.empty() && !g_rigPickMeshes && app.scene.meshes[mi].skinned) return;
                 if (std::find(hit.begin(), hit.end(), mi) != hit.end()) return;
                 size_t step = std::max<size_t>(1, pos.size() / 400);
                 for (size_t v = 0; v < pos.size(); v += step) if (inside(pos[v])) { hit.push_back(mi); return; }
@@ -601,6 +621,7 @@ void viewportWindow(App& app) {
             } else {
                 selectItem(app, kindSel[kind], hit[0]);
                 app.multi = hit; app.multiKind = kind;
+            }
             }
         } else if (cameraDrag && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !io.KeyShift && !io.KeyAlt && !io.KeyCtrl && dragDist2 < 16.0f) {
             // A click that didn't drag = pick (colliders first if they're closer)

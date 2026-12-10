@@ -870,12 +870,20 @@ static void kindList(App& app, int kind, int count, const std::function<bool(int
         snprintf(id, sizeof(id), "grp%d", g);
         std::string label = std::string(grp.open ? "v  " : ">  ") + grp.name + "  (" + std::to_string(grp.members.size()) + ")";
         bool rc = false;
-        if (outlinerRow(id, Icon_folder, label.c_str(), app.selKind == App::SelGroup && app.selIndex == g, 0, nullptr, nullptr,
+        // a mesh group is also a layer (Maya's display layers): its eye hides / shows every mesh in it, its lock
+        // makes them Reference - seen, but a click (or a box) goes through them to the controls
+        bool gv = true, gl = true, anyM = false;
+        if (kind == App::GroupMeshes)
+            for (int mi : grp.members) if (mi >= 0 && mi < (int)app.scene.meshes.size()) { anyM = true; gv = gv && app.scene.meshes[mi].visible; gl = gl && app.scene.meshes[mi].locked; }
+        const bool gv0 = gv, gl0 = gl;
+        if (outlinerRow(id, Icon_folder, label.c_str(), app.selKind == App::SelGroup && app.selIndex == g, 0, anyM ? &gv : nullptr, anyM ? &gl : nullptr,
                         "Group: select it to move and edit all its items together. Double-click to fold. Right-click to rename / ungroup.", &rc)) {
             if (ImGui::IsMouseDoubleClicked(0)) grp.open = !grp.open;
             selectItem(app, App::SelGroup, g);
             app.multi.clear();
         }
+        if (gv != gv0) for (int mi : grp.members) if (mi >= 0 && mi < (int)app.scene.meshes.size()) app.scene.meshes[mi].visible = gv;
+        if (gl != gl0) { for (int mi : grp.members) if (mi >= 0 && mi < (int)app.scene.meshes.size()) app.scene.meshes[mi].locked = gl; showToast(app, gl ? grp.name + ": reference (can't be clicked)" : grp.name + ": clickable again"); }
         if (rc) { g_ctxGroup = g; snprintf(g_renameBuf, sizeof(g_renameBuf), "%s", grp.name.c_str()); ImGui::OpenPopup("##groupctx"); }
         if (grp.open)
             for (int m : grp.members)
