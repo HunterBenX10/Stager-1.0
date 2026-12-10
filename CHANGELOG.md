@@ -1,6 +1,7 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **No biceps / triceps correctives** on new rigs (removed).
 - **Mirror weights fixed:** a mirrored point now takes the twin joint from the rig's own skeleton (it could take the file's same-named, unmoving joint, so the skin stretched back to the rest pose - the spikes at the foot); points with nothing across from them stay as they were; and the result is cleaned up (slivers under 1% dropped, every point adds up to 1).
 - **Skin weights folds into parts:** *Mirror weights*, *Bind*, *Attach to a joint (prop)*, *Paint weights* and *Correctives* open and close on their own. Mirror weights is always there (no mesh picked: every skinned mesh).
 - **Spine IK / FK is a real switch:** the COG has **IK** and **FK** buttons; only the set in use shows (FK: a circle per spine joint, the top one too; IK: mid and chest), and switching matches the other set to the pose (keyed when the spine's animated or Auto key is on). The FK chain no longer carries the IK controls. Rebuild rig for it (Spine controls: *IK / FK switch*).
@@ -19,7 +20,7 @@
 - **The transform gizmo** keeps its arrows pointing the same way wherever the camera is.
 - **Skinning:** a second, local blending pass where the thighs meet the pelvis; the pec and lat correctives follow the arm less.
 - **Corrective ranges (min / max):** *Skin weights > Correctives* edits each _cor joint: **Starts at** / **Full at** (the bend range, with *Starts here* / *Full here* to take it from the pose), **Move** (out, up, forward at the full bend), **Bulge** (the skin around it swells or shrinks), **Follow** and **Push out**. Edits go to the other side's twin too. Picking a _cor joint in the joint list opens it.
-- **Biceps, triceps and chest correctives:** new rigs get **bicep_l/r_cor** (bulges forward as the elbow bends), **tricep_l/r_cor**, and **chest_l/r_cor**, which keeps the nipple area on the ribcage while the arm lifts; the pec corrective sits by the armpit and goes further with the arm.
+- **Chest correctives:** new rigs get **chest_l/r_cor**, which keeps the nipple area on the ribcage while the arm lifts; the pec corrective sits by the armpit and goes further with the arm.
 - **Rebuild rig keeps painted weights** (*Keep painted weights*, on): each mesh gets its painting back joint by joint name; new joints keep the share the fresh bind gives them.
 - **Elbow / knee:** all three rotate rings are back so it's easy to grab, but only the hinge axis turns it.
 - **Cup** now shapes the hand round a ball: every finger joint curves, the fingers fan a little and the thumb comes round to face them.

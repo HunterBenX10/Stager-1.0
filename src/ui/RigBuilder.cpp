@@ -7,7 +7,7 @@ static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "H
 static RigBuilder g_rb;
 static bool g_rbCorrectives = true;
 static bool g_rbKeepWeights = true;   // Rebuild rig keeps painted weights (by joint name)
-static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, biceps, chest, back) to a new skeleton
+static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, chest, back) to a new skeleton
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
 static int g_rbOwner = 0;
@@ -1344,11 +1344,6 @@ static void rbBuild(App& app) {
                     const Vec3 cp = G("clavicle" + s)->pos;
                     addCor(mk("trap_up" + q + "_cor", "clavicle" + s, (cp + ua) * 0.5f + UP * (0.12f * arm), ua, UP), node[chestJ], cl, up, 0.5f, 0);
                 }
-                // the biceps bulges forward and up as the elbow bends; the triceps flattens a little behind
-                const Vec3 bicP = ua + (la - ua) * 0.5f + FWD * (0.17f * arm);
-                const Vec3 triP = ua + (la - ua) * 0.55f - FWD * (0.17f * arm);
-                drive(addCor(mk("bicep" + q + "_cor", "upperarm" + s, bicP, la + FWD * (0.17f * arm), UP), up, lo, hd, 0.0f, 0), 120.0f, 0.0f, 0.02f * arm, 0.08f * arm, 1.18f);
-                drive(addCor(mk("tricep" + q + "_cor", "upperarm" + s, triP, la - FWD * (0.17f * arm), UP), up, lo, hd, 0.0f, 0), 120.0f, 0.0f, 0.0f, -0.03f * arm, 1.05f);
                 // the pec's outer edge (by the armpit) goes with the arm; the chest (the nipple) stays on the ribcage
                 const Vec3 pecP = Vec3(ua.x + (pel.x - ua.x) * 0.15f, ua.y - 0.35f * arm, ua.z) + FWD * (0.25f * arm);
                 const Vec3 chsP = Vec3(ua.x + (pel.x - ua.x) * 0.45f, ua.y - 0.5f * arm, ua.z) + FWD * (0.35f * arm);
