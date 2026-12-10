@@ -375,11 +375,15 @@ bool skinRestoreByName(App& app, int mi, int owner, const SkinByName& in, float 
     if (!m.skinned || m.boneNodes.empty() || in.nv == 0) return false;
     // each point's saved weights: the same point if the mesh kept its layout, else the nearest saved point
     std::vector<int> from(m.vertices.size(), -1);
-    if (m.vertices.size() == in.nv && !nearestOnly) { for (size_t v = 0; v < in.nv; v++) from[v] = (int)v; }
+    // by position, always: a rebuilt mesh can hold the same points in another order (the count alone says
+    // nothing), so the number of a point is only trusted when every point is still where it was
+    std::vector<Vec3> now;
+    restPositions(app, mi, now);
+    bool sameOrder = !nearestOnly && m.vertices.size() == in.nv && in.pos.size() == in.nv && now.size() == in.nv;
+    for (size_t v = 0; sameOrder && v < in.nv; v++) if (length(now[v] - in.pos[v]) > 1e-4f) sameOrder = false;
+    if (sameOrder) { for (size_t v = 0; v < in.nv; v++) from[v] = (int)v; }
     else if (in.pos.size() == in.nv) {
-        std::vector<Vec3> now;
-        restPositions(app, mi, now);
-        const float cell = cellIn;
+        const float cell = nearestOnly ? cellIn : 0.005f;
         std::unordered_map<long long, std::vector<int>> grid;
         auto key = [&](int x, int y, int z) { return ((long long)(x & 0x1FFFFF) << 42) | ((long long)(y & 0x1FFFFF) << 21) | (long long)(z & 0x1FFFFF); };
         auto cellOf = [&](const Vec3& p, int& x, int& y, int& z) { x = (int)std::floor(p.x / cell); y = (int)std::floor(p.y / cell); z = (int)std::floor(p.z / cell); };

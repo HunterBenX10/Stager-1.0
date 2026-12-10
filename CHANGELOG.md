@@ -1,6 +1,7 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Keep painted weights fixed:** Rebuild rig gives each point its painting back by where the point is, not by its number in the mesh (a rebuilt mesh can hold its points in another order, which gave points other points' weights - torn clothes at the hips).
 - **No biceps / triceps correctives** on new rigs (removed).
 - **Mirror weights fixed:** a mirrored point now takes the twin joint from the rig's own skeleton (it could take the file's same-named, unmoving joint, so the skin stretched back to the rest pose - the spikes at the foot); points with nothing across from them stay as they were; and the result is cleaned up (slivers under 1% dropped, every point adds up to 1).
 - **Skin weights folds into parts:** *Mirror weights*, *Bind*, *Attach to a joint (prop)*, *Paint weights* and *Correctives* open and close on their own. Mirror weights is always there (no mesh picked: every skinned mesh).
