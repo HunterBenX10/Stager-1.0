@@ -857,6 +857,8 @@ void rigLookPolish(App& app, float H) {
              nm.find("spine") != std::string::npos || nm.find("hips") != std::string::npos || nm.find("chest") != std::string::npos ||
              (jl.find("head") != std::string::npos && jl.find("end") == std::string::npos && jl.find("top") == std::string::npos));
         if (trunk && nm.find("cog") == std::string::npos) { ctrlWorldAligned(i); if (c.shape == 0 || c.shape == 1) c.axis = 1; }
+        // master and global: the character's facing too (Z forward), lying flat on the ground
+        if (nm == "master_ctrl" || nm == "global_ctrl") { ctrlWorldAligned(i); c.axis = 1; }
         if (nm.find("cog") != std::string::npos) {
             ctrlWorldAligned(i);
             ctrlBoxLook(i, Vec3(0.14f * H, 0.035f * H, 0.10f * H), Vec3(0, 0, 0));
@@ -1883,6 +1885,8 @@ void riggingWindow(App& app) {
     Scene& sc = app.scene;
     const int mi = app.paint.active && app.paint.target == 2 ? app.paint.mesh : (app.selKind == App::SelMesh ? app.selIndex : -1);
     if (beginSection("Skin weights", false)) {
+        lCheckbox("Click the body to pick it", &g_rigPickMeshes);
+        helpMarker("Like Maya's selection mask: on, a click on a mesh in the viewport picks it (to bind or paint its weights) even with the rig's controls showing. Off, clicks only pick controls. Also in the viewport's Show menu.");
         // every mesh in the scene: the body, clothes, hair, props - pick one to bind it or fix its weights
         // (clicking the body in the viewport picks controls, so the list is the way in once rigged)
         {

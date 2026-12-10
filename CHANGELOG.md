@@ -10,6 +10,11 @@
 - **Hiding controls:** *Rig controls* in the viewport's Show menu; **H** hides the picked controls, **Shift+H** shows everything again. With controls hidden, clicking the body picks the mesh.
 - **Skin step lists every mesh** (body, clothes, hair, props): pick one to bind it or paint its weights, even after the rig is built. **Attach to that joint (prop)** binds a whole mesh rigidly to one joint (a weapon in the hand, a hat on the head).
 - **Bind skin keeps left and right apart:** a point clearly on one side never takes weight from a joint clearly on the other (pants legs, inner thighs, hands at the hips).
+- **Lights hold still while you drag them:** the light's handle follows the drag instead of being rebuilt from its angles every frame (that fought the gizmo and made the light shake), and a sun swings around the same point its handle is placed from.
+- **Hide the icons, keep the lights:** Show > *Icons (lights, cameras, colliders)*, or **I**, hides the viewport's light / camera icons and light direction lines; the lights keep lighting.
+- **Pick meshes in the Rig workspace when you want to:** *Click the body to pick it* (Skin weights, or the Show menu) lets a click on the body select the mesh - to bind it or paint its weights per joint - while the controls are showing, like Maya's selection mask.
+- **The floor's reach follows the camera:** pulled back, the floor reaches further before the haze takes it; closer in, it fades sooner - so the atmosphere spreads the way it would.
+- **Master, global and COG** face the way the character faces (Y up, Z forward), flat on the ground.
 - **Free rotate fills the rotate gizmo:** the middle area that turns on every axis now reaches most of the way to the rings (they still take a click on their outer part).
 - **Elbows and knees are hinges:** their FK controls turn about the one axis the joint bends on - the rotate gizmo shows just that ring, the channels list just that rotation, and IK-to-FK matching keeps to it.
 - **Offset groups (like Maya's zero groups):** a built rig's controls read 0 0 0 at the bind pose - the rest sits in an offset above each control - so Zero, keys, mirroring poses and the Graph Editor work from clean values. Saved with the scene; Unreal export includes it.

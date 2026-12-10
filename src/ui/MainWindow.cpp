@@ -580,6 +580,7 @@ void drawUI(App& app) {
         if (ImGui::IsKeyPressed(ImGuiKey_End, false)) app.time = playEndFrame(app) * ft;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O, false)) guardUnsaved(app, [&app] { openSceneDialog(app); });
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_I, false)) importDialog(app);
+        else if (!io.KeyCtrl && !io.KeyShift && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_I, false)) app.showIcons = !app.showIcons;   // the lights stay on
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) guardUnsaved(app, [&app] { newScene(app); });
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) { if (io.KeyShift) saveSceneAs(app); else saveScene(app); }
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R, false) && !app.scene.path.empty()) loadFile(app, std::string(app.scene.path));

@@ -20,3 +20,4 @@ void lightFromGizmo(App& app);
 std::string withCommas(unsigned long long v);
 size_t sceneVertexCount(const App& app);
 bool selectionMatrices(App& app, Mat4*& xform, Mat4& anchor);
+extern bool g_lightDragging;

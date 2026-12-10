@@ -258,7 +258,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         CameraView cam = buildCamera(app, (float)app.viewportW / app.viewportH);
         RenderExtras extras;
         std::vector<Vec3> colliderLines;
-        lightLines(app, colliderLines);
+        if (app.showIcons) lightLines(app, colliderLines);
         if (!colliderLines.empty()) extras.lines = &colliderLines;
         if (!g_ctrlTris.empty()) extras.overlay = &g_ctrlTris;
         if (!g_ctrlTrisTop.empty()) extras.overlayTop = &g_ctrlTrisTop;

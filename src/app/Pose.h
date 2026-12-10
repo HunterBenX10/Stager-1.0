@@ -49,6 +49,8 @@ inline std::vector<RigControlX> g_rigX;
 // offset groups (Maya's zero / offset group above each control): where a control's channels read zero.
 // A control's world = its parent's world * zero * local, so a built rig's controls start at 0 0 0.
 inline std::vector<Mat4> g_ctrlZero;
+// selection mask (Rig workspace): a click on the body picks the mesh too (for painting its weights), not just controls
+inline bool g_rigPickMeshes = false;
 inline const Mat4& ctrlZero(int i) { static const Mat4 I = Mat4::identity(); return i >= 0 && i < (int)g_ctrlZero.size() ? g_ctrlZero[i] : I; }
 // how each control looks (beside RigControl so older saved rigs still load)
 // (and its animator attributes: fingers on a hand settings control, reverse-foot pivots on an IK foot)

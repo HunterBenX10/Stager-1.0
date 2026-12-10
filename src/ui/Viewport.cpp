@@ -167,9 +167,10 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         if (ImGui::MenuItem("Wireframe", "4", &wire)) s.wireframe = wire ? 1 : 0;
         if (ImGui::MenuItem("Wireframe through meshes", nullptr, &s.wireXray) && s.wireXray && s.wireframe == 0) s.wireframe = 1;
         if (!g_rig.controls.empty() && ImGui::MenuItem("Rig controls", nullptr, &g_rig.show) && !g_rig.show) { g_rig.sel = -1; g_rigMulti.clear(); }
+        if (!g_rig.controls.empty()) ImGui::MenuItem("Click picks meshes too (rig)", nullptr, &g_rigPickMeshes);
         ImGui::MenuItem("Joints", "J", &s.showJoints);
         ImGui::MenuItem("Joints X-ray", nullptr, &s.jointsXRay);
-        ImGui::MenuItem("Light / camera icons", nullptr, &app.showIcons);
+        ImGui::MenuItem("Icons (lights, cameras, colliders)", "I", &app.showIcons);
         ImGui::MenuItem("Physics colliders", nullptr, &app.physics.settings.showColliders);
         ImGui::MenuItem("Render frame", nullptr, &app.matchRenderAspect);
         popStay();
@@ -501,6 +502,7 @@ void viewportWindow(App& app) {
             }
         }
     }
+    g_lightDragging = hasGizmo && ImGuizmo::IsUsing() && (app.selKind == App::SelLight || app.selKind == App::SelStudioLight);
     bool gizmoBusy = hasGizmo && (ImGuizmo::IsUsing() || ImGuizmo::IsOver() || g_freeRotBusy);
     app.gizmoHot = (gizmoBusy || g_overlayGizmoBusy) && !cameraDrag && hovered;
     g_overlayGizmoBusy = false;
@@ -630,7 +632,7 @@ void viewportWindow(App& app) {
             if (col >= 0 && colT < meshT) selectItem(app, App::SelCollider, col);
             // animating a rig (Rig workspace, controls showing): a click on the body doesn't take the selection
             // away from the controls - it just lets go of them (Maya's selection mask). Pick meshes in the Scene panel.
-            else if (inst == 0 && g_workspace == 7 && g_rig.show && !g_rig.controls.empty() && mesh >= 0 && mesh < (int)app.scene.meshes.size() && app.scene.meshes[mesh].skinned)
+            else if (inst == 0 && g_workspace == 7 && g_rig.show && !g_rig.controls.empty() && !g_rigPickMeshes && mesh >= 0 && mesh < (int)app.scene.meshes.size() && app.scene.meshes[mesh].skinned)
                 { g_rig.sel = -1; g_rigMulti.clear(); }
             else if (inst == 0) selectItem(app, App::SelMesh, mesh);
             else if (inst > 0) selectItem(app, App::SelSnapshot, inst - 1);

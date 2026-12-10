@@ -224,6 +224,17 @@ static Mat4 lightFrame(const Vec3& pos, const Vec3& dir) {
 static Vec3 frameDir(const Mat4& m) { return Vec3(m.m[0][2], m.m[1][2], m.m[2][2]); }
 
 // Where a light without a position (directional / studio) sits on screen: out from the character.
+// while a light's gizmo is being dragged, its handle is wherever the drag put it (not rebuilt from the
+// light's angles every frame - that fought the drag and made the light shake)
+bool g_lightDragging = false;
+
+// the point a sun's handle swings around (the same one the handle is placed from)
+static Vec3 sunCenter(const App& app) {
+    Vec3 c = (app.stageMin + app.stageMax) * 0.5f;
+    if (!app.settings.lightsFollowModel && !app.settings.lightsFollowCamera && app.stageMax.x > app.stageMin.x && app.sunAnchorSet) c = app.sunAnchor;
+    return c;
+}
+
 Vec3 sunHandlePos(const App& app, const Vec3& pointDir) {
     Vec3 c = (app.stageMin + app.stageMax) * 0.5f;
     float r = std::max(1e-3f, length(app.stageMax - app.stageMin) * 0.5f);
@@ -249,7 +260,7 @@ void lightFromGizmo(App& app) {
     if (sun) {
         Vec3 p = app.lightXform.translation();
         if (length(p - sunHandlePos(app, d)) > sceneRadius(app) * 1e-3f) {
-            Vec3 c = (app.boundsMin + app.boundsMax) * 0.5f;
+            const Vec3 c = sunCenter(app);
             if (length(c - p) > 1e-5f) d = c - p;
         }
     }
@@ -351,6 +362,7 @@ bool selectionMatrices(App& app, Mat4*& xform, Mat4& anchor) {
     }
     case App::SelLight: {
         if (app.selIndex < 0 || app.selIndex >= app.settings.lightCount) return false;
+        if (g_lightDragging) { xform = &app.lightXform; anchor = Mat4::identity(); return true; }
         const ExtraLight& l = app.settings.lights[app.selIndex];
         Vec3 d = yawPitchDir(l.yaw, l.pitch);
         Vec3 p = l.type == LightDirectional ? sunHandlePos(app, d) : Vec3(l.pos[0], l.pos[1], l.pos[2]);
@@ -360,6 +372,7 @@ bool selectionMatrices(App& app, Mat4*& xform, Mat4& anchor) {
     case App::SelStudioLight: {
         LightSettings* ls = studioLight(app, app.selIndex);
         if (!ls) return false;
+        if (g_lightDragging) { xform = &app.lightXform; anchor = Mat4::identity(); return true; }
         Vec3 d = yawPitchDir(ls->yaw, ls->pitch) * -1.0f;
         app.lightXform = lightFrame(sunHandlePos(app, d), d);
         xform = &app.lightXform; anchor = Mat4::identity(); return true;

@@ -954,8 +954,11 @@ void Renderer::writeFrameCB(const RenderSettings& s, const CameraView& cam, int 
     f->bgBottom = { s.bgBottom[0], s.bgBottom[1], s.bgBottom[2], previewBg ? 1.0f : 0.0f };
     // The floor reaches "floorFog" model sizes before melting into the background (40 = endless).
     // The spotlight's size is separate (pool radius), so a big floor keeps its pool.
-    float fogStart = s.floorFog >= 39.5f ? 1e7f : modelSize * std::max(1.0f, s.floorFog) * 0.6f;
-    float fogEnd = s.floorFog >= 39.5f ? 1e7f : modelSize * std::max(1.0f, s.floorFog) * 0.4f;
+    // ...and it goes with the camera: pulled back, the floor reaches further (so the haze keeps spreading
+    // out at the same place in the frame, like real atmosphere); close in, it fades sooner
+    const float camK = cam.ortho ? 1.0f : std::clamp(length(cam.position - center) / std::max(0.01f, modelSize * 3.0f), 0.6f, 4.0f);
+    float fogStart = s.floorFog >= 39.5f ? 1e7f : modelSize * std::max(1.0f, s.floorFog) * 0.6f * camK;
+    float fogEnd = s.floorFog >= 39.5f ? 1e7f : modelSize * std::max(1.0f, s.floorFog) * 0.4f * camK;
     f->floor = { std::max(0.01f, s.floorTile), fogStart, fogEnd, (s.floorStyle == 1 && (s.floorMatch == 1 || s.floorLink == 1)) ? 2.0f : (float)s.floorStyle };
     const float* fcol = s.floorLink == 1 ? s.bgBottom : s.floorColor;
     f->floorColor = { fcol[0], fcol[1], fcol[2], s.floorLines };
