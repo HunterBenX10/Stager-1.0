@@ -785,6 +785,17 @@ static bool rbFileSkeletonMap(const App& app, int owner, std::map<std::string, i
         put("clavicle", get("clavicle")); put("upperarm", get("upperarm")); put("lowerarm", get("forearm")); put("hand", get("hand"));
         put("thigh", get("thigh")); put("calf", get("calf")); put("foot", get("foot")); put("ball", get("toe"));
         if (get("toe") >= 0) put("toe_end", rbChildOf(sc, get("toe")));
+        else if (get("foot") >= 0) {
+            // no joint the names table calls a toe (ball_l, Toes, ToeBase_01...): the foot's own child is the ball
+            int ball = -1;
+            for (const Joint& j : sc.joints) {
+                if (j.owner != owner || j.node < 0 || sc.nodeParents[j.node] != get("foot")) continue;
+                std::string low; for (char ch : j.name) low += (char)std::tolower((unsigned char)ch);
+                if (low.find("_cor") != std::string::npos || low.find("heel") != std::string::npos || low.find("twist") != std::string::npos) continue;
+                ball = j.node; break;
+            }
+            if (ball >= 0) { put("ball", ball); put("toe_end", rbChildOf(sc, ball)); }
+        }
         for (const char* f : { "thumb", "index", "middle", "ring", "pinky" }) {
             // Unreal-style thumbs start at the metacarpal (thumb0): it becomes the first joint
             const int base = get(std::string(f) + "0") >= 0 ? 0 : 1;
@@ -1081,6 +1092,37 @@ static void rbBuild(App& app) {
         }
     }
     if (fileSkel) {
+        auto F0 = [&](const std::string& n) { auto it = fileNode.find(n); return it == fileNode.end() ? -1 : it->second; };
+        // the file's twist joints (upperarm_twist_01_l, lowerarm_twist_02_r, thigh_twist..., calf_twist...): driven
+        // like the builder's - the upper arm / thigh ones hold the shoulder / hip still and fade the roll in toward
+        // the elbow / knee; the forearm / shin ones take the hand's / foot's twist, more toward the wrist / ankle
+        for (const char* sd : { "_l", "_r" }) {
+            const std::string S = sd;
+            const struct { const char* seg; const char* a; const char* b; int mode; } segs[4] = {
+                { "upperarm", "upperarm", "lowerarm", 1 }, { "lowerarm", "lowerarm", "hand", 0 },
+                { "thigh", "thigh", "calf", 1 }, { "calf", "calf", "foot", 0 } };
+            for (const auto& sg : segs) {
+                const int a = F0(sg.a + S), b = F0(sg.b + S);
+                if (a < 0 || b < 0) continue;
+                const Vec3 pa = restW[a].translation(), pb = restW[b].translation(), ab = pb - pa;
+                const float L2 = dot(ab, ab);
+                if (L2 < 1e-10f) continue;
+                for (const Joint& j : sc.joints) {
+                    if (j.owner != owner || j.node < 0) continue;
+                    std::string low; for (char ch : j.name) low += (char)std::tolower((unsigned char)ch);
+                    if (low.find("twist") == std::string::npos) continue;
+                    // under this bone (or under its own twist chain)
+                    bool under = false;
+                    for (int p = sc.nodeParents[j.node]; p >= 0; p = sc.nodeParents[p]) { if (p == a) { under = true; break; } if (p == b) break; }
+                    if (!under) continue;
+                    const float t = std::clamp(dot(restW[j.node].translation() - pa, ab) / L2, 0.0f, 1.0f);
+                    if (std::any_of(twists.begin(), twists.end(), [&](const RigTwist& q) { return q.node == j.node; })) continue;
+                    RigTwist tw; tw.node = j.node; tw.start = a; tw.end = b; tw.t = std::max(0.05f, t); tw.mode = sg.mode;
+                    tw.restLocal = inverse(restW[a]) * restW[j.node];
+                    twists.push_back(tw);
+                }
+            }
+        }
         // the file's own correctives (Biped Rig Builder / Jigsaw names: knee_front_l_cor, delt_up_r_cor, pec_l_cor ...)
         auto F = [&](const std::string& n) { auto it = fileNode.find(n); return it == fileNode.end() ? -1 : it->second; };
         auto parentOf = [&](int n) { return n >= 0 && n < (int)sc.nodeParents.size() ? sc.nodeParents[n] : -1; };
@@ -1442,6 +1484,7 @@ static void rbBuild(App& app) {
     // right side behaves as the mirror of the left (both arms out with the same rotation)
     rigMirrorBehavior(firstCtrl);
     rigLookPolish(app, H);
+    rigFreezeOffsets(firstCtrl);   // offset groups: every control starts at 0 0 0
     // remember every control's rest (this character's new ones), and whose they are
     rigControlWorlds();
     for (int i = firstCtrl; i < (int)g_rig.controls.size(); i++) {
@@ -1887,6 +1930,16 @@ void rbVisit(App& app, Archive& ar) {
             g_rigLook.assign(m, RigLook());
             for (uint32_t k = 0; k < m; k++) { ar.pod(g_rigLook[k].opacity); ar.pod(g_rigLook[k].width); }
         } else { ar.pos -= sizeof(tag); g_rigLook.clear(); }
+    }
+    // offset groups (1.1 beta 4)
+    {
+        uint32_t tag = ar.load ? 0u : 0x4F52455Au;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x4F52455Au) {
+            uint32_t m = (uint32_t)g_ctrlZero.size(); ar.pod(m);
+            if (ar.load) { if (m > 100000) m = 0; g_ctrlZero.assign(m, Mat4::identity()); }
+            for (uint32_t k = 0; k < m; k++) ar.pod(g_ctrlZero[k]);
+        } else { ar.pos -= sizeof(tag); g_ctrlZero.clear(); }
     }
     n = (uint32_t)g_twists.size(); ar.pod(n);
     if (ar.load) { if (n > 100000) n = 0; g_twists.resize(n); }

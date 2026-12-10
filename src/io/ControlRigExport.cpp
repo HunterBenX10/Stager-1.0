@@ -3,6 +3,7 @@
 // name, parent, shape, colour, size, where it sits, the bone it drives and how (parent / orient / point),
 // and each IK limb (upper, lower, end bones, handle, pole, IK/FK switch). Unreal's own bone transforms
 // place the FK controls; the rest are mapped from Stager's space by fitting the joints onto the bones.
+#include <functional>
 #include "StagerApp.h"
 #include "io/ControlRigExport.h"
 
@@ -28,14 +29,18 @@ bool exportControlRigPy(App& app, const std::string& path, std::string& err) {
     auto rest = [&](int n) { return n >= 0 && n < sc.nodeCount() ? sc.restWorld(n) : Mat4::identity(); };
     // every control's world at the bind pose
     std::vector<Mat4> bw(nC, Mat4::identity());
-    for (int i = 0; i < nC; i++) {
+    std::vector<char> done(nC, 0);
+    std::function<void(int, int)> eval = [&](int i, int depth) {
+        if (done[i] || depth > 64) return;
         const RigControl& c = g_rig.controls[i];
         const RigControlX& x = g_rigX[i];
         Mat4 pw = Mat4::identity();
         if (x.pad[0] > 0.5f && x.joint2 >= 0) pw = orthoNormal(rest(x.joint2));
-        else if (c.parent >= 0 && c.parent < i) pw = bw[c.parent];
-        bw[i] = pw * c.bindLocal;
-    }
+        else if (c.parent >= 0 && c.parent < nC && c.parent != i) { eval(c.parent, depth + 1); pw = bw[c.parent]; }
+        bw[i] = pw * ctrlZero(i) * c.bindLocal;
+        done[i] = 1;
+    };
+    for (int i = 0; i < nC; i++) eval(i, 0);
     // what goes: this character's controls, minus the ones Unreal gets another way
     std::vector<char> skip(nC, 0);
     std::set<int> spineMid;
@@ -70,7 +75,16 @@ bool exportControlRigPy(App& app, const std::string& path, std::string& err) {
     };
     // the IK spine becomes FK controls on its joints in Unreal (the hips and chest controls stay)
     std::map<int, std::string> spineChestParent;
-    for (int i = 0; i < nC; i++) {
+    // parents first (a leg's pole rides on its foot, which comes later in Stager's list)
+    std::vector<int> order; std::vector<char> placed(nC, 0);
+    std::function<void(int, int)> place = [&](int i, int depth) {
+        if (placed[i] || depth > 64) return;
+        const int p = g_rig.controls[i].parent;
+        if (p >= 0 && p < nC && p != i) place(p, depth + 1);
+        if (!placed[i]) { placed[i] = 1; order.push_back(i); }
+    };
+    for (int i = 0; i < nC; i++) place(i, 0);
+    for (int i : order) {
         if (skip[i]) continue;
         const RigControl& c = g_rig.controls[i];
         const RigControlX& x = g_rigX[i];

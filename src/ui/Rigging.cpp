@@ -422,7 +422,24 @@ static Mat4 ctrlParentWorldRaw(int i) {
 
 Mat4 ctrlParentWorld(int i) {
     auto pr = g_ctrlPre.find(i);
-    return pr == g_ctrlPre.end() ? ctrlParentWorldRaw(i) : ctrlParentWorldRaw(i) * pr->second;
+    return (pr == g_ctrlPre.end() ? ctrlParentWorldRaw(i) : ctrlParentWorldRaw(i) * pr->second) * ctrlZero(i);
+}
+
+// Freeze (Maya: offset groups): each of these controls' rest becomes its zero, so its channels read 0 0 0
+// at the bind pose and keys are offsets from it. Face, bend and curve controls keep their own scheme.
+void rigFreezeOffsets(int first) {
+    const int nC = (int)g_rig.controls.size();
+    if ((int)g_ctrlZero.size() < nC) g_ctrlZero.resize(nC, Mat4::identity());
+    if ((int)g_rigX.size() < nC) g_rigX.resize(nC);
+    for (int i = std::max(0, first); i < nC; i++) {
+        const int k = g_rigX[i].kind;
+        if (k == 3 || k == 5 || k == 6 || k == 7 || ctrlFollowNode(i) >= 0) continue;
+        RigControl& c = g_rig.controls[i];
+        g_ctrlZero[i] = g_ctrlZero[i] * c.bindLocal;
+        c.local = inverse(c.bindLocal) * c.local;
+        c.bindLocal = Mat4::identity();
+    }
+    rigControlWorlds();
 }
 
 void rigControlWorlds() {
@@ -465,6 +482,7 @@ void rigMirrorBehavior(int first) {
         const Vec3 p = W0[i].translation();
         Rr.m[0][3] = p.x; Rr.m[1][3] = p.y; Rr.m[2][3] = p.z;
         W1[i] = Rr; changed[i] = 1;
+        rigLook(i).spare3[0] = 1.0f;   // its drawing mirrored back (the axes turned round turn an arrow round too)
     }
     for (int i = first; i < nC; i++) {
         RigControl& c = g_rig.controls[i];
@@ -712,7 +730,9 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
 bool g_editShape = false;
 Mat4 shapeMatrix(const RigLook& lk) {
     const float trs[9] = { lk.off[0], lk.off[1], lk.off[2], lk.rot[0], lk.rot[1], lk.rot[2], lk.scl[0], lk.scl[1], lk.scl[2] };
-    return trsMatrix(trs, 0);
+    Mat4 m = trsMatrix(trs, 0);
+    if (lk.spare3[0] > 0.5f) for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) m.m[r][k] = -m.m[r][k];   // a mirrored side's drawing
+    return m;
 }
 
 // A control drawn as a box of these half sizes (world axes at rest), its centre moved by a world offset
@@ -743,7 +763,12 @@ void ctrlWorldAligned(int i) {
     const std::vector<Mat4> before = g_ctrlWorld;
     RigControl& c = g_rig.controls[i];
     const Mat4 oldW = before[i];
-    const Mat4 nw = translation(oldW.translation());
+    // the character's own facing: Y up, Z the way it looks, X to its left
+    Vec3 F = g_rigForward; F.y = 0; F = length(F) > 1e-4f ? normalize(F) : Vec3(0, 0, 1);
+    const Vec3 Xa = normalize(cross(Vec3(0, 1, 0), F));
+    Mat4 nw = Mat4::identity();
+    for (int r = 0; r < 3; r++) { nw.m[r][0] = (&Xa.x)[r]; nw.m[r][1] = r == 1 ? 1.0f : 0.0f; nw.m[r][2] = (&F.x)[r]; }
+    { const Vec3 t = oldW.translation(); nw.m[0][3] = t.x; nw.m[1][3] = t.y; nw.m[2][3] = t.z; }
     c.offset = inverse(nw) * oldW * c.offset;
     c.local = c.bindLocal = inverse(ctrlParentWorld(i)) * nw;
     rigControlWorlds();
@@ -775,6 +800,12 @@ void rigLookPolish(App& app, float H) {
         for (char& ch : nm) ch = (char)std::tolower((unsigned char)ch);
         const std::string jn = c.joint >= 0 && c.joint < sc.nodeCount() ? sc.nodeNames[c.joint] : "";
         std::string jl = jn; for (char& ch : jl) ch = (char)std::tolower((unsigned char)ch);
+        const bool trunk = c.ikUpper < 0 && i < (int)g_rigX.size() && g_rigX[i].kind != 2 && g_rigX[i].kind != 8 &&
+            (jl.find("spine") != std::string::npos || jl.find("neck") != std::string::npos || jl.find("pelvis") != std::string::npos ||
+             jl.find("hips") != std::string::npos || jl.find("chest") != std::string::npos ||
+             nm.find("spine") != std::string::npos || nm.find("hips") != std::string::npos || nm.find("chest") != std::string::npos ||
+             (jl.find("head") != std::string::npos && jl.find("end") == std::string::npos && jl.find("top") == std::string::npos));
+        if (trunk && nm.find("cog") == std::string::npos) { ctrlWorldAligned(i); if (c.shape == 0 || c.shape == 1) c.axis = 1; }
         if (nm.find("cog") != std::string::npos) {
             ctrlWorldAligned(i);
             ctrlBoxLook(i, Vec3(0.14f * H, 0.035f * H, 0.10f * H), Vec3(0, 0, 0));
@@ -924,7 +955,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
                         const Mat4 M = inverse(rotOnly(g_rigX[pc].rest)) * rotOnly(sc.restWorld(pj));
                         Rc = M * R * inverse(M);
                     }
-                    const Vec3 p = g_rig.controls[ci].bindLocal.translation();
+                    const Vec3 p = (ctrlZero(ci) * g_rig.controls[ci].bindLocal).translation();
                     g_ctrlPre[ci] = translation(p) * Rc * translation(p * -1.0f);
                 }
                 else directTurns.push_back({ j, R });
@@ -1181,7 +1212,7 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         Vec3 mid = (a + b) * 0.5f;
         F.m[0][3] = mid.x; F.m[1][3] = mid.y; F.m[2][3] = mid.z;
         g_bendFrame[i] = F;
-        g_ctrlWorld[i] = F * g_rig.controls[i].local;
+        g_ctrlWorld[i] = F * ctrlZero(i) * g_rig.controls[i].local;
         Vec3 off = g_ctrlWorld[i].translation() - mid;
         const float L = length(b - a);
         for (const RigTwist& tw : g_twists) {
@@ -1481,6 +1512,7 @@ static void autoRig(App& app) {
         for (int n : rest) addControl(app, n, 2, 0, H * 0.03f);
     }
     rigLookPolish(app, H / std::max(0.1f, g_arSize));
+    rigFreezeOffsets(0);
     g_rig.on = true;
     app.settings.showJoints = false;
     showToast(app, "Rig built: " + std::to_string(g_rig.controls.size()) + " controls");
@@ -1606,7 +1638,8 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
             toGL(sw, m16);
             ImGuizmo::PushID(4243);
             if (ImGuizmo::Manipulate(view, pr, op, app.gizmoOp == 2 ? ImGuizmo::LOCAL : (app.gizmoLocal ? ImGuizmo::LOCAL : ImGuizmo::WORLD), m16)) {
-                const Mat4 local = inverse(g_ctrlWorld[g_rig.sel]) * fromGL(m16);
+                Mat4 local = inverse(g_ctrlWorld[g_rig.sel]) * fromGL(m16);
+                if (lk.spare3[0] > 0.5f) for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) local.m[r][k] = -local.m[r][k];
                 float trs[9]; matrixTRS(local, trs, 0);
                 for (int k = 0; k < 3; k++) { lk.off[k] = trs[k]; lk.rot[k] = trs[3 + k]; lk.scl[k] = std::max(0.02f, trs[6 + k]); }
             }
@@ -1711,10 +1744,11 @@ static void deleteControl(int i) {
     const int par = g_rig.controls[i].parent;
     for (int k = 0; k < (int)g_rig.controls.size(); k++) {
         RigControl& c = g_rig.controls[k];
-        if (c.parent == i) { Mat4 pw = par >= 0 ? g_ctrlWorld[par] : Mat4::identity(); c.local = inverse(pw) * g_ctrlWorld[k]; c.bindLocal = c.local; c.parent = par; }
+        if (c.parent == i) { Mat4 pw = (par >= 0 ? g_ctrlWorld[par] : Mat4::identity()) * ctrlZero(k); c.local = inverse(pw) * g_ctrlWorld[k]; c.bindLocal = c.local; c.parent = par; }
         if (c.pole == i) c.pole = -1;
     }
     if (i < (int)g_rigX.size()) g_rigX.erase(g_rigX.begin() + i);
+    if (i < (int)g_ctrlZero.size()) g_ctrlZero.erase(g_ctrlZero.begin() + i);
     if (i < (int)g_rigLook.size()) g_rigLook.erase(g_rigLook.begin() + i);
     g_rig.controls.erase(g_rig.controls.begin() + i);
     for (RigControl& c : g_rig.controls) { if (c.parent > i) c.parent--; if (c.pole > i) c.pole--; }
@@ -1943,7 +1977,7 @@ void bakeClipToRig(App& app, int owner) {
             Mat4 cw = g_ctrlWorld[i];
             if (c.joint >= 0 && c.joint < (int)W.size() && (c.con > 0 || c.ikUpper >= 0)) cw = W[c.joint] * inverse(c.offset);
             if (c.con == 2 && c.ikUpper < 0) {
-                Mat4 keep = (c.parent >= 0 && c.parent < i) ? want[c.parent] * c.bindLocal : c.bindLocal;
+                Mat4 keep = ((c.parent >= 0 && c.parent < i) ? want[c.parent] : Mat4::identity()) * ctrlZero(i) * c.bindLocal;
                 cw.m[0][3] = keep.m[0][3]; cw.m[1][3] = keep.m[1][3]; cw.m[2][3] = keep.m[2][3];
             }
             want[i] = cw;
@@ -1967,7 +2001,7 @@ void bakeClipToRig(App& app, int owner) {
                 for (const RigControl& o : g_rig.controls) if (o.pole == i) isPole = true;
                 if (!isPole) continue;
             }
-            Mat4 local = (c.parent >= 0 && c.parent < nC && c.parent != i) ? inverse(want[c.parent]) * want[i] : want[i];
+            Mat4 local = inverse(((c.parent >= 0 && c.parent < nC && c.parent != i) ? want[c.parent] : Mat4::identity()) * ctrlZero(i)) * want[i];
             float trs[9]; matrixTRS(local, trs, std::clamp((int)std::lround(rx(i).pad[3]), 0, 5));
             for (int k = 0; k < 9; k++) {
                 float v = trs[k];
@@ -2423,11 +2457,13 @@ void rigRemoveOwner(App& app, int owner) {
     std::vector<RigControl> cs;
     std::vector<RigControlX> xs;
     std::vector<RigLook> ls;
+    std::vector<Mat4> zs;
     for (int i = 0; i < nC; i++) {
         if (map[i] < 0) continue;
         RigControl c = g_rig.controls[i];
         RigControlX x = g_rigX[i];
         ls.push_back(i < (int)g_rigLook.size() ? g_rigLook[i] : RigLook());
+        zs.push_back(ctrlZero(i));
         fix(c.parent); fix(c.pole);
         for (int& f : x.fk) fix(f);
         for (int& s : x.spaces) if (s >= 0) fix(s);
@@ -2437,6 +2473,7 @@ void rigRemoveOwner(App& app, int owner) {
     g_rig.controls.swap(cs);
     g_rigX.swap(xs);
     g_rigLook.swap(ls);
+    g_ctrlZero.swap(zs);
     for (RigRibbon& rb : g_ribbons) for (int& d : rb.drivers) fix(d);
     for (RigSpineIK& sp : g_spineIKs) { fix(sp.hips); fix(sp.mid); fix(sp.chest); }
     curvesRemapControls(map);
