@@ -329,23 +329,18 @@ void scriptEditorWindow(App& app) {
     };
     if (ImGui::BeginTabBar("##setabs")) {
         if (ImGui::BeginTabItem("Script")) {
-            // output
-            const float outH = ImGui::GetContentRegionAvail().y * 0.42f;
-            ImGui::BeginChild("##out", ImVec2(0, outH), ImGuiChildFlags_Borders);
-            ImGui::TextUnformatted(g_out.c_str());
-            if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4) ImGui::SetScrollHereY(1.0f);
-            ImGui::EndChild();
-            // the bar
+            const ImVec4 well = ImVec4(0.07f, 0.07f, 0.08f, 1.0f);     // the places to read and type: darker wells
+            const ImVec4 edge = ImVec4(0.32f, 0.33f, 0.36f, 1.0f);
+            // the bar: language, Run, and the file buttons
             const char* langs[] = { "Python", "Stager commands" };
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
             ImGui::Combo("##lang", &lang, langs, 2);
             ImGui::SameLine();
-            if (ImGui::Button("Run")) run();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.25f, 1));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.55f, 0.3f, 1));
+            if (ImGui::Button("  Run  ")) run();
+            ImGui::PopStyleColor(2);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Ctrl+Enter");
-            ImGui::SameLine();
-            if (ImGui::Button("Clear output")) g_out.clear();
-            ImGui::SameLine();
-            if (ImGui::Button("Copy output")) ImGui::SetClipboardText(g_out.c_str());
             ImGui::SameLine();
             if (ImGui::Button("Open...")) {
                 std::string p = openFileDialog(app.hwnd, L"Scripts (*.py;*.txt)\0*.py;*.txt\0All files\0*.*\0");
@@ -359,13 +354,41 @@ void scriptEditorWindow(App& app) {
             if (lang == 0) {
                 ImGui::SameLine();
                 if (g_py.ready) ImGui::TextDisabled("Python ready");
-                else if (g_py.tried) ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "No Python (Run says why)");
+                else if (g_py.tried) ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "No Python (see Output)");
             }
-            // the code
+            const float avail = ImGui::GetContentRegionAvail().y;
+            // what you type
+            ImGui::TextDisabled(lang == 0 ? "Type Python here" : "Type commands here (one per line - help lists them)");
+            const float codeH = std::max(ImGui::GetFrameHeight() * 4, avail * 0.55f);
             static std::vector<char> buf;
             if (buf.size() < code.size() + 65536 || std::string(buf.data()) != code) { buf.assign(code.size() + 65536, 0); std::memcpy(buf.data(), code.data(), code.size()); }
-            if (ImGui::InputTextMultiline("##code", buf.data(), buf.size(), ImVec2(-1, -1), ImGuiInputTextFlags_AllowTabInput)) code = buf.data();
-            if (ImGui::IsItemFocused() && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Enter, false)) run();
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, well);
+            ImGui::PushStyleColor(ImGuiCol_Border, edge);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 6));
+            if (ImGui::InputTextMultiline("##code", buf.data(), buf.size(), ImVec2(-1, codeH), ImGuiInputTextFlags_AllowTabInput)) code = buf.data();
+            const bool codeFocused = ImGui::IsItemFocused();
+            if (code.empty() && !ImGui::IsItemActive()) {
+                const ImVec2 p0 = ImGui::GetItemRectMin();
+                ImGui::GetWindowDrawList()->AddText(ImVec2(p0.x + 8, p0.y + 6), IM_COL32(120, 120, 128, 255), lang == 0 ? "print(stager.controls())" : "frame 24");
+            }
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(2);
+            if (codeFocused && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Enter, false)) run();
+            // what comes back
+            ImGui::TextDisabled("Output");
+            ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Copy  Clear").x - ImGui::GetStyle().FramePadding.x * 4);
+            if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(g_out.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Clear")) g_out.clear();
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, well);
+            ImGui::PushStyleColor(ImGuiCol_Border, edge);
+            ImGui::BeginChild("##out", ImVec2(0, 0), ImGuiChildFlags_Borders);
+            if (g_out.empty()) ImGui::TextDisabled("Results, print() and errors show here.");
+            else ImGui::TextUnformatted(g_out.c_str());
+            if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4) ImGui::SetScrollHereY(1.0f);
+            ImGui::EndChild();
+            ImGui::PopStyleColor(2);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("History")) {
