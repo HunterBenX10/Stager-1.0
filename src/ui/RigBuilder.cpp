@@ -4,7 +4,8 @@
 static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "Hand", "Leg", "Face", "Chain" };
 
 static RigBuilder g_rb;
-static bool g_rbCorrectives = true;   // add _cor joints (elbows, knees, biceps, chest, back) to a new skeleton
+static bool g_rbCorrectives = true;
+static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, biceps, chest, back) to a new skeleton
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
 static int g_rbOwner = 0;
@@ -444,8 +445,15 @@ bool guideViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
         dl->AddCircle(sp[i], r, IM_COL32(0, 0, 0, 200), 0, 4.0f * dpi);
         dl->AddCircle(sp[i], r, hot ? IM_COL32(255, 255, 255, 255) : col, 0, 2.2f * dpi);
         dl->AddCircleFilled(sp[i], 1.8f * dpi, IM_COL32(255, 255, 255, 230));
+        if (g_rbShowNames) {
+            // the guide's name beside it (shadowed so it reads on any background)
+            const char* nm = g.name.c_str();
+            const ImVec2 tp(sp[i].x + r + 3 * dpi, sp[i].y - ImGui::GetFontSize() * 0.5f);
+            dl->AddText(ImVec2(tp.x + 1, tp.y + 1), IM_COL32(0, 0, 0, 200), nm);
+            dl->AddText(tp, hot ? IM_COL32(255, 255, 255, 255) : IM_COL32(225, 225, 225, 230), nm);
+        }
     }
-    if (g_rb.hover >= 0 && hovered && g_rb.drag < 0) ImGui::SetTooltip("%s", g_rb.g[g_rb.hover].name.c_str());
+    if (g_rb.hover >= 0 && hovered && g_rb.drag < 0 && !g_rbShowNames) ImGui::SetTooltip("%s", g_rb.g[g_rb.hover].name.c_str());
     // drag: in the plane facing the camera through the guide
     if (hovered && g_rb.hover < 0 && !io.KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_rb.sel = -1;
     if (hovered && g_rb.hover >= 0 && !io.KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
@@ -1412,6 +1420,7 @@ void rigBuilderPanel(App& app) {
     if (fileMode) ImGui::EndDisabled();
     if (!g_rb.g.empty() && !fileMode) {
         lCheckbox("Edit guides", &g_rb.editing);
+        lCheckbox("Guide names", &g_rbShowNames);
         helpMarker("Drag a circle to move it (mirrored to the other side). Shift-drag moves it and everything below it.\nAlt + mouse still orbits / pans. Blue = left, red = right, yellow = centre.");
         if (lCheckbox("Symmetry", &g_rb.symmetry) && g_rb.symmetry) {
             // back on: centre guides onto the centre line, right side mirrored from the left
