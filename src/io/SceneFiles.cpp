@@ -81,53 +81,119 @@ void newScene(App& app) {
 // Ready-made stages (File > New from preset). New stage itself is empty.
 const char* const kStagePresetNames[kStagePresetCount] = { "Character showcase", "Animation", "Still life (material spheres)", "Cloth test", "Viewmodel (FPS gun reel)" };
 
-// A first-person viewmodel stage (gun / arms animation reels): a plain grey room with the grid, the camera at
-// eye height looking down +Z with a game's FOV, and white reference cubes - a 3x3 grid far ahead (the centre
-// one is the aim point) and bigger ones close in at the frame's corners and edges - so motion reads against
-// fixed points. The cubes are a set (locked: clicks go through to the gun and arms).
-static void newViewmodelStage(App& app) {
-    newScene(app);
-    applyPreset(app, 0);
-    setBackground(app.settings, 0);
+// A first-person viewmodel set (gun / arms animation reels): the camera at eye height looking the way the
+// front view does (-Z, so a viewmodel made in Maya lines up), a game's field of view, the 16:9 frame shown,
+// and white reference cubes - a 3x3 grid far ahead (the centre one is the aim point) and bigger ones close
+// in at the frame's corners and edges - so motion reads against fixed points. The cubes are locked (clicks
+// go through them). withGun: a placeholder pistol in the viewmodel spot, rigged (root, slide, trigger).
+void addViewmodelSet(App& app, bool withGun) {
     RenderSettings& s = app.settings;
     for (int k = 0; k < 3; k++) { s.bgTop[k] = 0.30f; s.bgBottom[k] = 0.30f; }
     s.grid = true;
     s.vignette = 0.0f;
-    // the camera: eye at 1.6 m, looking straight down +Z; 21 mm (about 90 degrees across at 16:9)
+    setMirrorBall(app, false);
+    app.exportW = 1920; app.exportH = 1080;
+    app.matchRenderAspect = true;   // the 16:9 frame the cubes are laid out in
     const Vec3 eye(0, 1.6f, 0);
     OrbitCamera o;
-    o.distance = 0.25f; o.yaw = 180.0f; o.pitch = 0.0f; o.focalLength = 21.0f;
-    o.target = eye + Vec3(0, 0, o.distance);
-    app.orbit = o; app.perspOrbit = o; app.viewCam = -1;
-    App::UserCamera uc; uc.name = "Viewmodel camera"; uc.orbit = o; app.userCameras.push_back(uc);
+    o.distance = 0.25f; o.yaw = 0.0f; o.pitch = 0.0f; o.focalLength = 21.0f;   // looking down -Z, ~90 degrees across
+    o.target = eye + Vec3(0, 0, -o.distance);
     const float fovY = 2.0f * std::atan(12.0f / o.focalLength), aspect = 16.0f / 9.0f;
     auto cube = [&](float fx, float fy, float dist, float sizeFrac) {
         std::string err;
         const int before = (int)app.scene.meshes.size();
         if (app.scene.appendProps("builtin:cube", err) == 0) return;
         const float hy = dist * std::tan(fovY * 0.5f), hx = hy * aspect;
-        const float size = sizeFrac * hy;            // metres
-        const float k = size / 0.5f;                 // the built-in cube is 50 cm, standing on its base
-        const Vec3 c = eye + Vec3(-fx * hx, fy * hy, dist);   // +x on screen is -X in the world looking down +Z
+        const float k = sizeFrac * hy / 0.5f;            // the built-in cube is 50 cm, standing on its base
+        const Vec3 c = eye + Vec3(fx * hx, fy * hy, -dist);
         Mat4 m = Mat4::identity();
         m.m[0][0] = m.m[1][1] = m.m[2][2] = k;
         m.m[0][3] = c.x; m.m[1][3] = c.y - 0.25f * k; m.m[2][3] = c.z;
         for (int i = before; i < (int)app.scene.meshes.size(); i++) {
             Mesh& me = app.scene.meshes[i];
-            me.userXform = m; me.locked = true; me.role = 2; me.prop = true;
-            me.name = "Reference cube";
+            me.userXform = m; me.locked = true; me.role = 2; me.prop = true; me.name = "Reference cube";
         }
     };
-    // far: 3x3, a third of the way to each edge
-    for (int r = -1; r <= 1; r++) for (int c = -1; c <= 1; c++) cube(c * 0.333f, r * 0.4f, 14.0f, 0.065f);
-    // near: the frame's corners and edges (the bottom middle is where the gun sits)
-    const float ex = 0.94f, ey = 0.9f;
-    cube(-ex, ey, 3.0f, 0.17f); cube(0, ey, 3.0f, 0.15f); cube(ex, ey, 3.0f, 0.17f);
-    cube(-ex, 0, 3.0f, 0.17f); cube(ex, 0, 3.0f, 0.17f);
-    cube(-ex, -ey, 3.0f, 0.17f); cube(ex, -ey, 3.0f, 0.17f);
+    const int firstCube = (int)app.scene.meshes.size();
+    for (int r = -1; r <= 1; r++) for (int c = -1; c <= 1; c++) cube(c * 0.333f, r * 0.4f, 14.0f, 0.06f);
+    const float ex = 0.86f, ey = 0.8f;   // inside the frame's edges
+    cube(-ex, ey, 3.0f, 0.15f); cube(0, ey, 3.0f, 0.13f); cube(ex, ey, 3.0f, 0.15f);
+    cube(-ex, 0, 3.0f, 0.15f); cube(ex, 0, 3.0f, 0.15f);
+    cube(-ex, -ey, 3.0f, 0.15f);
+    // the cubes as one locked group (a reference layer)
+    {
+        App::Group g; g.name = "Reference cubes"; g.kind = App::GroupMeshes; g.open = false;
+        for (int i = firstCube; i < (int)app.scene.meshes.size(); i++) g.members.push_back(i);
+        if (!g.members.empty()) app.groups.push_back(g);
+    }
+    if (withGun) {
+        Scene& sc = app.scene;
+        std::string err;
+        const int before = (int)sc.meshes.size();
+        if (sc.appendProps("builtin:gun", err) > 0) {
+            // held low and to the right, pointing down -Z (the pistol is modelled along +X)
+            Mat4 G = Mat4::identity();
+            G.m[0][0] = 0; G.m[0][2] = 1; G.m[2][0] = -1; G.m[2][2] = 0;   // +X -> -Z
+            const Vec3 at = eye + Vec3(0.13f, -0.17f, -0.38f);
+            G.m[0][3] = at.x; G.m[1][3] = at.y; G.m[2][3] = at.z;
+            for (int i = before; i < (int)sc.meshes.size(); i++) { sc.meshes[i].userXform = G; sc.meshes[i].prop = false; sc.meshes[i].role = 0; sc.meshes[i].owner = 0; }
+            meshesChanged(app);
+            // joints: root at the grip, the slide, the trigger
+            auto P = [&](float x, float y, float z) { Mat4 m = G; const Vec3 p = G.transformPoint(Vec3(x, y, z)); m.m[0][3] = p.x; m.m[1][3] = p.y; m.m[2][3] = p.z; return m; };
+            const int jr = sc.addJointNode("gun_root", -1, G, 0);
+            const int nr = jr >= 0 ? sc.joints[jr].node : -1;
+            const int js = nr >= 0 ? sc.addJointNode("gun_slide", nr, P(0.07f, 0.075f, 0), 0) : -1;
+            const int jt = nr >= 0 ? sc.addJointNode("gun_trigger", nr, P(0.035f, 0.04f, 0), 0) : -1;
+            if (jr >= 0 && js >= 0 && jt >= 0) {
+                app.nodeWorld.resize(sc.nodeCount());
+                computePose(app, app.time, 0.0f);
+                auto J = [&](const char* nm) { for (int j = 0; j < (int)sc.joints.size(); j++) if (sc.joints[j].node >= 0 && sc.nodeNames[sc.joints[j].node] == nm) return j; return -1; };
+                for (int i = before; i < (int)sc.meshes.size(); i++) {
+                    std::string n = sc.meshes[i].name;
+                    const int j = n.find("Slide") != std::string::npos || n.find("Barrel") != std::string::npos ? J("gun_slide")
+                                : n.find("Trigger") != std::string::npos && n.find("guard") == std::string::npos ? J("gun_trigger") : J("gun_root");
+                    if (j >= 0 && bindSkinToJoint(app, i, j)) {
+                        // the placement moves into the bind (the joints are already where the gun is), so the
+                        // joints move it from there - not from inside the placement
+                        Mesh& m = sc.meshes[i];
+                        for (size_t b = 0; b < m.boneNodes.size(); b++) {
+                            const Mat4& Wb = app.nodeWorld[m.boneNodes[b]];
+                            m.geometryToBone[b] = inverse(Wb) * m.userXform * Wb * m.geometryToBone[b];
+                        }
+                        m.userXform = Mat4::identity();
+                        app.renderer.uploadMesh(sc, i);
+                    }
+                }
+                // controls: the gun (moves and turns it all), the slide (pull it back), the trigger (turn it)
+                const int first = (int)g_rig.controls.size();
+                auto N = [&](const char* nm) { const int j = J(nm); return j >= 0 ? sc.joints[j].node : -1; };
+                const int cr = addControl(app, N("gun_root"), 1, 2, 0.06f, "ctrl");
+                const int cs = addControl(app, N("gun_slide"), 1, 0, 0.035f, "ctrl");
+                const int ct = addControl(app, N("gun_trigger"), 1, 0, 0.02f, "ctrl");
+                (void)cr; (void)cs; (void)ct;
+                rigFreezeOffsets(first);
+                g_rig.on = true; g_rig.show = true;
+                app.settings.showJoints = false;
+            }
+        }
+    }
     meshesChanged(app);
+    // the camera last (adding things can reframe the view), saved, looked through, and locked
+    app.orbit = o; app.perspOrbit = o;
+    App::UserCamera uc; uc.name = "Viewmodel camera"; uc.orbit = o; app.userCameras.push_back(uc);
+    app.viewCam = (int)app.userCameras.size() - 1;
+    app.cameraLocked = true;
+    app.timeJumped = true;
     app.message.clear();
-    showToast(app, "Viewmodel stage: import your arms / gun (File > Import) - the camera is at eye height looking down +Z");
+    showToast(app, withGun ? "Viewmodel stage: a rigged placeholder pistol (gun, slide, trigger controls) - import your arms / gun to replace it. Camera locked (View menu)."
+                           : "Viewmodel set added: camera at eye height looking down -Z, locked (View menu > Lock camera)");
+}
+
+static void newViewmodelStage(App& app) {
+    newScene(app);
+    applyPreset(app, 0);
+    setBackground(app.settings, 0);
+    addViewmodelSet(app, true);
 }
 
 void newFromPreset(App& app, int preset) {

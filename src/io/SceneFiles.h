@@ -20,3 +20,4 @@ bool openScene(App& app, const std::string& path);
 bool openStage(App& app, const std::string& path);
 bool registerStageFiles(bool force);
 void associateStageFiles(App& app);
+void addViewmodelSet(App& app, bool withGun);

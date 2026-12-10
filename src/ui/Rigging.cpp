@@ -238,6 +238,14 @@ bool bindSkin(App& app, int mi) {
     return true;
 }
 
+// A whole mesh on one joint, rigidly (props, gun parts)
+bool bindSkinToJoint(App& app, int mi, int joint) {
+    g_bindOneJoint = joint;
+    const bool ok = bindSkin(app, mi);
+    g_bindOneJoint = -1;
+    return ok;
+}
+
 // Unbind: freeze the mesh where it is now (Maya: Unbind Skin, keep history off)
 void unbindSkin(App& app, int mi) {
     Mesh& m = app.scene.meshes[mi];

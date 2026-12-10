@@ -36,7 +36,7 @@ static void viewportToolbar(App& app, ImVec2 origin) {
     auto popStay = []() { ImGui::PopItemFlag(); };
 
     // View: which camera, framing, lens
-    std::string camLabel = app.activeCamera >= 0 ? app.scene.cameras[app.activeCamera].name : app.viewCam >= 0 && app.viewCam < (int)app.userCameras.size() ? app.userCameras[app.viewCam].name : std::string(app.orthoView ? "Ortho" : "Persp");
+    std::string camLabel = std::string(app.cameraLocked ? "[locked] " : "") + (app.activeCamera >= 0 ? app.scene.cameras[app.activeCamera].name : app.viewCam >= 0 && app.viewCam < (int)app.userCameras.size() ? app.userCameras[app.viewCam].name : std::string(app.orthoView ? "Ortho" : "Persp"));
     if (toolDropdown(camLabel.c_str(), "##tbCam", "View: camera, orthographic, frame, lens")) {
         if (ImGui::MenuItem("Perspective (orbit camera)", nullptr, app.activeCamera < 0 && app.viewCam < 0 && !app.orthoView)) { setActiveOrbit(app); app.orthoView = false; }
         if (ImGui::MenuItem("Orthographic", "Numpad 5", app.orthoView)) { app.orthoView = !app.orthoView; app.orthoAxis = -1; setActiveOrbit(app); }
@@ -50,6 +50,8 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         ImGui::Separator();
         if (ImGui::MenuItem("Save current view as camera")) addCameraFromView(app);
         if (ImGui::MenuItem("Frame model", "F")) frameCamera(app);
+        ImGui::MenuItem("Lock camera", nullptr, &app.cameraLocked);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The view stays put: no orbit, pan, zoom or framing (for a fixed shot like a viewmodel camera).");
         ImGui::SetNextItemWidth(160 * dpi);
         ImGui::SliderFloat("Lens", &app.orbit.focalLength, 12.0f, 200.0f, "%.0f mm");
         ImGui::SetNextItemWidth(160 * dpi);
@@ -147,6 +149,9 @@ static void viewportToolbar(App& app, ImVec2 origin) {
             if (i == 5 && ImGui::IsItemHovered()) ImGui::SetTooltip("A seamless paper backdrop that curves up behind the character, and a mirror ball,\nin a dark room - like a photo studio. The backdrop catches the real shadows.");
         }
         if (s.bgPreset == 5) { bool mb = mirrorBallShown(app); if (ImGui::MenuItem("Mirror ball", nullptr, &mb)) setMirrorBall(app, mb); }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Viewmodel set (FPS camera + cubes)")) addViewmodelSet(app, false);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Adds a locked first-person camera at eye height and the reference cubes to this scene\n(New from preset > Viewmodel makes a fresh stage with a rigged placeholder pistol too).");
         bool floor = s.floorStyle == 1;
         if (s.bgPreset != 5 && ImGui::MenuItem("Floor", nullptr, &floor)) s.floorStyle = floor ? 1 : 0;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Endless floor that melts into the background.\nOff = invisible floor that only catches the shadow.");
@@ -718,7 +723,7 @@ void viewportWindow(App& app) {
         addMenuItems(app);
         ImGui::EndPopup();
     }
-    if (cameraDrag && !boxSel && active && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
+    if (cameraDrag && !boxSel && active && !app.cameraLocked && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
         const bool lmb = ImGui::IsMouseDown(ImGuiMouseButton_Left), mmb = ImGui::IsMouseDown(ImGuiMouseButton_Middle), rmb = ImGui::IsMouseDown(ImGuiMouseButton_Right);
         if (lmb && io.KeyShift && !io.KeyAlt) {
             app.settings.key.yaw += io.MouseDelta.x * 0.4f;
@@ -745,7 +750,7 @@ void viewportWindow(App& app) {
             }
         }
     }
-    if (hovered && io.MouseWheel != 0) {
+    if (hovered && io.MouseWheel != 0 && !app.cameraLocked) {
         if (app.activeCamera >= 0) app.activeCamera = -1;
         o.distance *= std::pow(0.88f, io.MouseWheel * app.zoomSpeed);
     }
@@ -883,6 +888,7 @@ bool freeRotate(App& app, ImDrawList* dl, const CameraView& cam, ImVec2 origin, 
 // F (Maya): frame what's selected - components in a component mode, the selected mesh(es), a rig
 // control - or everything when nothing is. A frames everything.
 void frameSelected(App& app) {
+    if (app.cameraLocked) { showToast(app, "The camera is locked (View menu > Lock camera)"); return; }
     Vec3 mn(1e30f, 1e30f, 1e30f), mx(-1e30f, -1e30f, -1e30f);
     bool any = false;
     auto grow = [&](const Vec3& p) { mn = vmin(mn, p); mx = vmax(mx, p); any = true; };

@@ -87,6 +87,7 @@ static CameraView buildCameraBase(App& app, float aspect) {
 }
 
 void frameCamera(App& app) {
+    if (app.cameraLocked) { showToast(app, "The camera is locked (View menu > Lock camera)"); return; }
     app.camAnim = false;
     Vec3 c = (app.boundsMin + app.boundsMax) * 0.5f;
     float radius = std::max(1e-3f, length(app.boundsMax - app.boundsMin) * 0.5f);

@@ -56,3 +56,5 @@ void rigFreezeOffsets(int first);
 void rigSetHinges(App& app, int first);
 void hingeLimit(int i, Mat4& local);
 void rigSelectAllControls();
+bool bindSkinToJoint(App& app, int mi, int joint);
+int addControl(App& app, int node, int con, int shape, float size, const char* suffix);

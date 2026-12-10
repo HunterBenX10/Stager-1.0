@@ -232,6 +232,7 @@ struct App {
     float rotSnap = 15.0f;          // degrees per step when snapping rotation
     bool snapAbsolute = false;
     bool showVerts = false, showEdges = false, showFaces = false;   // component display on the selected mesh
+    bool cameraLocked = false;      // the view camera can't be orbited / panned / zoomed / framed
     bool showIcons = true;          // light / camera / collider icons in the viewport
     int playStart = -1, playEnd = -1;   // playback range in frames (-1 = the clip's own start / end)
     int animEnd = 120;      // the timeline runs at least this far (frames) - Maya's animation end; typing a later playback end stretches it
