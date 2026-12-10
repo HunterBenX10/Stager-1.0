@@ -411,6 +411,44 @@ static void detailsPanel(App& app) {
         transformFields(app);
         pivotFields(app);
         if (!m.skinned && !sc.joints.empty()) attachPanel(app, app.selIndex);
+        // which character this mesh is part of (the Rig builder fits, binds and rigs a character's meshes together)
+        {
+            subHeading("Character");
+            auto charName = [&](int o) -> std::string {
+                if (o > 0 && o - 1 < (int)sc.extras.size()) return sc.extras[o - 1].name.empty() ? "Character " + std::to_string(o + 1) : sc.extras[o - 1].name;
+                return sc.displayName.empty() ? std::string("Main character") : sc.displayName;
+            };
+            const std::string none = "None (a prop or set piece)";
+            const std::string cur = m.prop ? none : charName(std::max(0, m.owner));
+            std::vector<int> targets = { app.selIndex };
+            if (app.multiKind == App::SelMesh) for (int k : app.multi) if (k != app.selIndex && k >= 0 && k < (int)sc.meshes.size()) targets.push_back(k);
+            auto assign = [&](int o, bool prop) {
+                int skipped = 0;
+                for (int k : targets) {
+                    Mesh& t = sc.meshes[k];
+                    // a skinned mesh stays with the skeleton it's bound to
+                    if (t.skinned && (prop || t.owner != o)) { skipped++; continue; }
+                    t.prop = prop; t.owner = prop ? 0 : o; t.role = prop ? 1 : 0;
+                }
+                if (skipped) showToast(app, std::to_string(skipped) + " skinned mesh(es) left as they are - unbind them first (Rigging Toolkit > Skin weights)");
+                else showToast(app, prop ? "Not part of a character" : "Part of " + charName(o));
+            };
+            leftLabel(targets.size() > 1 ? "Part of (all picked)" : "Part of");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::BeginCombo("##meshChar", cur.c_str())) {
+                if (ImGui::Selectable(charName(0).c_str(), !m.prop && m.owner == 0)) assign(0, false);
+                for (int e = 0; e < (int)sc.extras.size(); e++) {
+                    if (sc.extras[e].removed) continue;
+                    ImGui::PushID(e);
+                    if (ImGui::Selectable(charName(e + 1).c_str(), !m.prop && m.owner == e + 1)) assign(e + 1, false);
+                    ImGui::PopID();
+                }
+                if (ImGui::Selectable(none.c_str(), m.prop)) assign(0, true);
+                ImGui::EndCombo();
+            }
+            g_labelPending = false;
+            helpMarker("Pick several meshes (Ctrl+click in the Scene list) to put them all in one character: clothes, hair, eyes, armour. The Rig builder fits its guides to them and binds them with the body.");
+        }
         subHeading("Mesh settings");
         lSliderInt("Subdivision", &m.subdivLevel, 0, 2);
         {

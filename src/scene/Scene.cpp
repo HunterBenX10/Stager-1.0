@@ -2494,11 +2494,12 @@ bool Scene::applySubdivision(int meshIndex) {
                 s0 += FS[f];
             }
         };
+        // the cage: the mesh's own edges, followed onto the smooth surface (Maya's smooth preview)
+        faceEdges(keepWire);
         for (int l = 0; l < m.subdivLevel; l++) {
             if (FV.size() * 4 > 16000000) { m.subdivLevel = l; break; }
             ccOnce(V, FS, FV, FP, colors, stride, cp);
-            if (l == 0) faceEdges(keepWire);
-            else {
+            {
                 // each kept edge a-b is now a-e-b: e is the one vertex joined to both
                 std::vector<uint32_t> E; faceEdges(E);
                 std::unordered_map<uint32_t, std::vector<uint32_t>> adj;
@@ -2534,7 +2535,7 @@ bool Scene::applySubdivision(int meshIndex) {
             I.insert(I.end(), perPart[p].begin(), perPart[p].end());
         }
         smoothNormals(V, I);
-        if (m.subdivLevel >= 2 && !keepWire.empty()) newWire.swap(keepWire);
+        if (m.subdivLevel >= 1 && !keepWire.empty()) newWire.swap(keepWire);
     } else {
         const int mode = m.subdivMode == 0 ? 0 : m.subdivMode;
         for (int l = 0; l < m.subdivLevel; l++) {
@@ -2542,6 +2543,7 @@ bool Scene::applySubdivision(int meshIndex) {
             loopOnce(V, I, colors, stride, cp, mode);
             for (MeshPart& p : parts) { p.indexStart *= 4; p.indexCount *= 4; }
         }
+        newWire = m.baseWireIndices;   // the cage's lines between its (smoothed) corners
     }
     computeTangents(V, I);
     // Keep the original tangent handedness / bitangent direction where it existed
