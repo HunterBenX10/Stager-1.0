@@ -14,7 +14,9 @@ static float g_bindFalloff = 4.0f;
 
 static int g_bindMaxInf = 4;
 static int g_bindSmooth = 8;      // passes of smoothing over the surface
-static int g_bindOneJoint = -1;   // a prop / accessory: every point on this one joint (a joint index), -1 = closest bones
+static int g_bindOneJoint = -1;
+static std::vector<char> g_bindMask;   // Bind to: these joints only (by joint index; empty = all)
+static bool g_bindChecked = false;   // a prop / accessory: every point on this one joint (a joint index), -1 = closest bones
 
 static int g_mirrorDir = 0;
 
@@ -91,6 +93,13 @@ bool bindSkin(App& app, int mi) {
     for (int t : js) if (!segDone.count(t) && !corJ.count(t) && has(t, "twist")) { const Vec3 p = jointWorld(app, sc.joints[t].node); segs.push_back({ t, p, p }); }
     if (segs.empty()) { app.message = "No joints to bind to."; return false; }
     // a prop (sword, hat, backpack...): rides on one joint, all of it
+    if (g_bindChecked && !g_bindMask.empty() && g_bindOneJoint < 0) {
+        // only the ticked joints take weight (their segments run to their children all the same)
+        std::vector<Seg> keep;
+        for (const Seg& sg : segs) if (sg.joint < (int)g_bindMask.size() && g_bindMask[sg.joint]) keep.push_back(sg);
+        if (keep.empty()) { app.message = "None of the ticked joints is on this character."; return false; }
+        segs.swap(keep);
+    }
     if (g_bindOneJoint >= 0 && jsSet.count(g_bindOneJoint)) { segs.clear(); segs.push_back({ g_bindOneJoint, jointWorld(app, sc.joints[g_bindOneJoint].node), jointWorld(app, sc.joints[g_bindOneJoint].node) }); }
     const int nV = (int)m.vertices.size();
     // left / right: a point clearly on one side never takes a joint clearly on the other
@@ -839,11 +848,13 @@ void ctrlWorldAligned(int i) {
     {
         // the drawing stays where it was in the world (a head box offset above the head stays above it)
         RigLook& lk = rigLook(i);
-        const Mat4 S = inverse(rotOnly(nw)) * rotOnly(oldW) * shapeMatrix(lk);
-        Mat4 Sx = S;
-        if (lk.spare3[0] > 0.5f) for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) Sx.m[r][k] = -Sx.m[r][k];
-        float trs[9]; matrixTRS(Sx, trs, 0);
-        for (int k = 0; k < 3; k++) { lk.off[k] = trs[k]; lk.rot[k] = trs[3 + k]; lk.scl[k] = std::max(0.02f, trs[6 + k]); }
+        const Mat4 D = inverse(rotOnly(nw)) * rotOnly(oldW);   // old axes -> new axes
+        const Vec3 o(lk.off[0], lk.off[1], lk.off[2]);
+        for (int r = 0; r < 3; r++) lk.off[r] = D.m[r][0] * o.x + D.m[r][1] * o.y + D.m[r][2] * o.z;
+        // a box: how far it reaches along each new axis (no Shape turn: a fresh rig's controls read 0 0 0)
+        float ns[3] = { 0, 0, 0 };
+        for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) ns[r] += std::fabs(D.m[r][k]) * lk.scl[k];
+        for (int k = 0; k < 3; k++) { lk.scl[k] = std::max(0.02f, ns[k]); lk.rot[k] = 0.0f; }
     }
     c.local = c.bindLocal = inverse(ctrlParentWorld(i)) * nw;
     rigControlWorlds();
@@ -1033,8 +1044,12 @@ void rigApply(App& app, std::vector<Mat4>& W) {
                     // (mirrored right side, a world-aligned hand control): turn it into that space
                     Mat4 Rc = R;
                     const int pc = g_rig.controls[ci].parent, pj = sc.nodeParents[j];
-                    if (pc >= 0 && pc < nC && pj >= 0) {
-                        const Mat4 M = inverse(rotOnly(g_rigX[pc].rest)) * rotOnly(sc.restWorld(pj));
+                    // the frame the control hangs in at rest: the joint it rides on (fingers riding the hand -
+                    // the same as the turn's own frame), else its parent control (which may be mirrored, the right side)
+                    const int fn = ctrlFollowNode(ci);
+                    if (pj >= 0 && (fn >= 0 || (pc >= 0 && pc < nC))) {
+                        const Mat4 CP = fn >= 0 ? rotOnly(sc.restWorld(fn)) : rotOnly(g_rigX[pc].rest);
+                        const Mat4 M = inverse(CP) * rotOnly(sc.restWorld(pj));
                         Rc = M * R * inverse(M);
                     }
                     const Vec3 p = (ctrlZero(ci) * g_rig.controls[ci].bindLocal).translation();
@@ -1922,6 +1937,55 @@ static void deleteControl(int i) {
     rigControlWorlds();
 }
 
+// The skeleton as a tree (Maya's outliner / influence list): fold arrows, side colours, a tick box per joint
+// that ticks its whole branch, a click that picks it. show: which joints to list (with their ancestors), or all.
+static int jointTree(App& app, int owner, std::vector<char>* ticks, int picked, const std::vector<char>* show, const std::vector<char>* bold) {
+    const Scene& sc = app.scene;
+    const int nJ = (int)sc.joints.size();
+    std::vector<std::vector<int>> kids(nJ);
+    std::vector<int> roots;
+    std::vector<char> vis(nJ, 0);
+    for (int j = 0; j < nJ; j++) {
+        if (sc.joints[j].owner != owner || sc.joints[j].node < 0) continue;
+        if (show && (j >= (int)show->size() || !(*show)[j])) continue;
+        for (int q = j; q >= 0 && !vis[q]; q = sc.joints[q].parent) vis[q] = 1;
+    }
+    for (int j = 0; j < nJ; j++) {
+        if (!vis[j]) continue;
+        const int p = sc.joints[j].parent;
+        if (p >= 0 && p < nJ && vis[p]) kids[p].push_back(j); else roots.push_back(j);
+    }
+    int clicked = -1;
+    static const ImVec4 sideCol[3] = { ImVec4(0.95f, 0.80f, 0.25f, 1), ImVec4(0.35f, 0.60f, 1.0f, 1), ImVec4(1.0f, 0.38f, 0.35f, 1) };
+    std::function<void(int, int)> setBranch = [&](int j, int v) { if (ticks && j < (int)ticks->size()) (*ticks)[j] = (char)v; for (int k : kids[j]) setBranch(k, v); };
+    std::function<void(int, int)> draw = [&](int j, int depth) {
+        ImGui::PushID(j);
+        if (ticks) {
+            bool t = j < (int)ticks->size() && (*ticks)[j];
+            if (ImGui::Checkbox("##t", &t)) setBranch(j, t ? 1 : 0);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Ticks / unticks this joint and everything under it");
+            ImGui::SameLine();
+        }
+        ImGuiTreeNodeFlags fl = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnDoubleClick;
+        if (kids[j].empty()) fl |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        if (depth < 4) fl |= ImGuiTreeNodeFlags_DefaultOpen;
+        if (j == picked) fl |= ImGuiTreeNodeFlags_Selected;
+        const bool dim = bold && (j >= (int)bold->size() || !(*bold)[j]);
+        ImVec4 col = sideCol[std::clamp(sc.joints[j].side, 0, 2)];
+        if (dim) col.w = 0.45f;
+        ImGui::PushStyleColor(ImGuiCol_Text, col);
+        const bool open = ImGui::TreeNodeEx("##n", fl, "%s", sc.joints[j].name.c_str());
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) clicked = j;
+        if (open && !kids[j].empty()) { for (int k : kids[j]) draw(k, depth + 1); ImGui::TreePop(); }
+        ImGui::PopID();
+    };
+    ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, ImGui::GetFontSize() * 0.8f);
+    for (int r : roots) draw(r, 0);
+    ImGui::PopStyleVar();
+    return clicked;
+}
+
 static void skinPaintPanel(App& app, Mesh& m, int mi) {
     Scene& sc = app.scene;
     subHeading("Paint weights");
@@ -1956,21 +2020,43 @@ static void skinPaintPanel(App& app, Mesh& m, int mi) {
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##jf", "Filter joints...", g_rigFilter, sizeof(g_rigFilter));
         ImGui::BeginChild("##influences", ImVec2(0, ImGui::GetFontSize() * 18), ImGuiChildFlags_Borders);
-        std::vector<float> total(m.boneNodes.size(), 0.0f);
-        for (const Vertex& v : m.vertices) for (int k = 0; k < 4; k++) if (v.bones[k] < total.size()) total[v.bones[k]] += v.weights[k];
-        std::string f = g_rigFilter;
-        std::transform(f.begin(), f.end(), f.begin(), ::tolower);
-        for (size_t b = 0; b < m.boneNodes.size(); b++) {
-            std::string n = m.boneNodes[b] >= 0 && m.boneNodes[b] < (int)sc.nodeNames.size() ? sc.nodeNames[m.boneNodes[b]] : "?";
-            std::string ln = n; std::transform(ln.begin(), ln.end(), ln.begin(), ::tolower);
-            if (!f.empty() && ln.find(f) == std::string::npos) continue;
-            ImGui::PushID((int)b);
-            char label[200];
-            snprintf(label, sizeof(label), "%s%s", n.c_str(), total[b] < 1e-4f ? "   (no weight)" : "");
-            if (ImGui::Selectable(label, app.paint.joint == (int)b)) { app.paint.joint = (int)b; if (!painting) startPaint(app, mi, 2); }
-            ImGui::PopID();
+        {
+            // the skeleton as a tree; the joints that carry weight in full colour, the rest dim. Picking one
+            // that isn't an influence yet adds it (Maya: Add Influence) so you can paint weight onto it.
+            const int owner = std::max(0, m.owner);
+            std::vector<float> total(m.boneNodes.size(), 0.0f);
+            for (const Vertex& v : m.vertices) for (int k = 0; k < 4; k++) if (v.bones[k] < total.size()) total[v.bones[k]] += v.weights[k];
+            std::vector<char> show(sc.joints.size(), 0), has(sc.joints.size(), 0);
+            std::string f = g_rigFilter;
+            std::transform(f.begin(), f.end(), f.begin(), ::tolower);
+            int pickedJ = -1;
+            for (size_t j = 0; j < sc.joints.size(); j++) {
+                const int node = sc.joints[j].node;
+                if (sc.joints[j].owner != owner || node < 0) continue;
+                std::string ln = sc.joints[j].name; std::transform(ln.begin(), ln.end(), ln.begin(), ::tolower);
+                show[j] = f.empty() || ln.find(f) != std::string::npos;
+                for (size_t b = 0; b < m.boneNodes.size(); b++) if (m.boneNodes[b] == node) { if (total[b] > 1e-4f) has[j] = 1; if ((int)b == app.paint.joint) pickedJ = (int)j; }
+            }
+            const int c = jointTree(app, owner, nullptr, pickedJ, &show, &has);
+            if (c >= 0) {
+                const int node = sc.joints[c].node;
+                int slot = -1;
+                for (size_t b = 0; b < m.boneNodes.size(); b++) if (m.boneNodes[b] == node) slot = (int)b;
+                if (slot < 0 && !m.boneNodes.empty() && m.boneNodes.size() < 65535) {
+                    // a new influence, bound where the mesh is bound: the same bind as its first influence
+                    const Mat4 g = sc.restWorld(m.boneNodes[0]) * m.geometryToBone[0];
+                    m.boneNodes.push_back(node);
+                    m.geometryToBone.push_back(inverse(sc.restWorld(node)) * g);
+                    m.boneBoxMin.clear(); m.boneBoxMax.clear();
+                    slot = (int)m.boneNodes.size() - 1;
+                    app.renderer.uploadMesh(sc, mi);
+                    showToast(app, sc.joints[c].name + " added as an influence - paint weight onto it");
+                }
+                if (slot >= 0) { app.paint.joint = slot; if (!painting) startPaint(app, mi, 2); }
+            }
         }
         ImGui::EndChild();
+        ImGui::TextDisabled("Dim joints have no weight on this mesh yet - pick one to paint onto it.");
     }
 }
 
@@ -2015,6 +2101,29 @@ void riggingWindow(App& app) {
                 lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
                 lSliderInt("Smoothing", &g_bindSmooth, 0, 30);
                 helpMarker("Falloff: how quickly a joint's pull fades. Smoothing: passes over the surface so weights blend.");
+                {
+                    // Bind to (Maya): every joint, or only the ones ticked in the tree (a branch ticks with its parent)
+                    const int owner = std::max(0, m.owner);
+                    int mode = g_bindChecked ? 1 : 0;
+                    const char* modes[] = { "All joints", "Ticked joints" };
+                    lCombo("Bind to", &mode, modes, 2);
+                    g_bindChecked = mode == 1;
+                    if (g_bindChecked) {
+                        if (g_bindMask.size() != sc.joints.size()) {
+                            g_bindMask.assign(sc.joints.size(), 0);
+                            for (size_t j = 0; j < sc.joints.size(); j++) {
+                                std::string ln = sc.joints[j].name; for (char& ch : ln) ch = (char)std::tolower((unsigned char)ch);
+                                g_bindMask[j] = sc.joints[j].owner == owner && ln.find("_end") == std::string::npos && ln.find("_cor") == std::string::npos;
+                            }
+                        }
+                        ImGui::BeginChild("##bindjoints", ImVec2(0, ImGui::GetFontSize() * 14), ImGuiChildFlags_Borders);
+                        jointTree(app, owner, &g_bindMask, -1, nullptr, nullptr);
+                        ImGui::EndChild();
+                        if (ImGui::SmallButton("Tick all")) for (size_t j = 0; j < sc.joints.size(); j++) g_bindMask[j] = sc.joints[j].owner == owner;
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Untick all")) std::fill(g_bindMask.begin(), g_bindMask.end(), 0);
+                    }
+                }
                 if (ImGui::Button("Bind to the skeleton", ImVec2(-FLT_MIN, 0))) { g_bindOneJoint = -1; bindSkin(app, mi); }
                 // props and accessories: rigid on one joint (a sword in the hand, a hat on the head)
                 {
