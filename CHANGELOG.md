@@ -1,6 +1,8 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Mirror weights fixed:** a mirrored point now takes the twin joint from the rig's own skeleton (it could take the file's same-named, unmoving joint, so the skin stretched back to the rest pose - the spikes at the foot); points with nothing across from them stay as they were; and the result is cleaned up (slivers under 1% dropped, every point adds up to 1).
+- **Skin weights folds into parts:** *Mirror weights*, *Bind*, *Attach to a joint (prop)*, *Paint weights* and *Correctives* open and close on their own. Mirror weights is always there (no mesh picked: every skinned mesh).
 - **Spine IK / FK is a real switch:** the COG has **IK** and **FK** buttons; only the set in use shows (FK: a circle per spine joint, the top one too; IK: mid and chest), and switching matches the other set to the pose (keyed when the spine's animated or Auto key is on). The FK chain no longer carries the IK controls. Rebuild rig for it (Spine controls: *IK / FK switch*).
 - **Front view / Side view** turn the camera square on without zooming out.
 - **Relax** eases the thumb in too (mostly at its base and middle, a little at its last joint).

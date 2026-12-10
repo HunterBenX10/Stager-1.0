@@ -465,9 +465,18 @@ static int mirrorWeights(App& app, int mi) {
         int node = m.boneNodes[b];
         std::string mn = mirrorJointName(sc.nodeNames[node]);
         if (mn == sc.nodeNames[node]) return b;
-        int other = -1;
+        // the twin in the same skeleton as this joint (a character can carry its file's own skeleton beside the
+        // rig's, with the same names: a twin from the other one never moves, and the skin would stretch to it)
+        auto rootOf = [&](int n) { while (n >= 0 && n < (int)sc.nodeParents.size() && sc.nodeParents[n] >= 0) n = sc.nodeParents[n]; return n; };
+        const int myRoot = rootOf(node);
+        int other = -1, anyTwin = -1;
         const int owner = std::max(0, m.owner);
-        for (const Joint& j : sc.joints) if (j.owner == owner && j.node >= 0 && sc.nodeNames[j.node] == mn) { other = j.node; break; }
+        for (const Joint& j : sc.joints) {
+            if (j.owner != owner || j.node < 0 || sc.nodeNames[j.node] != mn) continue;
+            if (anyTwin < 0) anyTwin = j.node;
+            if (rootOf(j.node) == myRoot) { other = j.node; break; }
+        }
+        if (other < 0) other = nodeSlot.count(anyTwin) ? anyTwin : -1;   // a twin of another skeleton only if the mesh already uses it
         if (other < 0) return b;
         auto it = nodeSlot.find(other);
         if (it != nodeSlot.end()) return it->second;
@@ -522,11 +531,21 @@ static int mirrorWeights(App& app, int mi) {
                 if (it == grid.end()) continue;
                 for (int c : it->second) { float d = length(P[c] - q); if (d < bd) { bd = d; best = c; } }
             }
-        if (best < 0) continue;
+        if (best < 0 || bd > 2.5f * cell) continue;   // nothing on the other side here (a one-sided part): leave it
         Vertex& o = out[v];
         const Vertex& src = m.vertices[best];
         for (int k = 0; k < 4; k++) { o.bones[k] = (uint16_t)(src.weights[k] > 0 ? mirrorSlot(src.bones[k]) : 0); o.weights[k] = src.weights[k]; }
         changed++;
+    }
+    // clean-up (Maya mirrors then you prune and normalise): drop slivers under 1%, merge a joint listed twice,
+    // and make every point add up to 1
+    for (Vertex& o : out) {
+        for (int k = 0; k < 4; k++) for (int q = k + 1; q < 4; q++)
+            if (o.weights[k] > 0 && o.weights[q] > 0 && o.bones[k] == o.bones[q]) { o.weights[k] += o.weights[q]; o.weights[q] = 0; }
+        float sum = 0;
+        for (int k = 0; k < 4; k++) { if (o.weights[k] < 0.01f) o.weights[k] = 0; sum += o.weights[k]; }
+        if (sum <= 0) continue;
+        for (int k = 0; k < 4; k++) { o.weights[k] /= sum; if (o.weights[k] == 0) o.bones[k] = 0; }
     }
     for (size_t v = 0; v < nv; v++) for (int k = 0; k < 4; k++) { m.vertices[v].bones[k] = out[v].bones[k]; m.vertices[v].weights[k] = out[v].weights[k]; }
     m.edited = true;
@@ -2387,10 +2406,36 @@ static int jointTree(App& app, int owner, std::vector<char>* ticks, int picked, 
     return clicked;
 }
 
+// Mirror weights (Maya: Mirror Skin Weights): one side's weights onto the other, joints swapped (_l / _r).
+// Always shown under the mesh list: with no mesh picked it mirrors every skinned mesh.
+static void mirrorWeightsRow(App& app, int mi) {
+    Scene& sc = app.scene;
+    if (!subFold("Mirror weights", false)) return;
+    // the character's left: +X when it faces +Z, -X when it faces -Z
+    const bool leftIsPlusX = g_rigForward.z >= 0;
+    static bool allMeshes = false;
+    const bool picked = mi >= 0 && mi < (int)sc.meshes.size() && sc.meshes[mi].skinned;
+    const bool all = allMeshes || !picked;
+    auto run = [&](bool leftToRight) {
+        g_mirrorDir = (leftToRight == leftIsPlusX) ? 0 : 1;   // 0: +X side copied onto -X
+        int n = 0, meshes = 0;
+        const int owner = picked ? sc.meshes[mi].owner : -999;
+        if (all) { for (int k = 0; k < (int)sc.meshes.size(); k++) if (sc.meshes[k].skinned && !sc.meshes[k].deleted && (owner == -999 || sc.meshes[k].owner == owner)) { n += mirrorWeights(app, k); meshes++; } }
+        else { n = mirrorWeights(app, mi); meshes = 1; }
+        showToast(app, std::string("Mirrored ") + (leftToRight ? "left to right" : "right to left") + ": " + std::to_string(n) + " points on " + std::to_string(meshes) + " mesh(es)");
+    };
+    const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (ImGui::Button("Left -> Right", ImVec2(bw, 0))) run(true);
+    ImGui::SameLine();
+    if (ImGui::Button("Right -> Left", ImVec2(bw, 0))) run(false);
+    if (picked) lCheckbox("Every skinned mesh", &allMeshes);
+    else ImGui::TextDisabled("No mesh picked: mirrors every skinned mesh.");
+    helpMarker("Copies the weights from one side of the character onto the other - each point takes its mirror twin's weights, with the joints swapped (_l <-> _r, Left <-> Right). The middle line is the hips.");
+}
+
 static void skinPaintPanel(App& app, Mesh& m, int mi) {
     Scene& sc = app.scene;
-    subHeading("Paint weights");
-    {
+    if (subFold("Paint weights", true)) {
         const bool painting = app.paint.active && app.paint.target == 2 && app.paint.mesh == mi;
         if (ImGui::Button(painting ? "Done painting (Enter)" : "Paint skin weights", ImVec2(-FLT_MIN, 0))) { if (painting) endPaint(app); else startPaint(app, mi, 2); }
         const char* ops[] = { "Replace", "Add", "Scale", "Smooth" };
@@ -2411,26 +2456,6 @@ static void skinPaintPanel(App& app, Mesh& m, int mi) {
             app.renderer.uploadMesh(sc, mi); m.edited = true;
         }
         ImGui::SameLine(); if (ImGui::Button("Prune < 0.01")) pruneWeights(app, mi, 0.01f);
-        // mirror (Maya: Mirror Skin Weights): one side's weights onto the other, joint names swapped (_l / _r)
-        subHeading("Mirror weights");
-        {
-            // the character's left: +X when it faces +Z, -X when it faces -Z
-            const bool leftIsPlusX = g_rigForward.z >= 0;
-            static bool allMeshes = false;
-            auto run = [&](bool leftToRight) {
-                g_mirrorDir = (leftToRight == leftIsPlusX) ? 0 : 1;   // 0: +X side copied onto -X
-                int n = 0, meshes = 0;
-                if (allMeshes) { for (int k = 0; k < (int)sc.meshes.size(); k++) if (sc.meshes[k].skinned && !sc.meshes[k].deleted && sc.meshes[k].owner == m.owner) { n += mirrorWeights(app, k); meshes++; } }
-                else { n = mirrorWeights(app, mi); meshes = 1; }
-                showToast(app, std::string("Mirrored ") + (leftToRight ? "left to right" : "right to left") + ": " + std::to_string(n) + " points on " + std::to_string(meshes) + " mesh(es)");
-            };
-            if (ImGui::Button("Left -> Right")) run(true);
-            ImGui::SameLine();
-            if (ImGui::Button("Right -> Left")) run(false);
-            ImGui::SameLine();
-            ImGui::Checkbox("Every skinned mesh", &allMeshes);
-            helpMarker("Copies the weights from one side of the character onto the other - each point takes its mirror twin's weights, with the joints swapped (_l <-> _r, Left <-> Right). The middle line is the hips.");
-        }
         // influences
         ImGui::Spacing();
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -2472,11 +2497,11 @@ static void skinPaintPanel(App& app, Mesh& m, int mi) {
             }
         }
         ImGui::EndChild();
-        // the corrective joints' ranges (the one picked above, if it's a _cor joint)
-        subHeading("Correctives");
-        correctivesPanel(app, app.paint.joint >= 0 && app.paint.joint < (int)m.boneNodes.size() ? m.boneNodes[app.paint.joint] : -1);
         ImGui::TextDisabled("Dim joints have no weight on this mesh yet - pick one to paint onto it.");
     }
+    // the corrective joints' ranges (the one picked in the joint list, if it's a _cor joint)
+    if (subFold("Correctives", false))
+        correctivesPanel(app, app.paint.joint >= 0 && app.paint.joint < (int)m.boneNodes.size() ? m.boneNodes[app.paint.joint] : -1);
 }
 
 void riggingWindow(App& app) {
@@ -2507,6 +2532,7 @@ void riggingWindow(App& app) {
             }
             ImGui::EndChild();
         }
+        mirrorWeightsRow(app, mi);
         if (mi < 0 || mi >= (int)sc.meshes.size()) {
             ImGui::TextDisabled("Pick a mesh above to bind it or paint its weights.");
             ImGui::TextDisabled("(Build rig binds a new skeleton's skin for you.)");
@@ -2516,6 +2542,7 @@ void riggingWindow(App& app) {
             ImGui::SameLine();
             ImGui::TextDisabled(m.skinned ? "(skinned, %zu joints)" : "(not skinned)", m.boneNodes.size());
             if (!m.skinned) {
+              if (subFold("Bind", true)) {
                 lSliderInt("Max influences", &g_bindMaxInf, 1, 4);
                 lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
                 lSliderInt("Smoothing", &g_bindSmooth, 0, 30);
@@ -2544,8 +2571,9 @@ void riggingWindow(App& app) {
                     }
                 }
                 if (ImGui::Button("Bind to the skeleton", ImVec2(-FLT_MIN, 0))) { g_bindOneJoint = -1; bindSkin(app, mi); }
+              }
                 // props and accessories: rigid on one joint (a sword in the hand, a hat on the head)
-                {
+                if (subFold("Attach to a joint (prop)", false)) {
                     static int pick = -1;
                     const int owner = std::max(0, m.owner);
                     const char* cur = pick >= 0 && pick < (int)sc.joints.size() && sc.joints[pick].node >= 0 ? sc.nodeNames[sc.joints[pick].node].c_str() : "Choose a joint";

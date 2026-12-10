@@ -385,6 +385,17 @@ void endSection() {
     ImGui::Spacing();
 }
 
+bool subFold(const char* text, bool defaultOpen) {
+    if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.20f, 0.20f, 0.21f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.25f, 0.25f, 0.26f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.25f, 0.25f, 0.26f, 1.0f));
+    const bool open = ImGui::TreeNodeEx(text, ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_NoTreePushOnOpen | (defaultOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0));
+    ImGui::PopStyleColor(3);
+    if (g_fontBold) ImGui::PopFont();
+    return open;
+}
+
 void subHeading(const char* text) {
     if (g_fontBold) ImGui::PushFont(g_fontBold, 0.0f);
     ImGui::SeparatorText(text);

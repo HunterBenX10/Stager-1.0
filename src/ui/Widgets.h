@@ -104,6 +104,8 @@ void eyedropperUpdate();
 bool beginSection(const char* label, bool defaultOpen = true);
 void endSection();
 void subHeading(const char* text);
+// a sub-section that folds (arrow + bold title, a flat band): true while open; remembers its state
+bool subFold(const char* text, bool defaultOpen);
 void lightUI(const char* name, const char* tip, LightSettings& l);
 void iconTip(const char* tip);
 bool toolDropdown(const char* label, const char* popupId, const char* tip);
