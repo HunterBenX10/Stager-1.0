@@ -954,7 +954,9 @@ static void rbBuild(App& app) {
             std::string nm = seg + "_twist_0" + std::to_string(k) + side;
             int n = mk(nm, a, pa + (pb - pa) * t, pb, mode == 0 ? UP : UP);
             if (n < 0) continue;
-            RigTwist tw; tw.node = n; tw.start = node[a]; tw.end = node[b]; tw.t = mode == 0 ? t : t; tw.mode = mode;
+            // mode 1 (upper arm / thigh): t is how much of the roll it lets through - the first none (it holds the
+            // shoulder still), the last most; mode 0 (forearm / shin): how much of the hand's / foot's twist it takes
+            RigTwist tw; tw.node = n; tw.start = node[a]; tw.end = node[b]; tw.t = mode == 0 ? t : (float)(k - 1) / std::max(1, count); tw.mode = mode;
             tw.restLocal = inverse(sc.restWorld(node[a])) * sc.restWorld(n);
             twists.push_back(tw);
         }
@@ -1120,6 +1122,13 @@ static void rbBuild(App& app) {
                     RigTwist tw; tw.node = j.node; tw.start = a; tw.end = b; tw.t = std::max(0.05f, t); tw.mode = sg.mode;
                     tw.restLocal = inverse(restW[a]) * restW[j.node];
                     twists.push_back(tw);
+                }
+                if (sg.mode == 1) {
+                    // the upper arm's / thigh's twists by their order: the first holds the top still
+                    std::vector<RigTwist*> mine;
+                    for (RigTwist& q : twists) if (q.start == a && q.end == b) mine.push_back(&q);
+                    std::sort(mine.begin(), mine.end(), [](const RigTwist* x, const RigTwist* y) { return x->t < y->t; });
+                    for (size_t q = 0; q < mine.size(); q++) mine[q]->t = (float)q / std::max<size_t>(1, mine.size());
                 }
             }
         }

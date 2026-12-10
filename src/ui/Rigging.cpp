@@ -84,9 +84,23 @@ bool bindSkin(App& app, int mi) {
                 if (u > 0.02f && u < 0.98f && length(p - (a + d * u)) < 0.15f * std::sqrt(L2)) along.push_back({ u, t });
             }
             std::sort(along.begin(), along.end());
-            int owner = j; Vec3 from = a;
-            for (auto& [u, t] : along) { const Vec3 p = jointWorld(app, sc.joints[t].node); segs.push_back({ owner, from, p }); owner = t; from = p; segDone.insert(t); }
-            segs.push_back({ owner, from, e });
+            // an upper arm / thigh (its twist joints hold the shoulder / hip still): the slice at the shoulder
+            // belongs to the first twist joint, the next to the next, and the one at the elbow to the bone
+            // itself - so rolling the arm turns the elbow end and fades out toward the shoulder (like Unreal's
+            // upperarm_twist_01 at the top). A forearm / shin: the bone at the elbow, the twists toward the wrist.
+            const bool holdsTop = has(j, "upperarm") || has(j, "UpperArm") || has(j, "thigh") || has(j, "Thigh") || has(j, "UpLeg");
+            if (holdsTop && !along.empty()) {
+                Vec3 from = a;
+                for (size_t q = 0; q < along.size(); q++) {
+                    const Vec3 p = jointWorld(app, sc.joints[along[q].second].node);
+                    segs.push_back({ along[q].second, from, p }); from = p; segDone.insert(along[q].second);
+                }
+                segs.push_back({ j, from, e });
+            } else {
+                int owner = j; Vec3 from = a;
+                for (auto& [u, t] : along) { const Vec3 p = jointWorld(app, sc.joints[t].node); segs.push_back({ owner, from, p }); owner = t; from = p; segDone.insert(t); }
+                segs.push_back({ owner, from, e });
+            }
             any = true;
         }
         if (!any) segs.push_back({ j, a, a });
