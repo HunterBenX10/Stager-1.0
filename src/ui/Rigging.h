@@ -53,3 +53,5 @@ void poleFollowsFoot(int ik, int cog);
 void ctrlOffsetWorld(int i, const Vec3& w);
 void rigMirrorBehavior(int first);
 void rigFreezeOffsets(int first);
+void rigSetHinges(App& app, int first);
+void hingeLimit(int i, Mat4& local);

@@ -175,7 +175,12 @@ std::vector<ChanInfo> objectChannels(const std::string& obj) {
     else if (obj == "cam") { add("tx", "Aim X"); add("ty", "Aim Y"); add("tz", "Aim Z"); add("yaw", "Orbit"); add("pitch", "Tilt"); add("dist", "Distance"); add("focal", "Lens (mm)"); add("focus", "Focus distance"); add("shake", "Shake"); }
     else if (obj == "char" || obj.rfind("mesh:", 0) == 0 || obj.rfind("extra:", 0) == 0 || obj.rfind("ctrl:", 0) == 0) {
         add("tx", "Translate X"); add("ty", "Translate Y"); add("tz", "Translate Z");
-        add("rx", "Rotate X"); add("ry", "Rotate Y"); add("rz", "Rotate Z");
+        // a hinge (elbow, knee) turns about one axis only: the others aren't listed or keyed
+        int hinge = 0;
+        if (obj.rfind("ctrl:", 0) == 0) { const int ci = atoi(obj.c_str() + 5); if (ci >= 0 && ci < (int)g_rigLook.size()) hinge = (int)std::lround(g_rigLook[ci].spare3[1]); }
+        if (hinge == 0 || hinge == 1) add("rx", "Rotate X");
+        if (hinge == 0 || hinge == 2) add("ry", "Rotate Y");
+        if (hinge == 0 || hinge == 3) add("rz", "Rotate Z");
         add("sx", "Scale X"); add("sy", "Scale Y"); add("sz", "Scale Z");
         if (obj.rfind("ctrl:", 0) == 0) {
             int i = atoi(obj.c_str() + 5);

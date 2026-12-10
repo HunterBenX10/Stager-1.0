@@ -1484,6 +1484,7 @@ static void rbBuild(App& app) {
     // right side behaves as the mirror of the left (both arms out with the same rotation)
     rigMirrorBehavior(firstCtrl);
     rigLookPolish(app, H);
+    rigSetHinges(app, firstCtrl);   // elbows and knees bend about one axis
     rigFreezeOffsets(firstCtrl);   // offset groups: every control starts at 0 0 0
     // remember every control's rest (this character's new ones), and whose they are
     rigControlWorlds();
@@ -1565,6 +1566,7 @@ void rbMatchFKtoIK(App& app, int ik) {
         rigControlWorlds();
         Mat4 want = app.nodeWorld[nodes[k]] * inverse(g_rig.controls[f].offset);
         g_rig.controls[f].local = inverse(ctrlParentWorld(f)) * want;
+        hingeLimit(f, g_rig.controls[f].local);
         rigControlWorlds();
     }
     rx(ik).ikfk = 0.0f;

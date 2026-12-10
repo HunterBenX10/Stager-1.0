@@ -425,6 +425,57 @@ Mat4 ctrlParentWorld(int i) {
     return (pr == g_ctrlPre.end() ? ctrlParentWorldRaw(i) : ctrlParentWorldRaw(i) * pr->second) * ctrlZero(i);
 }
 
+static int continuingChild(const Scene& sc, const std::vector<Mat4>& W, int node);
+// Hinges: the elbow's and knee's FK controls turn about one of their axes only - the one the joint bends
+// about (from the arm's / leg's own bend, or square to the facing when it's straight). Stored as 1..3 (X..Z).
+void rigSetHinges(App& app, int first) {
+    const Scene& sc = app.scene;
+    rigControlWorlds();
+    for (int i = std::max(0, first); i < (int)g_rig.controls.size(); i++) {
+        const RigControl& c = g_rig.controls[i];
+        if (c.joint < 0 || c.ikUpper >= 0 || i >= (int)g_rigX.size() || g_rigX[i].kind != 0) continue;
+        std::string jl = sc.nodeNames[c.joint]; for (char& ch : jl) ch = (char)std::tolower((unsigned char)ch);
+        const bool arm = jl.find("lowerarm") != std::string::npos || jl.find("forearm") != std::string::npos || jl.find("elbow") != std::string::npos;
+        const bool leg = jl.find("calf") != std::string::npos || jl.find("shin") != std::string::npos || jl.find("knee") != std::string::npos || jl.find("lowerleg") != std::string::npos;
+        if ((!arm && !leg) || jl.find("twist") != std::string::npos || jl.find("_cor") != std::string::npos) continue;
+        const int par = sc.nodeParents[c.joint], ch = continuingChild(sc, app.nodeWorld, c.joint);
+        if (par < 0 || ch < 0) continue;
+        const Vec3 pj = app.nodeWorld[c.joint].translation();
+        const Vec3 up = pj - app.nodeWorld[par].translation(), dn = app.nodeWorld[ch].translation() - pj;
+        Vec3 h = cross(up, dn);
+        if (length(h) < 0.05f * length(up) * length(dn)) h = cross(dn, leg ? g_rigForward : g_rigForward * -1.0f);
+        if (length(h) < 1e-6f) continue;
+        h = normalize(h);
+        const Mat4 R = rotOnly(g_ctrlWorld[i]);
+        int best = 0; float bv = -1;
+        for (int k = 0; k < 3; k++) { const float v = std::fabs(R.m[0][k] * h.x + R.m[1][k] * h.y + R.m[2][k] * h.z); if (v > bv) { bv = v; best = k; } }
+        rigLook(i).spare3[1] = (float)(best + 1);
+    }
+}
+
+// A hinge control's turn kept to its one axis (the rest of a turn dropped: swing-twist about that axis)
+void hingeLimit(int i, Mat4& local) {
+    if (i < 0 || i >= (int)g_rigLook.size()) return;
+    const int k = (int)std::lround(g_rigLook[i].spare3[1]) - 1;
+    if (k < 0 || k > 2) return;
+    // rotation part as a quaternion, keep its twist about axis k
+    const Mat4 R = rotOnly(local);
+    float w = std::sqrt(std::max(0.0f, 1.0f + R.m[0][0] + R.m[1][1] + R.m[2][2])) * 0.5f;
+    float q[3] = { 0, 0, 0 };
+    if (w > 1e-4f) { q[0] = (R.m[2][1] - R.m[1][2]) / (4 * w); q[1] = (R.m[0][2] - R.m[2][0]) / (4 * w); q[2] = (R.m[1][0] - R.m[0][1]) / (4 * w); }
+    else { q[k] = 1.0f; }
+    const float tw = q[k], tn = std::sqrt(w * w + tw * tw);
+    float ang = 0;
+    if (tn > 1e-6f) ang = 2.0f * std::atan2(tw, w);
+    Vec3 ax(0, 0, 0); (&ax.x)[k] = 1.0f;
+    Mat4 nr = rotAxisAngle(ax, ang);
+    // keep the scale it had
+    for (int col = 0; col < 3; col++) {
+        const float s = std::sqrt(local.m[0][col] * local.m[0][col] + local.m[1][col] * local.m[1][col] + local.m[2][col] * local.m[2][col]);
+        for (int r = 0; r < 3; r++) local.m[r][col] = nr.m[r][col] * s;
+    }
+}
+
 // Freeze (Maya: offset groups): each of these controls' rest becomes its zero, so its channels read 0 0 0
 // at the bind pose and keys are offsets from it. Face, bend and curve controls keep their own scheme.
 void rigFreezeOffsets(int first) {
@@ -1512,6 +1563,7 @@ static void autoRig(App& app) {
         for (int n : rest) addControl(app, n, 2, 0, H * 0.03f);
     }
     rigLookPolish(app, H / std::max(0.1f, g_arSize));
+    rigSetHinges(app, 0);
     rigFreezeOffsets(0);
     g_rig.on = true;
     app.settings.showJoints = false;
@@ -1651,12 +1703,16 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         toGL(g_ctrlWorld[g_rig.sel], m16);
         ImGuizmo::PushID(4242);
         // World / Object (toolbar): rotate and move along the world's axes or the control's own; scale is always its own
-        const bool core = app.gizmoOp == 1 && !g_editShape && hovered && !ImGuizmo::IsUsing() && freeRotateCore(app, cam, origin, g_ctrlWorld[g_rig.sel]);
+        const int hingeK = g_rig.sel < (int)g_rigLook.size() ? (int)std::lround(g_rigLook[g_rig.sel].spare3[1]) : 0;
+        const bool hinge = hingeK >= 1 && hingeK <= 3 && app.gizmoOp == 1;
+        if (hinge) op = hingeK == 1 ? ImGuizmo::ROTATE_X : hingeK == 2 ? ImGuizmo::ROTATE_Y : ImGuizmo::ROTATE_Z;
+        const bool core = app.gizmoOp == 1 && !hinge && !g_editShape && hovered && !ImGuizmo::IsUsing() && freeRotateCore(app, cam, origin, g_ctrlWorld[g_rig.sel]);
         if (core) ImGuizmo::Enable(false);
-        bool changed = !g_editShape && ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp == 2 ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16);
+        // a hinge's one ring is on its own axis (world axes would mean nothing for it)
+        bool changed = !g_editShape && ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp == 2 || hinge ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16);
         if (core) ImGuizmo::Enable(true);
         bool freeBusy = false;
-        if (!changed && app.gizmoOp == 1 && !g_editShape) {
+        if (!changed && app.gizmoOp == 1 && !g_editShape && !hinge) {
             Mat4 w = fromGL(m16);
             if (freeRotate(app, dl, cam, origin, w, 2, hovered, !core && (ImGuizmo::IsUsing() || ImGuizmo::IsOver()), freeBusy)) { toGL(w, m16); changed = true; }
         }
@@ -1665,6 +1721,7 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
             const Mat4 w0 = g_ctrlWorld[g_rig.sel];
             Mat4 pw = ctrlParentWorld(g_rig.sel);
             c.local = inverse(pw) * nw;
+            hingeLimit(g_rig.sel, c.local);
             rigControlWorlds();
             // the other picked controls: the same move, or the same turn about their own pivots
             if (!g_rigMulti.empty()) {
