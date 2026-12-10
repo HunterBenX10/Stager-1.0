@@ -787,15 +787,22 @@ static void rbCentreInMesh(App& app) {
     app.message = std::to_string(moved) + " guides centred in the mesh (Shift-click Fit to mesh to place them all again).";
 }
 
+static bool g_rbFrameNextView = false;
 static void rbView(App& app, int which) {
     setActiveOrbit(app);
     if (which == 2) { app.orthoView = false; app.orthoAxis = -1; return; }
+    // turns the camera square on to the front / side and keeps how close it is (only the first look at
+    // fresh guides frames them: rbView(app, 0, true))
+    const bool frame = g_rbFrameNextView;
+    g_rbFrameNextView = false;
     app.orbit.yaw = which == 0 ? 0.0f : 90.0f; app.orbit.pitch = 0.0f;
     app.orthoView = true; app.orthoAxis = which == 0 ? 4 : 0;
-    Vec3 mn(1e30f, 1e30f, 1e30f), mx(-1e30f, -1e30f, -1e30f);
-    for (const RBGuide& g : g_rb.g) { mn = vmin(mn, g.pos); mx = vmax(mx, g.pos); }
-    if (!g_rb.g.empty()) frameBox(app, mn, mx);
-    app.orbit.yaw = which == 0 ? 0.0f : 90.0f; app.orbit.pitch = 0.0f;
+    if (frame) {
+        Vec3 mn(1e30f, 1e30f, 1e30f), mx(-1e30f, -1e30f, -1e30f);
+        for (const RBGuide& g : g_rb.g) { mn = vmin(mn, g.pos); mx = vmax(mx, g.pos); }
+        if (!g_rb.g.empty()) frameBox(app, mn, mx);
+        app.orbit.yaw = which == 0 ? 0.0f : 90.0f; app.orbit.pitch = 0.0f;
+    }
 }
 
 // Build
@@ -1540,7 +1547,7 @@ static void rbBuild(App& app) {
                 rigControlWorlds();
                 g_rig.controls[c].local = g_rig.controls[c].bindLocal = inverse(g_ctrlWorld[p]) * w;
             };
-            reparent(mid, fkc[fkc.size() / 2 > 0 ? fkc.size() / 2 - 1 : 0]); reparent(chestC, fkc.back());
+            (void)reparent;   // IK / FK switch: the FK chain and the IK controls each hang from the COG on their own
         }
     } else {
         for (size_t k = 1; k < spineNames.size(); k++) {
@@ -2054,7 +2061,7 @@ void rigBuilderPanel(App& app) {
     const float w3 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
     if (fileMode) ImGui::BeginDisabled();
     if (ImGui::Button(g_rb.g.empty() ? "Start guides" : "Fit to mesh", ImVec2(w3, 0))) {
-        if (g_rb.g.empty()) { rbRegenerate(); rbFit(app); g_rb.editing = true; g_rb.show = true; rbView(app, 0); }
+        if (g_rb.g.empty()) { rbRegenerate(); rbFit(app); g_rb.editing = true; g_rb.show = true; g_rbFrameNextView = true; rbView(app, 0); }
         else if (ImGui::GetIO().KeyShift) { rbFit(app); g_rb.editing = true; g_rb.show = true; }
         else { rbCentreInMesh(app); g_rb.editing = true; g_rb.show = true; }
     }
@@ -2120,10 +2127,10 @@ void rigBuilderPanel(App& app) {
                 if (m.type == RBSpine) {
                     changed |= ImGui::SliderInt("Spine joints", &m.count, 1, 6);
                     int sm = std::min<int>(m.spineMode, 2);
-                    const char* modes[] = { "FK", "IK", "FK + IK" };
+                    const char* modes[] = { "FK", "IK", "IK / FK switch" };
                     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
                     if (ImGui::Combo("Spine controls", &sm, modes, 3)) m.spineMode = (uint8_t)sm;
-                    ImGui::SetItemTooltip("FK: a control per spine joint.\nIK: hips / mid / chest on a curve.\nFK + IK: FK controls that carry the IK ones (turn the FK for big arcs, the IK to place the chest).");
+                    ImGui::SetItemTooltip("FK: a control per spine joint.\nIK: hips / mid / chest on a curve.\nIK / FK switch: both sets, switched on the COG (like the arms) - the pose carries over when you switch.");
                 }
                 if (m.type == RBNeck) changed |= ImGui::SliderInt("Neck joints", &m.count, 1, 4);
                 if (m.type == RBArm || m.type == RBLeg) {

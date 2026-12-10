@@ -3,6 +3,8 @@
 #include "StagerApp.h"
 
 static void rigControlsPanel(App& app);
+struct RigSpineIK;
+static void spineSwitch(App& app, const RigSpineIK& sp, bool toFK);
 static void correctivesPanel(App& app, int pickedNode);
 static void addControlPanel(App& app);
 static void quickAutoRigPanel(App& app);
@@ -1021,6 +1023,8 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
             // each finger's own curl on top (thumb, index, middle, ring, pinky)
             const int slot = thumb ? 0 : std::min(4, 1 + fi);
             float curl = thumb ? (a.fist + a.fingerCurl[0]) * 5.0f : (a.fist + a.fingerCurl[slot]) * 9.0f + a.relax * (1.5f + 3.5f * t);
+            // relax: the thumb eases in too - mostly at its base and middle, only a little at its last joint
+            if (thumb) curl += a.relax * (k == 0 ? 1.2f : k == 1 ? 2.0f : 0.7f);
             // cup: the hand round a ball - every joint of each finger curves a little (at 10: about 30 / 35 / 25
             // degrees, the outer fingers a touch more), so the fingertips meet the ball's surface
             if (!thumb) curl += a.cup * (k == 0 ? 3.0f * (0.85f + 0.3f * t) : k == 1 ? 3.5f : 2.5f);
@@ -1033,6 +1037,11 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
                 const float sgn = dot(cross(h.n, b), h.side) >= 0 ? 1.0f : -1.0f;
                 const float spr = a.spread * 2.0f + (thumb ? 0.0f : std::max(0.0f, a.cup) * 0.5f);
                 R = rotAxisAngle(h.n, spr * w * sgn * deg) * R;
+                if (thumb && std::fabs(a.relax) > 1e-4f) {
+                    // relaxed, the thumb also drifts a little in toward the palm
+                    const float s2 = dot(cross(h.D, b), h.n) >= 0 ? 1.0f : -1.0f;
+                    R = rotAxisAngle(h.D, a.relax * 1.2f * s2 * deg) * R;
+                }
                 if (thumb && std::fabs(a.cup) > 1e-4f) {
                     // the thumb swings round under the ball to face the fingers
                     const float s2 = dot(cross(h.D, b), h.n) >= 0 ? 1.0f : -1.0f;
@@ -1232,8 +1241,8 @@ static void applySpineIK(App& app, std::vector<Mat4>& W, const RigSpineIK& sp, s
             Mat4 rot;
             int f = -1;
             for (int i = 0; i < (int)g_rig.controls.size() && i < (int)g_rigX.size(); i++) if (g_rigX[i].sub == 3 && g_rigX[i].kind == 0 && g_rigX[i].joint2 == j) { f = i; break; }
-            if (k == n - 1) rot = rotOnly(C);
-            else if (f >= 0) rot = rotOnly(g_ctrlWorld[f]) * inverse(rotOnly(g_rigX[f].rest)) * rotOnly(sc.restWorld(j));
+            if (f >= 0) rot = rotOnly(g_ctrlWorld[f]) * inverse(rotOnly(g_rigX[f].rest)) * rotOnly(sc.restWorld(j));
+            else if (k == n - 1) rot = rotOnly(C);
             else rot = rotOnly(W[pj]) * inverse(rotOnly(sc.restWorld(pj))) * rotOnly(sc.restWorld(j));
             const Vec3 pos = W[pj].transformPoint((inverse(sc.restWorld(pj)) * sc.restWorld(j)).translation());
             Mat4 nw = rot; nw.m[0][3] = pos.x; nw.m[1][3] = pos.y; nw.m[2][3] = pos.z;
@@ -2026,10 +2035,14 @@ void rigModeHidden(std::vector<char>& hid) {
         if (x.ikfk >= 0.999f) { for (int f : x.fk) if (f >= 0 && f < nC) hid[f] = 1; }
         else if (x.ikfk <= 0.001f) { hid[i] = 1; const int p = g_rig.controls[i].pole; if (p >= 0 && p < nC) hid[p] = 1; }
     }
-    // a spine switched to FK: its IK mid control hides
-    for (const RigSpineIK& sp : g_spineIKs) {
+    // a spine with both sets: FK shows its FK circles, IK its mid and chest (the hips stay either way)
+    bool anyFKChain = false;
+    for (int i = 0; i < nC && i < (int)g_rigX.size(); i++) if (g_rigX[i].sub == 3 && g_rigX[i].kind == 0) anyFKChain = true;
+    if (anyFKChain) for (const RigSpineIK& sp : g_spineIKs) {
         const int cg = spineCog(sp);
-        if (cg >= 0 && cg < (int)g_rigLook.size() && g_rigLook[cg].spare2[0] > 0.5f && sp.mid >= 0 && sp.mid < nC) hid[sp.mid] = 1;
+        const bool fk = cg >= 0 && cg < (int)g_rigLook.size() && g_rigLook[cg].spare2[0] > 0.5f;
+        if (fk) { if (sp.mid >= 0 && sp.mid < nC) hid[sp.mid] = 1; if (sp.chest >= 0 && sp.chest < nC) hid[sp.chest] = 1; }
+        else for (int i = 0; i < nC && i < (int)g_rigX.size(); i++) if (g_rigX[i].sub == 3 && g_rigX[i].kind == 0) { for (int j : sp.joints) if (g_rigX[i].joint2 == j) hid[i] = 1; }
     }
 }
 
@@ -2990,11 +3003,20 @@ void rigControlProperties(App& app) {
         bool hasFK = false;
         for (int q = 0; q < (int)g_rigX.size(); q++) if (g_rigX[q].sub == 3 && g_rigX[q].kind == 0) hasFK = true;
         int mode = sl.spare2[0] > 0.5f ? 1 : 0;
-        const char* modes[] = { "IK", "FK" };
         if (hasFK) {
-            if (lCombo("Spine", &mode, modes, 2)) { sl.spare2[0] = (float)mode; app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(i) + ".spineFK", app.time); }
-            helpMarker("IK: hips, mid and chest bend the spine as a curve. FK: the spine circles turn it joint by joint (the mid hides).");
-        } else { leftLabel("Spine"); ImGui::TextDisabled("IK (Rebuild with Spine controls: FK + IK to switch)"); g_labelPending = false; }
+            // two buttons, the one in use lit (like the arms' IK / FK): switching carries the pose over
+            leftLabel("Spine");
+            const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+            for (int b = 0; b < 2; b++) {
+                if (b) ImGui::SameLine();
+                const bool on = mode == b;
+                if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
+                if (ImGui::Button(b == 0 ? "IK##spine" : "FK##spine", ImVec2(bw, 0)) && !on) spineSwitch(app, sp, b == 1);
+                if (on) ImGui::PopStyleColor();
+            }
+            g_labelPending = false;
+            helpMarker("IK: hips, mid and chest bend the spine as a curve. FK: a circle per spine joint turns it joint by joint.\nOnly the set in use shows; switching matches the other set to the pose (and keys it when the spine's animated or Auto key is on).");
+        } else { leftLabel("Spine"); ImGui::TextDisabled("IK (Rebuild with Spine controls: IK / FK switch)"); g_labelPending = false; }
         bool st = sl.spare2[1] < 0.5f;
         if (mode == 0 && lCheckbox("Spine stretch", &st)) { sl.spare2[1] = st ? 0.0f : 1.0f; app.timeJumped = true; }
         if (mode == 0) helpMarker("Off: the spine keeps its length and stops short of a chest pulled further away.");
@@ -3417,4 +3439,51 @@ static void mirrorCVs(int i) {
                 return;
             }
     }
+}
+
+
+// The spine's IK / FK switch (on the COG), matched like the arms': to FK, each FK circle takes the turn its joint
+// has now; to IK, the chest goes where the top spine joint is and the mid back to the middle. Keyed when the
+// spine is animated or Auto key is on.
+static void spineSwitch(App& app, const RigSpineIK& sp, bool toFK) {
+    const int cog = spineCog(sp);
+    if (cog < 0) return;
+    const Scene& sc = app.scene;
+    const std::vector<Mat4> W = app.nodeWorld;   // the pose as it is (before the switch)
+    const int nC = (int)g_rig.controls.size();
+    std::vector<int> touched;
+    rigControlWorlds();
+    if (toFK) {
+        for (int j : sp.joints) {
+            if (j < 0 || j >= (int)W.size()) continue;
+            for (int f = 0; f < nC && f < (int)g_rigX.size(); f++) {
+                if (g_rigX[f].sub != 3 || g_rigX[f].kind != 0 || g_rigX[f].joint2 != j) continue;
+                Mat4 want = rotOnly(W[j]) * inverse(rotOnly(sc.restWorld(j))) * rotOnly(g_rigX[f].rest);
+                const Vec3 p = g_ctrlWorld[f].translation();
+                want.m[0][3] = p.x; want.m[1][3] = p.y; want.m[2][3] = p.z;
+                g_rig.controls[f].local = inverse(ctrlParentWorld(f)) * want;
+                rigControlWorlds();
+                touched.push_back(f);
+            }
+        }
+    } else if (!sp.joints.empty()) {
+        if (sp.mid >= 0 && sp.mid < nC) { g_rig.controls[sp.mid].local = g_rig.controls[sp.mid].bindLocal; rigControlWorlds(); touched.push_back(sp.mid); }
+        const int top = sp.joints.back();
+        if (sp.chest >= 0 && sp.chest < nC && top >= 0 && top < (int)W.size()) {
+            const Mat4 want = W[top] * inverse(g_rig.controls[sp.chest].offset);
+            g_rig.controls[sp.chest].local = inverse(ctrlParentWorld(sp.chest)) * want;
+            rigControlWorlds();
+            touched.push_back(sp.chest);
+        }
+    }
+    rigLook(cog).spare2[0] = toFK ? 1.0f : 0.0f;
+    // keyed like the arms' switch: when the spine is animated, or Auto key is on
+    bool animated = app.autoKey || objectHasKeys(app, "ctrl:" + std::to_string(cog));
+    for (int c : touched) if (objectHasKeys(app, "ctrl:" + std::to_string(c))) animated = true;
+    if (animated) {
+        setKey(app, "ctrl:" + std::to_string(cog) + ".spineFK", app.time);
+        for (int c : touched)
+            for (const ChanInfo& ch : objectChannels("ctrl:" + std::to_string(c))) { std::string o, a; splitChan(ch.id, o, a); if (trsIndex(a) >= 0) setKey(app, ch.id, app.time); }
+    }
+    app.timeJumped = true;
 }

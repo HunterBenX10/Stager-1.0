@@ -1,8 +1,11 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Spine IK / FK is a real switch:** the COG has **IK** and **FK** buttons; only the set in use shows (FK: a circle per spine joint, the top one too; IK: mid and chest), and switching matches the other set to the pose (keyed when the spine's animated or Auto key is on). The FK chain no longer carries the IK controls. Rebuild rig for it (Spine controls: *IK / FK switch*).
+- **Front view / Side view** turn the camera square on without zooming out.
+- **Relax** eases the thumb in too (mostly at its base and middle, a little at its last joint).
 - **Spine IK no longer flips:** the spine follows its curve a small step at a time from the hips (Maya's spline IK with advanced twist), so moving the mid above the chest bends it round instead of flipping the joints above.
-- **COG spine settings:** pick the COG for **Spine: IK / FK** (FK: the spine circles turn it joint by joint, the mid hides; keyable) and **Spine stretch** (off: the spine keeps its length). New rigs build the spine as FK + IK so both are there.
+- **Spine stretch** on the COG (off: the spine keeps its length).
 - **Right-hand finger controls** are now the true mirror of the left's (they were half-mirrored: the drawing flipped but not the frame).
 - **The hand is the Jigsaw (Biped Rig Builder) hand:** `hand_l > index_meta_l > index_01_l > index_02_l > index_03_l` (no tip joints - the last joint owns the fingertip), thumb `thumb_meta_l > thumb_01_l > thumb_02_l`, and four wrist correctives (front, back, out, in). Each meta has a control that carries its finger; *Metacarpals* (on by default) can be turned off in the Hand module.
 - **Rig templates:** *Save template* / *Load template* in the Rig builder keep the guides (scaled to the next character), modules, corrective ranges and painted skin weights (by joint name, nearest point), for building similar rigs fast.
