@@ -1309,7 +1309,24 @@ static void applySpineIK(App& app, std::vector<Mat4>& W, const RigSpineIK& sp, s
     if (sp.mid >= 0 && sp.mid < (int)g_ctrlWorld.size())
         mid = g_ctrlWorld[sp.mid].translation() - (ctrlParentWorld(sp.mid) * g_rig.controls[sp.mid].bindLocal).translation();
     const Vec3 p0 = W[sp.joints[0]].translation(), p3 = C.translation();
-    const Vec3 P[4] = { p0, p0 + rotV(dH, tH) * hl + mid * (4.0f / 3.0f), p3 - rotV(dC, tC) * hl + mid * (4.0f / 3.0f), p3 };
+    // the chest hangs from the mid (it goes where the mid goes): then the chest's end of the curve already
+    // carries the mid's push, and adding it again would throw that end past the chest (the curve folds back
+    // and the joints at the top flip). Only the hips' end takes the push then.
+    bool chestUnderMid = false;
+    for (int c = sp.chest; c >= 0 && c < (int)g_rig.controls.size(); c = g_rig.controls[c].parent) if (c == sp.mid && c != sp.chest) { chestUnderMid = true; break; }
+    Vec3 P[4] = { p0, p0 + rotV(dH, tH) * hl + mid * (4.0f / 3.0f), p3 - rotV(dC, tC) * hl + (chestUnderMid ? Vec3(0, 0, 0) : mid * (4.0f / 3.0f)), p3 };
+    {
+        // never let the inner points pass the ends (or each other) along hips -> chest: the curve can bend as
+        // far as you like, but it can't fold back on itself
+        const Vec3 ax3 = p3 - p0;
+        const float L = length(ax3);
+        if (L > 1e-5f) {
+            const Vec3 ax = ax3 * (1.0f / L);
+            auto clampAlong = [&](Vec3& q, float lo, float hi) { const float a = dot(q - p0, ax); const float c = std::clamp(a, lo, hi); q = q + ax * (c - a); };
+            clampAlong(P[1], 0.05f * L, 0.80f * L);
+            clampAlong(P[2], std::max(0.20f * L, dot(P[1] - p0, ax)), 0.95f * L);
+        }
+    }
     ArcTable ar, ac; ar.build(R); ac.build(P);
     // stretch off: the joints keep their lengths along the curve (they stop short of a chest pulled away)
     const float fs = noStretch && ac.len[32] > total ? total / ac.len[32] : 1.0f;

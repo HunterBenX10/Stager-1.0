@@ -1,6 +1,7 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Spine mid pushed far no longer flips:** the chest hangs from the mid, so the mid's push isn't added to the chest's end of the curve a second time (it threw that end past the chest); and the curve can't fold back on itself whatever the controls do.
 - **IK to FK lands on the IK foot / hand:** the knee / elbow only turns on its hinge, so the match now swings the thigh / upper arm until the FK ankle / wrist sits on the IK one, then matches the foot / hand (it could end up beside it).
 - **Fist thumb:** the thumb bends across the palm toward the fingers (not like a finger), its base swings across and barely curls, and its last two joints do the curling - it lies over the fingers.
 - **Keep painted weights fixed:** Rebuild rig gives each point its painting back by where the point is, not by its number in the mesh (a rebuilt mesh can hold its points in another order, which gave points other points' weights - torn clothes at the hips).
