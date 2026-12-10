@@ -1,15 +1,24 @@
 // Timeline, range slider, key toolbar and camera shake.
 #include "StagerApp.h"
 
-// Playback range (Maya's range slider): frames the timeline plays / loops, inside the clip
+// The timeline's whole length (Maya's animation range): the clip, or longer - at least animEnd frames,
+// so an empty scene has room to key in and a playback end typed past the clip adds frames
+int timelineLastFrame(const App& app) {
+    const int first = frameOf(app, app.scene.timeBegin());
+    return std::max({ first + 1, frameOf(app, app.scene.timeEnd()), app.animEnd });
+}
+
+// Playback range (Maya's range slider): frames the timeline plays / loops, inside the timeline
 int playStartFrame(const App& app) {
-    int first = frameOf(app, app.scene.timeBegin()), last = frameOf(app, app.scene.timeEnd());
+    int first = frameOf(app, app.scene.timeBegin()), last = timelineLastFrame(app);
     return app.playStart < 0 ? first : std::clamp(app.playStart, first, last);
 }
 
 int playEndFrame(const App& app) {
-    const int last = frameOf(app, app.scene.timeEnd());
-    return app.playEnd < 0 ? last : std::clamp(app.playEnd, playStartFrame(app), last);
+    const int last = timelineLastFrame(app);
+    // with a clip and no range set: the clip's own end (the extra room is there to type into)
+    const int def = app.scene.currentClip >= 0 ? std::max(frameOf(app, app.scene.timeBegin()) + 1, frameOf(app, app.scene.timeEnd())) : last;
+    return app.playEnd < 0 ? std::min(def, last) : std::clamp(app.playEnd, playStartFrame(app), last);
 }
 
 // Change the scene frame rate; keeps the current moment and range (in seconds)
@@ -370,7 +379,7 @@ void timelineWindow(App& app) {
     if (!ImGui::Begin(IL(IC_PLAY, "Timeline###timeline"), &app.showTimeline)) { ImGui::End(); return; }
     Scene& sc = app.scene;
     const bool hasAnim = sc.currentClip >= 0;
-    const int first = frameOf(app, sc.timeBegin()), last = std::max(first, frameOf(app, sc.timeEnd()));
+    const int first = frameOf(app, sc.timeBegin()), last = timelineLastFrame(app);
     const double frameTime = 1.0 / sc.fps;
     const float fs = ImGui::GetFontSize();
     const double timeBefore = app.time;
@@ -481,8 +490,12 @@ void timelineWindow(App& app) {
         rangeBar(app, first, last, barW, ImGui::GetFrameHeight());
         ImGui::SameLine();
         ImGui::SetNextItemWidth(fs * 3.4f);
-        if (ImGui::InputInt("##pend", &pe, 0, 0)) app.playEnd = std::clamp(pe, rs, last);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback end");
+        if (ImGui::InputInt("##pend", &pe, 0, 0)) {
+            pe = std::clamp(pe, rs + 1, 100000);
+            if (pe > last) app.animEnd = pe;   // past the end: the timeline grows (Maya)
+            app.playEnd = pe;
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Playback end - type a later frame to make the timeline longer");
     }
     if (app.time != timeBefore) app.timeJumped = true;
     g_timelineMinH = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y;

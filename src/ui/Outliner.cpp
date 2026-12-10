@@ -880,7 +880,7 @@ void openStagePage(App& app, int page) {
 
 void outlinerWindow(App& app) {
     if (!app.showScene) return;
-    if (g_focusSceneTab) { ImGui::SetNextWindowFocus(); g_focusSceneTab = false; }
+    if (g_focusSceneTab || (g_focusTab && std::strcmp(g_focusTab, "###outliner") == 0)) { ImGui::SetNextWindowFocus(); g_focusSceneTab = false; }
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f * ImGui::GetStyle().FontScaleDpi);
     const bool olOpen = ImGui::Begin(IL(IC_LIST, "Scene###outliner"), &app.showScene);
     if (!olOpen) { ImGui::End(); ImGui::PopStyleVar(); return; }
@@ -889,7 +889,6 @@ void outlinerWindow(App& app) {
     const float dpi = ImGui::GetStyle().FontScaleDpi;
     // a little smaller than the rest, like a tree list (Maya / Marmoset outliners)
     ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.9f);
-    struct PopFont { ~PopFont() { ImGui::PopFont(); } } popFont;
 
     {
         // icon row: add, import, group
@@ -1184,5 +1183,6 @@ void outlinerWindow(App& app) {
         for (const std::string& w : sc.warnings) ImGui::TextWrapped("- %s", w.c_str());
         endSection();
     }
+    ImGui::PopFont();   // before End: ImGui checks the font stack per window
     ImGui::End();
 }

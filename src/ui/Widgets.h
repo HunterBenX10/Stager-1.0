@@ -119,3 +119,4 @@ bool outlinesShown(const RenderSettings& s);
 void setOutlines(RenderSettings& s, bool on);
 bool brushResizeDrag(float& radius, float lo, float hi);
 ImVec2 brushCursorPos();
+int timelineLastFrame(const App& app);

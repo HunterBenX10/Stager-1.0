@@ -60,6 +60,13 @@ static void visitState(App& app, Archive& ar) {
             for (uint32_t i = 0; i < n; i++) ar.pod(app.physics.wiggleMeshes[i]);
         } else { ar.pos -= sizeof(tag); app.physics.wiggleMeshes.assign(app.physics.clothMeshes.size(), WiggleSettings()); }
     }
+    {
+        // the timeline's length (1.1)
+        uint32_t tag = ar.load ? 0u : 0x444E4541u;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x444E4541u) ar.pod(app.animEnd);
+        else { ar.pos -= sizeof(tag); app.animEnd = 120; }
+    }
     ar.vec(app.snapshots, [&](App::Snapshot& s) {
         ar.str(s.name); ar.ref(s.data); ar.pod(s.root); ar.pod(s.center); ar.pod(s.bmin); ar.pod(s.bmax); ar.pod(s.visible);
     });

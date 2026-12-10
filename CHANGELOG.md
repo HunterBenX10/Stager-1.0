@@ -1,6 +1,9 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Opening Stager:** a roomy Stage - the viewport, the Scene on the right (Materials, Lighting, Camera, Render as tabs behind it), the timeline below, the grid on and a sphere to look at.
+- **Timeline length like Maya:** an empty scene's timeline runs 120 frames; type a playback end past the end and the timeline grows to it (saved with the scene). A clip still plays its own length until you change it.
+- **Fix:** a "Missing PopFont()" message from the Scene panel.
 - **Wiggle (secondary motion):** a cloth mesh's *Motion* can be **Wiggle** - it lags behind the body on a spring and catches up, like hair in games, instead of hanging and folding (no gravity, no crumpling, no collisions, so it's quick). *Stiffness*, *Damping*, *Droop*; painting / Pin top still sets what's held. Meshes named hair / ponytail / braid / bangs start as Wiggle.
 - **Simulate workspace** (the workspace menu, top right): the Physics panel on the right, the timeline below to play the simulation.
 - **Picking controls:** in the Rig workspace a click on the character's body no longer takes the selection from the controls (it just lets go of them - pick meshes in the Scene panel); controls are easier to hit.

@@ -234,6 +234,7 @@ struct App {
     bool showVerts = false, showEdges = false, showFaces = false;   // component display on the selected mesh
     bool showIcons = true;          // light / camera / collider icons in the viewport
     int playStart = -1, playEnd = -1;   // playback range in frames (-1 = the clip's own start / end)
+    int animEnd = 120;      // the timeline runs at least this far (frames) - Maya's animation end; typing a later playback end stretches it
     double flashTime = -10;
     struct Paint { bool active = false; int target = 0; int mesh = -1; float value = 1.0f, radius = 0.06f, strength = 0.5f; bool stroke = false, physicsWas = true, smearDirty = false;
                    int joint = 0; int op = 0; bool skinDirty = false; } paint;

@@ -89,9 +89,10 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dock, ImGui::GetMainViewport()->WorkSize);
     const int w = g_workspace;
-    const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7, sim = w == 6;
+    const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7, sim = w == 6, stage = w == 0;
     ImGuiID center = dock;
-    ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.19f, nullptr, &center);
+    // Stage: lots of room - the viewport, the Scene on the right (the other panels as tabs behind it)
+    ImGuiID left = stage ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.19f, nullptr, &center);
     ImGuiID right = animate || texture ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.205f, nullptr, &center);
     // the bottom strip only when there's something to put in it (Stage: an animated scene)
     const bool wantBottom = g_layoutWantsTimeline || animate;
@@ -109,7 +110,7 @@ void buildDefaultLayout(ImGuiID dock) {
         }
     }
     // left: the Scene. Right: the job's panel first (Materials / Modeling / Rigging), then Lighting and Render as tabs
-    ImGui::DockBuilderDockWindow("###outliner", left);
+    ImGui::DockBuilderDockWindow("###outliner", left ? left : right);
     if (model) { ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###materials", right); }
     else if (rig) ImGui::DockBuilderDockWindow("###rigging", right);
     else if (sim) ImGui::DockBuilderDockWindow("###physics", right);
@@ -132,7 +133,7 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderDockWindow("###viewport", center);
     ImGui::DockBuilderFinish(dock);
     g_focusSceneTab = true;   // Scene is the tab that shows
-    g_focusTab = model ? "###modeling" : rig ? "###rigging" : sim ? "###physics" : right ? "###materials" : nullptr;
+    g_focusTab = model ? "###modeling" : rig ? "###rigging" : sim ? "###physics" : stage ? "###outliner" : right ? "###materials" : nullptr;
     g_focusTabFrames = 4;   // and the job's panel on the right
 }
 
@@ -148,7 +149,8 @@ void setWorkspacePanels(App& app, int w) {
     g_workspace = w;
     const bool animated = !app.scene.clips.empty() || !app.curves.empty();
     app.showScene = true;
-    app.showTimeline = w == 2 || (w == 0 && animated) || w == 7 || w == 6;   // simulations play on the timeline
+    app.showTimeline = w == 2 || w == 0 || w == 7 || w == 6;   // Stage too (room to key); simulations play on it
+    (void)animated;
     g_layoutWantsTimeline = app.showTimeline;
     app.showLook = app.showExport = app.showCamera = true;
     app.showPhysics = w == 2 || w == 6;

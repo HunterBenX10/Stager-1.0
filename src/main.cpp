@@ -142,8 +142,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         app.showStartCard = false;
         g_showSplash = false;
     } else {
-        // an empty stage (File > New from preset has the sample character, an animation stage, a still life)
+        // an open stage with a sphere on the grid, ready to look at (File > New from preset has the sample
+        // character, an animation stage, a still life)
         newScene(app);
+        app.settings.grid = true;
+        addBuiltin(app, "sphere");
+        selectItem(app, App::SelNone, -1);
+        frameCamera(app);
+        app.cleanPending = true;   // nothing to save yet
         app.playing = false;
     }
     if (argv) LocalFree(argv);
