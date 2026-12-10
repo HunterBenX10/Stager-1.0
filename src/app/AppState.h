@@ -150,7 +150,7 @@ struct App {
     SelKind selKind = SelNone;
     int selIndex = -1;
     int gizmoOp = 0;                // 0 move, 1 rotate, 2 scale, 3 select only (no gizmo)
-    bool gizmoLocal = false;
+    bool gizmoLocal = true;   // Object axes: a control turns about its own axes
     float gizmoSize = 0.11f;        // ImGuizmo size in clip space (+ / - keys)
     bool pivotMode = false;         // edit the pivot instead of the object (toggle, or hold D)
     bool snapGrid = false;          // hold X

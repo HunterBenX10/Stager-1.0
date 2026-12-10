@@ -1,6 +1,19 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **IK / FK switching keeps the pose and stays:** switching an arm or leg snaps the other set onto the pose and keys it (when the controls are animated or Auto key is on), so the switch no longer lands on top of the old IK / FK keys. Switching to IK starts the reverse foot flat; a straight limb's pole stays on the side it was on.
+- **Mirrored behaviour on the right side:** after a (re)build, the right side's FK controls (clavicle, arm, leg, fingers) and IK hand face as the mirror of the left's, so the same rotation on both sides moves both arms out (or in, or forward) together, like a Maya rig mirrored with Behavior. Finger curls work in the control's own space either way.
+- **Leg poles:** follow their IK foot by default, with *Space* to switch to World or the COG; they no longer end up on top of each other when the knees bend a little inward.
+- **Spine:** a **hips** control under the COG turns the pelvis alone (reverse spine); chest and mid are smaller circles; the spine curve only shows while a spine control is picked. The Spine module's *Spine controls* is **FK**, **IK** or **FK + IK** (FK controls up the spine that carry the IK mid and chest).
+- **Foot:** **Ball roll** (the heel lifts, the toes stay flat - for runs), **Toe roll** (up on the tips) and **Heel roll**, keyable, beside Foot roll, Bank, the twists and Toe tap.
+- **Rig look:** the global control is a plain yellow circle inside the green dashed master; the hand switch is a sphere out past the back of the hand; clavicle arrows sit further out from the neck; bendy mid controls are off unless the module asks for them.
+- **Hiding controls:** *Rig controls* in the viewport's Show menu; **H** hides the picked controls, **Shift+H** shows everything again. With controls hidden, clicking the body picks the mesh.
+- **Skin step lists every mesh** (body, clothes, hair, props): pick one to bind it or paint its weights, even after the rig is built. **Attach to that joint (prop)** binds a whole mesh rigidly to one joint (a weapon in the hand, a hat on the head).
+- **Bind skin keeps left and right apart:** a point clearly on one side never takes weight from a joint clearly on the other (pants legs, inner thighs, hands at the hips).
+- **Hands:** the palm side is found from how the fingers rest (then the thumb), so Fist / Cup / Relax curl toward the palm.
+- **Rotate gizmo:** the middle of the rotate gizmo is free rotate (a faint disc shows it) and wins over the rings crossing it. Gizmos start on the object's own axes (the toolbar button switches to World).
+- **Fix:** the Scene panel's "Missing PopFont()" message again (a panel inside could leave a font pushed).
+
 - **Opening Stager:** a roomy Stage - the viewport, the Scene on the right (Materials, Lighting, Camera, Render as tabs behind it), the timeline below, the grid on and a sphere to look at.
 - **Timeline length like Maya:** an empty scene's timeline runs 120 frames; type a playback end past the end and the timeline grows to it (saved with the scene). A clip still plays its own length until you change it.
 - **Fix:** a "Missing PopFont()" message from the Scene panel.

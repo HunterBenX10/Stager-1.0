@@ -49,3 +49,6 @@ bool rigInMulti(int i);
 void rigPick(int i);
 extern bool g_editShape;
 Mat4 shapeMatrix(const RigLook& lk);
+void poleFollowsFoot(int ik, int cog);
+void ctrlOffsetWorld(int i, const Vec3& w);
+void rigMirrorBehavior(int first);

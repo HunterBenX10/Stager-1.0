@@ -1,5 +1,6 @@
 // Outliner and Details panels.
 #include "StagerApp.h"
+#include "imgui_internal.h"
 
 // Details > Follow a joint: parent a prop to a joint over time, with keys
 static void attachPanel(App& app, int mi) {
@@ -888,7 +889,8 @@ void outlinerWindow(App& app) {
     Scene& sc = app.scene;
     const float dpi = ImGui::GetStyle().FontScaleDpi;
     // a little smaller than the rest, like a tree list (Maya / Marmoset outliners)
-    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 0.9f);
+    const int fontDepth = GImGui->FontStack.Size;
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.9f);
 
     {
         // icon row: add, import, group
@@ -1183,6 +1185,7 @@ void outlinerWindow(App& app) {
         for (const std::string& w : sc.warnings) ImGui::TextWrapped("- %s", w.c_str());
         endSection();
     }
-    ImGui::PopFont();   // before End: ImGui checks the font stack per window
+    // before End: ImGui checks the font stack per window (and anything a panel inside left pushed goes too)
+    while (GImGui->FontStack.Size > fontDepth) ImGui::PopFont();
     ImGui::End();
 }

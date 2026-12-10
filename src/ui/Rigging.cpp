@@ -14,6 +14,7 @@ static float g_bindFalloff = 4.0f;
 
 static int g_bindMaxInf = 4;
 static int g_bindSmooth = 8;      // passes of smoothing over the surface
+static int g_bindOneJoint = -1;   // a prop / accessory: every point on this one joint (a joint index), -1 = closest bones
 
 static int g_mirrorDir = 0;
 
@@ -89,7 +90,25 @@ bool bindSkin(App& app, int mi) {
     }
     for (int t : js) if (!segDone.count(t) && !corJ.count(t) && has(t, "twist")) { const Vec3 p = jointWorld(app, sc.joints[t].node); segs.push_back({ t, p, p }); }
     if (segs.empty()) { app.message = "No joints to bind to."; return false; }
+    // a prop (sword, hat, backpack...): rides on one joint, all of it
+    if (g_bindOneJoint >= 0 && jsSet.count(g_bindOneJoint)) { segs.clear(); segs.push_back({ g_bindOneJoint, jointWorld(app, sc.joints[g_bindOneJoint].node), jointWorld(app, sc.joints[g_bindOneJoint].node) }); }
     const int nV = (int)m.vertices.size();
+    // left / right: a point clearly on one side never takes a joint clearly on the other
+    // (legs of pants, the inner thighs, hands near the hips - parts that sit close across the middle)
+    float midX = 0, Hc = 0;
+    {
+        float lo = 1e30f, hi = -1e30f, sx = 0; int n = 0;
+        for (int j : js) { const Vec3 p = jointWorld(app, sc.joints[j].node); lo = std::min(lo, p.y); hi = std::max(hi, p.y); }
+        Hc = std::max(1e-3f, hi - lo);
+        int pel = -1;
+        for (int j : js) { const std::string& nm = nameOf(j); if (nm.find("pelvis") != std::string::npos || nm.find("hips") != std::string::npos || nm.find("Hips") != std::string::npos) { pel = j; break; } }
+        if (pel >= 0) midX = jointWorld(app, sc.joints[pel].node).x;
+        else { for (int j : js) { sx += jointWorld(app, sc.joints[j].node).x; n++; } midX = n ? sx / n : 0; }
+    }
+    auto acrossMid = [&](const Vec3& p, int j) {
+        const float pv = p.x - midX, jv = jointWorld(app, sc.joints[j].node).x - midX;
+        return std::fabs(pv) > 0.012f * Hc && std::fabs(jv) > 0.04f * Hc && pv * jv < 0;
+    };
     typedef std::vector<std::pair<int, float>> Wts;   // (joint, weight)
     auto topK = [](Wts& w, int k) {
         std::sort(w.begin(), w.end(), [](auto& x, auto& y) { return x.second > y.second; });
@@ -107,7 +126,11 @@ bool bindSkin(App& app, int mi) {
         for (int v = 0; v < nV; v++) {
             std::fill(dj.begin(), dj.end(), 1e30f);
             float dmin = 1e30f;
-            for (const Seg& sg : segs) { const float d = segDist(wp[v], sg.a, sg.b); float& x = dj[slotOf[sg.joint]]; if (d < x) x = d; if (d < dmin) dmin = d; }
+            for (const Seg& sg : segs) {
+                if (segs.size() > 1 && acrossMid(wp[v], sg.joint)) continue;
+                const float d = segDist(wp[v], sg.a, sg.b); float& x = dj[slotOf[sg.joint]]; if (d < x) x = d; if (d < dmin) dmin = d;
+            }
+            if (dmin > 1e29f) for (const Seg& sg : segs) { const float d = segDist(wp[v], sg.a, sg.b); float& x = dj[slotOf[sg.joint]]; if (d < x) x = d; if (d < dmin) dmin = d; }
             const float eps = std::max(1e-4f, dmin * 0.05f);
             Wts w;
             for (size_t k = 0; k < jIdx.size(); k++) {
@@ -153,6 +176,8 @@ bool bindSkin(App& app, int mi) {
             for (auto& p : Wd[v]) acc[p.first] += p.second * 0.5f;
             const float k = 0.5f / adj[v].size();
             for (int u : adj[v]) for (auto& p : Wd[u]) acc[p.first] += p.second * k;
+            // smoothing doesn't carry weight across the middle either
+            if (acc.size() > 1) for (auto a = acc.begin(); a != acc.end();) { if (acc.size() > 1 && acrossMid(wp[firstV[v]], a->first)) a = acc.erase(a); else ++a; }
             Wts w(acc.begin(), acc.end());
             topK(w, 6);
             normalizeW(w);
@@ -357,6 +382,7 @@ Mat4 orthoNormal(Mat4 m) {
     return m;
 }
 
+static Mat4 rotOnly(const Mat4& m) { Mat4 r = orthoNormal(m); r.m[0][3] = r.m[1][3] = r.m[2][3] = 0; return r; }
 static std::map<int, Mat4> g_bendFrame;
 
 // The control a control follows now: its space (Rig Builder: IK hands / head can switch) or its parent
@@ -365,7 +391,7 @@ static int ctrlParent(int i) {
     if (i < (int)g_rigX.size()) {
         const RigControlX& x = g_rigX[i];
         const int k = std::clamp((int)std::lround(x.space), 0, 3);
-        if (k > 0 && x.spaces[k] != -1) { const int sp = x.spaces[k]; return sp == -2 ? -1 : (sp < i ? sp : c.parent); }
+        if (k > 0 && x.spaces[k] != -1) { const int sp = x.spaces[k]; return sp == -2 ? -1 : (sp != i ? sp : c.parent); }
     }
     return c.parent;
 }
@@ -391,7 +417,7 @@ static Mat4 ctrlParentWorldRaw(int i) {
     const int fn = ctrlFollowNode(i);
     if (fn >= 0 && g_curW && fn < (int)g_curW->size()) return orthoNormal((*g_curW)[fn]);
     const int p = ctrlParent(i);
-    return (p >= 0 && p < (int)g_ctrlWorld.size() && p < i) ? g_ctrlWorld[p] : Mat4::identity();
+    return (p >= 0 && p < (int)g_ctrlWorld.size() && p != i) ? g_ctrlWorld[p] : Mat4::identity();
 }
 
 Mat4 ctrlParentWorld(int i) {
@@ -402,6 +428,71 @@ Mat4 ctrlParentWorld(int i) {
 void rigControlWorlds() {
     g_ctrlWorld.resize(g_rig.controls.size());
     for (size_t i = 0; i < g_rig.controls.size(); i++) g_ctrlWorld[i] = ctrlParentWorld((int)i) * g_rig.controls[i].local;
+    // controls whose parent comes later in the list (a leg's pole riding on its IK foot): once more
+    for (size_t i = 0; i < g_rig.controls.size(); i++) if (ctrlParent((int)i) > (int)i) g_ctrlWorld[i] = ctrlParentWorld((int)i) * g_rig.controls[i].local;
+}
+
+// Mirrored behaviour (Maya's "Behavior" mirror): a right-side control's axes are its left twin's, mirrored
+// and turned round, so the same rotation on both sides moves both arms the same way (out, in, forward...)
+// instead of both swinging toward the same world side. The joints don't change: the controls' offsets take it.
+void rigMirrorBehavior(int first) {
+    const int nC = (int)g_rig.controls.size();
+    if (first < 0 || first >= nC) return;
+    if ((int)g_rigX.size() < nC) g_rigX.resize(nC);
+    rigControlWorlds();
+    const std::vector<Mat4> W0 = g_ctrlWorld;
+    std::vector<Mat4> W1 = W0;
+    std::vector<char> changed(nC, 0);
+    std::map<std::string, int> byName;
+    for (int i = first; i < nC; i++) byName[g_rig.controls[i].name] = i;
+    for (int i = first; i < nC; i++) {
+        const RigControl& c = g_rig.controls[i];
+        const int kind = g_rigX[i].kind;
+        if (kind != 0 && kind != 1) continue;
+        if (kind == 0 && (c.joint < 0 || c.ikUpper >= 0)) continue;
+        std::string nm = c.name;
+        const size_t at = nm.rfind("_r_");
+        if (at == std::string::npos) continue;
+        nm.replace(at, 3, "_l_");
+        auto it = byName.find(nm);
+        if (it == byName.end() || g_rigX[it->second].kind != kind) continue;
+        const Mat4 L = rotOnly(W0[it->second]);
+        Mat4 Rr = Mat4::identity();
+        for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) Rr.m[r][k] = -(r == 0 ? -L.m[r][k] : L.m[r][k]);
+        bool same = true;
+        for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) if (std::fabs(Rr.m[r][k] - rotOnly(W0[i]).m[r][k]) > 1e-3f) same = false;
+        if (same) continue;
+        const Vec3 p = W0[i].translation();
+        Rr.m[0][3] = p.x; Rr.m[1][3] = p.y; Rr.m[2][3] = p.z;
+        W1[i] = Rr; changed[i] = 1;
+    }
+    for (int i = first; i < nC; i++) {
+        RigControl& c = g_rig.controls[i];
+        const int p = c.parent;
+        const bool parentMoved = p >= 0 && p < nC && changed[p];
+        if (!changed[i] && !parentMoved) continue;
+        if (g_rigX[i].kind == 3 || ctrlFollowNode(i) >= 0) continue;
+        const Mat4 pw = (p >= 0 && p < nC) ? W1[p] : Mat4::identity();
+        c.local = c.bindLocal = inverse(pw) * W1[i];
+        if (changed[i]) c.offset = inverse(W1[i]) * W0[i] * c.offset;
+    }
+    rigControlWorlds();
+}
+
+// A leg's pole rides on its IK foot (Maya's "follow foot"); Space can switch it to World or the COG
+void poleFollowsFoot(int ik, int cog) {
+    if (ik < 0 || ik >= (int)g_rig.controls.size()) return;
+    const int pole = g_rig.controls[ik].pole;
+    if (pole < 0 || pole >= (int)g_rig.controls.size()) return;
+    rigControlWorlds();
+    const Mat4 w = g_ctrlWorld[pole];
+    g_rig.controls[pole].parent = ik;
+    if ((int)g_rigX.size() < (int)g_rig.controls.size()) g_rigX.resize(g_rig.controls.size());
+    RigControlX& x = g_rigX[pole];
+    x.space = 0; x.spaces[1] = -2; x.spaces[2] = cog; x.spaces[3] = -1;
+    rigControlWorlds();
+    g_rig.controls[pole].local = g_rig.controls[pole].bindLocal = inverse(g_ctrlWorld[ik]) * w;
+    rigControlWorlds();
 }
 
 // Node depths (parents first), for pushing changes down the hierarchy
@@ -451,7 +542,6 @@ static float twistAbout(const Mat4& rest, const Mat4& cur, const Vec3& axisW) {
 static Mat4 blendRot(const Mat4& a, const Mat4& b, float t) { return orthoNormal(lerp(a, b, t)); }
 
 static Vec3 rotV(const Mat4& m, const Vec3& v) { return Vec3(m.m[0][0] * v.x + m.m[0][1] * v.y + m.m[0][2] * v.z, m.m[1][0] * v.x + m.m[1][1] * v.y + m.m[1][2] * v.z, m.m[2][0] * v.x + m.m[2][1] * v.y + m.m[2][2] * v.z); }
-static Mat4 rotOnly(const Mat4& m) { Mat4 r = orthoNormal(m); r.m[0][3] = r.m[1][3] = r.m[2][3] = 0; return r; }
 static Mat4 aboutPoint(const Vec3& p, const Vec3& axis, float rad) { return translation(p) * rotAxisAngle(axis, rad) * translation(p * -1.0f); }
 // a rotation matrix as axis and angle (radians)
 static float axisAngleOf(const Mat4& r, Vec3& axis) {
@@ -550,10 +640,25 @@ static bool handRest(const Scene& sc, int hand, bool flip, HandRest& h) {
     if (length(sd) < 1e-6f) sd = std::fabs(D.y) < 0.9f ? cross(D, Vec3(0, 1, 0)) : Vec3(1, 0, 0);
     h.side = normalize(sd);
     Vec3 n = normalize(cross(D, h.side));
-    // the palm: the side the thumb reaches toward (palms down in a T-pose if there's no thumb)
-    Vec3 v = Vec3(0, -1, 0);
-    if (h.thumb >= 0) { const auto& t = h.chains[h.thumb]; v = (RP(t.back()) - RP(t[0])) + (RP(t[0]) - avg) * 0.5f; v = v - D * dot(v, D) - h.side * dot(v, h.side); if (length(v) < 1e-6f) v = Vec3(0, -1, 0); }
-    if (dot(v, n) < 0) n = n * -1.0f;
+    // the palm. Best cue: modelled fingers rest a little curled, so their tips sag toward the palm.
+    // Then the thumb (it reaches toward the palm side), then palms down (a T-pose).
+    float curlCue = 0;
+    for (int f : h.order) {
+        const auto& ch = h.chains[f];
+        if (ch.size() < 3) continue;
+        const Vec3 b0 = RP(ch[0]), d0 = RP(ch[1]) - b0;
+        if (length(d0) < 1e-6f) continue;
+        const Vec3 d = normalize(d0), tip = RP(ch.back()) - b0;
+        const Vec3 sag = tip - d * dot(tip, d);
+        curlCue += dot(sag, n) / std::max(1e-6f, length(tip));
+    }
+    float thumbCue = 0;
+    if (h.thumb >= 0) { const auto& t = h.chains[h.thumb]; Vec3 v = (RP(t.back()) - RP(t[0])) + (RP(t[0]) - avg) * 0.5f; v = v - D * dot(v, D) - h.side * dot(v, h.side); thumbCue = dot(v, n) / std::max(1e-6f, h.len); }
+    float sgn;
+    if (std::fabs(curlCue) > 0.04f * std::max<size_t>(1, h.order.size())) sgn = curlCue;
+    else if (std::fabs(thumbCue) > 0.05f) sgn = thumbCue;
+    else sgn = -n.y;
+    if (sgn < 0) n = n * -1.0f;
     if (flip) n = n * -1.0f;
     h.n = n;
     return true;
@@ -674,7 +779,11 @@ void rigLookPolish(App& app, float H) {
             if (c.ikUpper >= 0) continue;
             c.shape = 10;
             c.size = std::max(c.size, 0.045f * H);
-            ctrlOffsetWorld(i, Vec3(0, 0.07f * H, 0));
+            // above the shoulder and out along the clavicle, away from the neck
+            Vec3 along(0, 0, 0);
+            const int ch = continuingChild(sc, app.nodeWorld, c.joint);
+            if (ch >= 0) { along = app.nodeWorld[ch].translation() - app.nodeWorld[c.joint].translation(); along.y = 0; }
+            ctrlOffsetWorld(i, Vec3(0, 0.07f * H, 0) + along * 0.45f);
         } else if ((jl.find("head") != std::string::npos && jl.find("end") == std::string::npos && jl.find("top") == std::string::npos) && c.shape != 2 && c.ikUpper < 0) {
             const Vec3 hp = app.nodeWorld[c.joint].translation();
             Vec3 top = hp + Vec3(0, 0.12f * H, 0);
@@ -704,8 +813,9 @@ int addFingerAttrCtrl(App& app, int hand, int side, float H) {
     std::string nm = sc.nodeNames[hand]; size_t colon = nm.find_last_of(':'); if (colon != std::string::npos) nm = nm.substr(colon + 1);
     rigControlWorlds();
     const Vec3 hp = app.nodeWorld[hand].translation();
-    const Vec3 p = hp + h.D * (h.len * 0.55f) - h.n * (h.len * 0.75f);
-    int c = addLocator((nm + "_switch_ctrl").c_str(), p, 6, H * 0.016f, col, -1);
+    // a sphere out past the back of the hand, clear of the mesh
+    const Vec3 p = hp + h.D * (h.len * 0.3f) - h.n * (h.len * 1.7f);
+    int c = addLocator((nm + "_switch_ctrl").c_str(), p, 3, H * 0.016f, col, -1);
     if (c < 0) return -1;
     if ((int)g_rigX.size() < (int)g_rig.controls.size()) g_rigX.resize(g_rig.controls.size());
     RigControlX& x = g_rigX[c];
@@ -802,7 +912,18 @@ void rigApply(App& app, std::vector<Mat4>& W) {
             for (auto& [j, R] : turns) {
                 if (j >= nN || ikPosed[j]) continue;
                 const int ci = ctrlOfNode[j];
-                if (ci >= 0) { const Vec3 p = g_rig.controls[ci].bindLocal.translation(); g_ctrlPre[ci] = translation(p) * R * translation(p * -1.0f); }
+                if (ci >= 0) {
+                    // the turn is in the joint's parent space; the control's parent may face another way
+                    // (mirrored right side, a world-aligned hand control): turn it into that space
+                    Mat4 Rc = R;
+                    const int pc = g_rig.controls[ci].parent, pj = sc.nodeParents[j];
+                    if (pc >= 0 && pc < nC && pj >= 0) {
+                        const Mat4 M = inverse(rotOnly(g_rigX[pc].rest)) * rotOnly(sc.restWorld(pj));
+                        Rc = M * R * inverse(M);
+                    }
+                    const Vec3 p = g_rig.controls[ci].bindLocal.translation();
+                    g_ctrlPre[ci] = translation(p) * Rc * translation(p * -1.0f);
+                }
                 else directTurns.push_back({ j, R });
             }
         }
@@ -852,14 +973,29 @@ void rigApply(App& app, std::vector<Mat4>& W) {
         if (w <= 0.0f) return;
         Mat4 handle = g_ctrlWorld[i] * c.offset;
         // foot roll: + rolls onto the ball (heel lifts), - back onto the heel (toes lift)
-        Mat4 rollM = Mat4::identity(); bool rolled = false;
-        if (x.kind == 8 && std::fabs(x.roll) > 1e-3f) {
-            Vec3 side(g_ctrlWorld[i].m[0][0], g_ctrlWorld[i].m[1][0], g_ctrlWorld[i].m[2][0]);
-            Vec3 pivot = handle.translation();
-            if (x.roll > 0 && x.joint2 >= 0 && x.joint2 < nN) pivot = (handle * inverse(fk[2]) * W[x.joint2]).translation();
-            else { pivot.y = sc.groundHeight; Vec3 back = Vec3(g_ctrlWorld[i].m[0][2], g_ctrlWorld[i].m[1][2], g_ctrlWorld[i].m[2][2]); pivot = pivot - normalize(back) * (g_rig.controls[i].size * 0.4f); }
-            rollM = translation(pivot) * rotAxisAngle(side, x.roll * kPi / 180.0f) * translation(pivot * -1.0f);
-            handle = rollM * handle; rolled = true;
+        // reverse foot pivots, Maya order: heel > toe tip > ball > ankle
+        //   Foot roll: + onto the ball, - back on the heel; Ball roll: heel lifts, toes stay flat (run cycles);
+        //   Toe roll: up on the tips of the toes; Heel roll: rock back on the heel
+        Mat4 rollM = Mat4::identity(), ballM = Mat4::identity(); bool rolled = false, ballRolled = false;
+        if (x.kind == 8) {
+            const RigLook& fl = rigLook(i);
+            const float ballA = std::max(0.0f, x.roll) + fl.spare2[0], toeA = fl.spare2[1], heelA = std::max(0.0f, -x.roll) + fl.spare2[2];
+            if (std::fabs(ballA) + std::fabs(toeA) + std::fabs(heelA) > 1e-3f) {
+                const Vec3 side(g_ctrlWorld[i].m[0][0], g_ctrlWorld[i].m[1][0], g_ctrlWorld[i].m[2][0]);
+                const Vec3 ankle = handle.translation();
+                Vec3 ballP = ankle + g_rigForward * (c.size * 0.6f);
+                if (x.joint2 >= 0 && x.joint2 < nN) ballP = (handle * inverse(fk[2]) * W[x.joint2]).translation();
+                Vec3 fwd = ballP - ankle; fwd.y = 0; fwd = length(fwd) > 1e-6f ? normalize(fwd) : g_rigForward;
+                Vec3 heelP = ankle; heelP.y = sc.groundHeight; heelP = heelP - fwd * (c.size * 0.4f);
+                Vec3 toeP = ballP + fwd * (length(ballP - ankle) * 0.5f); toeP.y = sc.groundHeight;
+                auto about = [&](const Vec3& p, float deg) { return translation(p) * rotAxisAngle(side, deg * kPi / 180.0f) * translation(p * -1.0f); };
+                const Mat4 Hh = std::fabs(heelA) > 1e-3f ? about(heelP, -heelA) : Mat4::identity();
+                const Mat4 Ht = std::fabs(toeA) > 1e-3f ? about(toeP, toeA) : Mat4::identity();
+                ballM = std::fabs(ballA) > 1e-3f ? about(ballP, ballA) : Mat4::identity();
+                ballRolled = std::fabs(ballA) > 1e-3f;
+                rollM = Hh * Ht;   // what the toes keep (they undo the ball's turn)
+                handle = Hh * Ht * ballM * handle; rolled = true;
+            }
         }
         // reverse foot: bank onto the outer / inner edge, twist about the heel or the toes
         if (x.kind == 8) {
@@ -923,12 +1059,14 @@ void rigApply(App& app, std::vector<Mat4>& W) {
             for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) nw.m[r][k] = handle.m[r][k];
             setNodeWorld(sc, W, c.joint, nw);
         }
-        if (rolled && x.roll > 0 && x.joint2 >= 0 && x.joint2 < nN) {
+        if (ballRolled && x.joint2 >= 0 && x.joint2 < nN) {
+            // the toes stay where the heel / toe pivots put them: undo only the ball's turn
             Mat4 bw = W[x.joint2];
-            Vec3 bp = bw.translation();
-            Mat4 rr = rollM; rr.m[0][3] = rr.m[1][3] = rr.m[2][3] = 0;
-            Mat4 back = translation(bp) * inverse(rr) * translation(bp * -1.0f);
-            setNodeWorld(sc, W, x.joint2, back * bw);
+            const Vec3 bp = bw.translation();
+            Mat4 rg = rollM; rg.m[0][3] = rg.m[1][3] = rg.m[2][3] = 0;
+            Mat4 rb = ballM; rb.m[0][3] = rb.m[1][3] = rb.m[2][3] = 0;
+            const Mat4 undo = rg * inverse(rb) * inverse(rg);
+            setNodeWorld(sc, W, x.joint2, translation(bp) * undo * translation(bp * -1.0f) * bw);
         }
         if (x.kind == 8 && x.joint2 >= 0 && x.joint2 < nN && std::fabs(rigLook(i).toeTap) > 1e-3f) {
             // toe tap: the toes lift (+) or curl down (-) at the ball
@@ -1241,7 +1379,8 @@ int addIK(App& app, int upper, int lower, int end, float size, int parent) {
     want = want - axis * dot(want, axis);
     if (length(want) < 1e-4f) want = Vec3(0, 0, leg ? 1.0f : -1.0f);
     want = normalize(want);
-    if (length(out) < chain * 0.04f || dot(out, want) <= 0) out = want;
+    // (a leg bent a little inward would put both poles in the middle, on top of each other)
+    if (length(out) < chain * 0.1f || dot(normalize(out), want) < 0.7f) out = want;
     Vec3 polePos = pb + normalize(out) * chain * 0.6f;
     int pole = addLocator((nm + "_pole").c_str(), polePos, 5, size * 0.9f, col, parent);
     RigControl c;
@@ -1300,7 +1439,7 @@ static void autoRig(App& app) {
     const float grn[3] = { 0.15f, 0.9f, 0.25f };
     (void)gcol;
     int master = addLocator("master_ctrl", Vec3(hp.x, y0, hp.z), 8, H * 0.42f, grn, -1);
-    int global = addLocator("global_ctrl", Vec3(hp.x, y0, hp.z), 8, H * 0.3f, grn, master);
+    int global = addLocator("global_ctrl", Vec3(hp.x, y0, hp.z), 0, H * 0.3f, gcol, master);
     int hipsC = addControl(app, hips, 1, 0, H * 0.16f, "COG");
     g_rig.controls[hipsC].parent = global;
     { rigControlWorlds(); Mat4 cw = orthoNormal(app.nodeWorld[hips]); g_rig.controls[hipsC].local = g_rig.controls[hipsC].bindLocal = inverse(g_ctrlWorld[global]) * cw; }
@@ -1322,7 +1461,7 @@ static void autoRig(App& app) {
             if (has("hand")) addFingerAttrCtrl(app, get("hand"), S == "l" ? 1 : 2, H);
         }
         if (has("thigh") && has("calf") && has("foot")) {
-            if (g_arIKLegs) addIK(app, get("thigh"), get("calf"), get("foot"), H * 0.05f, global);
+            if (g_arIKLegs) { const int lik = addIK(app, get("thigh"), get("calf"), get("foot"), H * 0.05f, global); poleFollowsFoot(lik, hipsC); }
             else { addControl(app, get("thigh"), 2, 0, H * 0.07f); addControl(app, get("calf"), 2, 0, H * 0.055f); addControl(app, get("foot"), 2, 0, H * 0.05f); }
         }
         if (has("toe")) addControl(app, get("toe"), 2, 0, H * 0.03f);
@@ -1442,7 +1581,9 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         }
     }
     // the spine curves
-    for (const auto& cv : g_spineCurves) {
+    bool spinePicked = false;
+    for (const RigSpineIK& sp : g_spineIKs) if (g_rig.sel >= 0 && (g_rig.sel == sp.hips || g_rig.sel == sp.mid || g_rig.sel == sp.chest)) spinePicked = true;
+    if (spinePicked) for (const auto& cv : g_spineCurves) {
         const float cc[4] = { 1.0f, 0.92f, 0.2f, 0.35f };
         for (size_t k = 0; k + 1 < cv.size(); k++) strip(g_ctrlTrisTop, cv[k], cv[k + 1], 1.5f * dpi, cc);
     }
@@ -1474,11 +1615,14 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
         toGL(g_ctrlWorld[g_rig.sel], m16);
         ImGuizmo::PushID(4242);
         // World / Object (toolbar): rotate and move along the world's axes or the control's own; scale is always its own
+        const bool core = app.gizmoOp == 1 && !g_editShape && hovered && !ImGuizmo::IsUsing() && freeRotateCore(app, cam, origin, g_ctrlWorld[g_rig.sel]);
+        if (core) ImGuizmo::Enable(false);
         bool changed = !g_editShape && ImGuizmo::Manipulate(view, pr, op, app.gizmoLocal || app.gizmoOp == 2 ? ImGuizmo::LOCAL : ImGuizmo::WORLD, m16);
+        if (core) ImGuizmo::Enable(true);
         bool freeBusy = false;
         if (!changed && app.gizmoOp == 1 && !g_editShape) {
             Mat4 w = fromGL(m16);
-            if (freeRotate(app, dl, cam, origin, w, 2, hovered, ImGuizmo::IsUsing() || ImGuizmo::IsOver(), freeBusy)) { toGL(w, m16); changed = true; }
+            if (freeRotate(app, dl, cam, origin, w, 2, hovered, !core && (ImGuizmo::IsUsing() || ImGuizmo::IsOver()), freeBusy)) { toGL(w, m16); changed = true; }
         }
         if (changed) {
             Mat4 nw = fromGL(m16);
@@ -1646,8 +1790,25 @@ void riggingWindow(App& app) {
     Scene& sc = app.scene;
     const int mi = app.paint.active && app.paint.target == 2 ? app.paint.mesh : (app.selKind == App::SelMesh ? app.selIndex : -1);
     if (beginSection("2  Skin", false)) {
+        // every mesh in the scene: the body, clothes, hair, props - pick one to bind it or fix its weights
+        // (clicking the body in the viewport picks controls, so the list is the way in once rigged)
+        {
+            const float dpi = ImGui::GetStyle().FontScaleDpi;
+            int shown = 0;
+            for (const Mesh& mm : sc.meshes) if (!mm.deleted && mm.role == 0) shown++;
+            ImGui::BeginChild("##skinMeshes", ImVec2(0, std::min(shown, 7) * ImGui::GetTextLineHeightWithSpacing() + 8 * dpi), ImGuiChildFlags_Borders);
+            for (int k = 0; k < (int)sc.meshes.size(); k++) {
+                const Mesh& mm = sc.meshes[k];
+                if (mm.deleted || mm.role != 0) continue;
+                ImGui::PushID(k);
+                const std::string lab = mm.name + (mm.skinned ? "" : "   (not skinned)");
+                if (ImGui::Selectable(lab.c_str(), k == mi)) { app.selKind = App::SelMesh; app.selIndex = k; g_rig.sel = -1; g_rigMulti.clear(); }
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+        }
         if (mi < 0 || mi >= (int)sc.meshes.size()) {
-            ImGui::TextDisabled("Pick a mesh to bind it or paint its weights.");
+            ImGui::TextDisabled("Pick a mesh above to bind it or paint its weights.");
             ImGui::TextDisabled("(Build rig binds a new skeleton's skin for you.)");
         } else {
             Mesh& m = sc.meshes[mi];
@@ -1659,7 +1820,28 @@ void riggingWindow(App& app) {
                 lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
                 lSliderInt("Smoothing", &g_bindSmooth, 0, 30);
                 helpMarker("Falloff: how quickly a joint's pull fades. Smoothing: passes over the surface so weights blend.");
-                if (ImGui::Button("Bind to the skeleton", ImVec2(-FLT_MIN, 0))) bindSkin(app, mi);
+                if (ImGui::Button("Bind to the skeleton", ImVec2(-FLT_MIN, 0))) { g_bindOneJoint = -1; bindSkin(app, mi); }
+                // props and accessories: rigid on one joint (a sword in the hand, a hat on the head)
+                {
+                    static int pick = -1;
+                    const int owner = std::max(0, m.owner);
+                    const char* cur = pick >= 0 && pick < (int)sc.joints.size() && sc.joints[pick].node >= 0 ? sc.nodeNames[sc.joints[pick].node].c_str() : "Choose a joint";
+                    leftLabel("Joint");
+                    ImGui::SetNextItemWidth(-FLT_MIN);
+                    if (ImGui::BeginCombo("##oneJoint", cur, ImGuiComboFlags_HeightLarge)) {
+                        for (int j = 0; j < (int)sc.joints.size(); j++) {
+                            if (sc.joints[j].owner != owner || sc.joints[j].node < 0) continue;
+                            const std::string& nm = sc.nodeNames[sc.joints[j].node];
+                            if (nm.find("_cor") != std::string::npos || nm.find("_end") != std::string::npos) continue;
+                            if (ImGui::Selectable(nm.c_str(), j == pick)) pick = j;
+                        }
+                        ImGui::EndCombo();
+                    }
+                    ImGui::BeginDisabled(pick < 0);
+                    if (ImGui::Button("Attach to that joint (prop)", ImVec2(-FLT_MIN, 0))) { g_bindOneJoint = pick; bindSkin(app, mi); g_bindOneJoint = -1; }
+                    ImGui::EndDisabled();
+                    helpMarker("Props, weapons, hats, armour plates: the whole mesh follows one joint rigidly.");
+                }
             } else {
                 if (ImGui::Button("Unbind (freeze in this pose)", ImVec2(-FLT_MIN, 0))) unbindSkin(app, mi);
                 skinPaintPanel(app, m, mi);
@@ -1784,7 +1966,7 @@ void bakeClipToRig(App& app, int owner) {
                 for (const RigControl& o : g_rig.controls) if (o.pole == i) isPole = true;
                 if (!isPole) continue;
             }
-            Mat4 local = (c.parent >= 0 && c.parent < i) ? inverse(want[c.parent]) * want[i] : want[i];
+            Mat4 local = (c.parent >= 0 && c.parent < nC && c.parent != i) ? inverse(want[c.parent]) * want[i] : want[i];
             float trs[9]; matrixTRS(local, trs, std::clamp((int)std::lround(rx(i).pad[3]), 0, 5));
             for (int k = 0; k < 9; k++) {
                 float v = trs[k];
@@ -1909,7 +2091,8 @@ static void rigControlsPanel(App& app) {
     if (beginSection("3  Controls")) {
         lCheckbox("Rig drives the skeleton", &g_rig.on);
         helpMarker("On: the controls pose the joints (the clip is ignored where a control drives a joint). Off: the animation plays as it was.");
-        lCheckbox("Show controls", &g_rig.show);
+        if (lCheckbox("Show controls", &g_rig.show) && !g_rig.show) { g_rig.sel = -1; g_rigMulti.clear(); }
+        helpMarker("Also in the viewport's Show menu. H hides the picked controls, Shift+H shows them all again.");
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelWidth());
         if (ImGui::Button("Reset pose")) { rigResetPose(); app.timeJumped = true; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every control back to where the rig was built");
@@ -2065,6 +2248,9 @@ void rigControlProperties(App& app) {
             auto footAttr = [&](const char* label, const char* chan, float* v, float lo, float hi) {
                 if (lSliderFloat(label, v, lo, hi, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + "." + chan, app.time); }
             };
+            footAttr("Ball roll", "ballRoll", &fl.spare2[0], -30.0f, 90.0f);
+            footAttr("Toe roll", "toeRoll", &fl.spare2[1], 0.0f, 90.0f);
+            footAttr("Heel roll", "heelRoll", &fl.spare2[2], 0.0f, 60.0f);
             footAttr("Bank", "bank", &fl.bank, -60.0f, 60.0f);
             footAttr("Heel twist", "heelTwist", &fl.heelTwist, -90.0f, 90.0f);
             footAttr("Toe twist", "toeTwist", &fl.toeTwist, -90.0f, 90.0f);

@@ -101,7 +101,7 @@ void prefsWindow(App& app) {
     if (ImGui::Button("Reset to defaults")) {
         App d;
         app.gizmoSize = d.gizmoSize; app.snapStep = d.snapStep; app.rotSnap = d.rotSnap; app.orbitSpeed = d.orbitSpeed;
-        app.zoomSpeed = d.zoomSpeed; app.uiScale = d.uiScale; app.cacheMB = d.cacheMB; app.gizmoLocal = false;
+        app.zoomSpeed = d.zoomSpeed; app.uiScale = d.uiScale; app.cacheMB = d.cacheMB; app.gizmoLocal = true;
         RenderSettings rd;
         s.grid = rd.grid; s.gridOpacity = rd.gridOpacity; s.gridReach = rd.gridReach; s.jointSize = rd.jointSize; s.jointsXRay = rd.jointsXRay;
     }

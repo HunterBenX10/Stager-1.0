@@ -677,8 +677,9 @@ static void rbBuild(App& app) {
     const float ground = g_rb.origin.y;   // the character's feet (the fit)
     mk("root", "", Vec3(pel.x, ground, pel.z), Vec3(pel.x, ground + 1, pel.z), FWD);
     // spine: pelvis .. chest along the curve through the guides
-    int spineN = 3; bool ikSpine = true;
-    for (const RBModule& m : g_rb.mods) if (m.type == RBSpine) { spineN = std::clamp(m.count, 1, 6); ikSpine = m.ikSpine; }
+    int spineN = 3, spineMode = 1;
+    for (const RBModule& m : g_rb.mods) if (m.type == RBSpine) { spineN = std::clamp(m.count, 1, 6); spineMode = std::min<int>(m.spineMode, 2); }
+    const bool ikSpine = spineMode >= 1;
     if (fileSkel) spineN = std::clamp(fileSpineN, 1, 6);
     std::vector<Vec3> sp = { pel, G("spine_mid") ? G("spine_mid")->pos : (pel + G("chest")->pos) * 0.5f, G("chest")->pos };
     std::vector<std::string> spineNames = { "pelvis" };
@@ -921,7 +922,7 @@ static void rbBuild(App& app) {
     const float grn[3] = { 0.15f, 0.9f, 0.25f };
     // master (places the whole character) and global under it, flat on the ground
     int master = addLocator("master_ctrl", Vec3(pel.x, ground, pel.z), 8, H * 0.42f, grn, -1);
-    int global = addLocator("global_ctrl", Vec3(pel.x, ground, pel.z), 8, H * 0.3f, grn, master);
+    int global = addLocator("global_ctrl", Vec3(pel.x, ground, pel.z), 0, H * 0.3f, yel, master);   // a plain yellow circle inside the green dashed master
     if (N("root") >= 0) {
         rigControlWorlds();
         RigControl& gc = g_rig.controls[global];
@@ -932,27 +933,75 @@ static void rbBuild(App& app) {
     g_rig.controls[cog].parent = global;
     { rigControlWorlds(); Mat4 cw = orthoNormal(app.nodeWorld[N("pelvis")]); g_rig.controls[cog].local = g_rig.controls[cog].bindLocal = inverse(g_ctrlWorld[global]) * cw; g_rig.controls[cog].offset = inverse(cw) * app.nodeWorld[N("pelvis")]; }
     ctrlBoxLook(cog, Vec3(0.13f * H, 0.035f * H, 0.09f * H), Vec3(0, 0, 0));
+    // hips (reverse spine): under the COG, it turns the pelvis alone - the chest stays where it is
+    std::vector<int> legIKs;   // their poles follow the feet once the feet are placed
+    int hipsC = addControl(app, N("pelvis"), 1, 0, H * 0.11f, "hips_ctrl");
+    g_rig.controls[hipsC].parent = cog;
+    {
+        rigControlWorlds();
+        Mat4 cw = orthoNormal(app.nodeWorld[N("pelvis")]);
+        g_rig.controls[hipsC].local = g_rig.controls[hipsC].bindLocal = inverse(g_ctrlWorld[cog]) * cw;
+        g_rig.controls[hipsC].offset = inverse(cw) * app.nodeWorld[N("pelvis")];
+        g_rig.controls[cog].joint = -1; g_rig.controls[cog].con = 0;   // the COG carries everything; the hips drive the pelvis
+        ctrlOffsetWorld(hipsC, Vec3(0, -0.03f * H, 0));
+    }
     int chestC = -1;
     if (ikSpine && spineN >= 2) {
         rigControlWorlds();
+        std::vector<int> fkc;   // FK + IK: the FK chain (made first, so it comes before what it carries)
+        if (spineMode == 2) {
+            // FK + IK: a chain of FK controls up the spine (circles, no joints of their own) carries the IK controls
+            const float blu[3] = { 0.25f, 0.6f, 1.0f };
+            int prev = cog;
+            for (size_t k = 1; k < spineNames.size(); k++) {
+                const int n = N(spineNames[k]); if (n < 0) continue;
+                const int f = addLocator((spineNames[k] + "_fk_ctrl").c_str(), app.nodeWorld[n].translation(), 0, H * 0.14f, blu, prev);
+                rigControlWorlds();
+                Mat4 w = orthoNormal(app.nodeWorld[n]);
+                g_rig.controls[f].local = g_rig.controls[f].bindLocal = inverse(g_ctrlWorld[prev]) * w;
+                g_rig.controls[f].axis = 1;
+                fkc.push_back(f); prev = f;
+            }
+        }
         Vec3 midP = app.nodeWorld[N(spineNames[spineNames.size() / 2])].translation();
-        int mid = addLocator("spine_mid_ctrl", midP, 1, H * 0.12f, yel, cog);
+        int mid = addLocator("spine_mid_ctrl", midP, 0, H * 0.1f, yel, cog);
         g_rig.controls[mid].axis = 1;
         rx(mid).kind = 4; rx(mid).sub = 1;
-        chestC = addControl(app, N(chestJ), 0, 1, H * 0.15f, "chest_ctrl");
+        chestC = addControl(app, N(chestJ), 0, 0, H * 0.11f, "chest_ctrl");
         g_rig.controls[chestC].parent = cog;
         { rigControlWorlds(); Mat4 cw = orthoNormal(app.nodeWorld[N(chestJ)]); g_rig.controls[chestC].local = g_rig.controls[chestC].bindLocal = inverse(g_ctrlWorld[cog]) * cw; g_rig.controls[chestC].offset = inverse(cw) * app.nodeWorld[N(chestJ)]; }
         rx(chestC).kind = 4; rx(chestC).sub = 2;
         RigSpineIK sik;
         for (const std::string& n : spineNames) sik.joints.push_back(N(n));
-        sik.hips = cog; sik.mid = mid; sik.chest = chestC;
+        sik.hips = hipsC; sik.mid = mid; sik.chest = chestC;
         g_spineIKs.push_back(sik);
         // the mid control rides between the hips and the chest
         g_rig.controls[mid].parent = cog;
+        if (!fkc.empty()) {
+            auto reparent = [&](int c, int p) {
+                if (c < 0 || p < 0) return;
+                rigControlWorlds();
+                const Mat4 w = g_ctrlWorld[c];
+                g_rig.controls[c].parent = p;
+                rigControlWorlds();
+                g_rig.controls[c].local = g_rig.controls[c].bindLocal = inverse(g_ctrlWorld[p]) * w;
+            };
+            reparent(mid, fkc[fkc.size() / 2 > 0 ? fkc.size() / 2 - 1 : 0]); reparent(chestC, fkc.back());
+        }
     } else {
-        for (size_t k = 1; k < spineNames.size(); k++) { int c = addControl(app, N(spineNames[k]), 2, 0, H * 0.13f); if (spineNames[k] == chestJ) chestC = c; }
+        for (size_t k = 1; k < spineNames.size(); k++) {
+            int c = addControl(app, N(spineNames[k]), 2, 0, H * 0.12f);
+            if (spineNames[k] == chestJ) chestC = c;
+            // the spine hangs from the COG, not the hips (so the hips turn on their own)
+            if (k == 1 && c >= 0 && g_rig.controls[c].parent == hipsC) {
+                rigControlWorlds();
+                const Mat4 w = g_ctrlWorld[c];
+                g_rig.controls[c].parent = cog;
+                rigControlWorlds();
+                g_rig.controls[c].local = g_rig.controls[c].bindLocal = inverse(g_ctrlWorld[cog]) * w;
+            }
+        }
     }
-    if (chestC >= 0) ctrlBoxLook(chestC, Vec3(0.12f * H, 0.04f * H, 0.09f * H), Vec3(0, 0, 0));
     int headC = -1;
     for (int k = 1; k <= 4; k++) if (N("neck_0" + std::to_string(k)) >= 0) addControl(app, N("neck_0" + std::to_string(k)), 2, 0, H * 0.06f);
     if (N("head") >= 0) {
@@ -1045,6 +1094,7 @@ static void rbBuild(App& app) {
                 RigControlX& x = rx(ik); x.kind = 8; x.fk[0] = fu; x.fk[1] = fl; x.fk[2] = ff; x.ikfk = 1.0f; x.joint2 = N("ball" + s);
                 x.spaces[1] = -2; x.spaces[2] = cog;
                 rx(g_rig.controls[ik].pole).kind = 2;
+                legIKs.push_back(ik);
                 // the IK foot: a flat box under the foot, facing forward
                 g_rig.controls[ik].shape = 5; g_rig.controls[ik].axis = 1;
                 Mat4 fw = translation(app.nodeWorld[N("foot" + s)].translation());
@@ -1164,6 +1214,10 @@ static void rbBuild(App& app) {
             ribbon(lipLowJ, { 1 / 6.0f, 2 / 6.0f, 0.5f, 4 / 6.0f, 5 / 6.0f }, dl);
         }
     }
+    // leg poles follow their IK foot (Space: Parent = the foot, World, COG), like the Maya rig
+    for (int ik : legIKs) poleFollowsFoot(ik, cog);
+    // right side behaves as the mirror of the left (both arms out with the same rotation)
+    rigMirrorBehavior(firstCtrl);
     rigLookPolish(app, H);
     // remember every control's rest (this character's new ones), and whose they are
     rigControlWorlds();
@@ -1190,21 +1244,48 @@ static void rbBuild(App& app) {
 }
 
 // IK / FK matching and space switching (keep the pose where it is)
+// A matched control is keyed when it's animated (or Auto key is on): otherwise its curves put it back
+// on the next frame and the switch lands on top of the old pose.
+static void keyMatched(App& app, int i, bool trs, std::initializer_list<const char*> attrs = {}) {
+    if (i < 0 || i >= (int)g_rig.controls.size()) return;
+    const std::string obj = "ctrl:" + std::to_string(i);
+    if (!app.autoKey && !objectHasKeys(app, obj)) return;
+    if (trs) for (const ChanInfo& ch : objectChannels(obj)) { std::string o, a; splitChan(ch.id, o, a); if (trsIndex(a) >= 0) setKey(app, ch.id, app.time); }
+    for (const char* a : attrs) { const std::string id = obj + "." + a; if (app.autoKey || app.curves.count(id)) setKey(app, id, app.time); }
+}
+
 void rbMatchIKtoFK(App& app, int ik) {
     const RigControl& c = g_rig.controls[ik];
     if (c.joint < 0 || c.joint >= (int)app.nodeWorld.size()) return;
+    RigControlX& x = rx(ik);
+    // the reverse foot starts flat: its pivots would move the matched foot off the FK one
+    if (x.kind == 8) {
+        x.roll = 0;
+        RigLook& fl = rigLook(ik);
+        fl.bank = fl.heelTwist = fl.toeTwist = fl.toeTap = 0; fl.spare2[0] = fl.spare2[1] = fl.spare2[2] = 0;
+    }
     rigControlWorlds();
     Mat4 hw = app.nodeWorld[c.joint] * inverse(c.offset);
     g_rig.controls[ik].local = inverse(ctrlParentWorld(ik)) * hw;
+    rigControlWorlds();   // a leg's pole rides on the foot: it needs the foot's new place first
     if (c.pole >= 0) {
         Vec3 pa = app.nodeWorld[c.ikUpper].translation(), pb = app.nodeWorld[c.ikLower].translation(), pc = app.nodeWorld[c.joint].translation();
         Vec3 out = pb - (pa + pc) * 0.5f;
-        if (length(out) > 1e-5f) {
-            Vec3 pp = pb + normalize(out) * (length(pb - pa) + length(pc - pb)) * 0.6f;
-            g_rig.controls[c.pole].local = inverse(ctrlParentWorld(c.pole)) * translation(pp);
+        const float chain = length(pb - pa) + length(pc - pb);
+        if (length(out) < chain * 0.02f) {
+            // (nearly) straight: keep the pole on the side it's on now, square to the limb
+            const Vec3 dir = normalize(pc - pa), cur = g_ctrlWorld[c.pole].translation() - pb;
+            out = cur - dir * dot(cur, dir);
+            if (length(out) < 1e-5f) out = x.kind == 8 ? g_rigForward : g_rigForward * -1.0f;
         }
+        const Vec3 pp = pb + normalize(out) * chain * 0.6f;
+        Mat4 pw = g_ctrlWorld[c.pole]; pw.m[0][3] = pp.x; pw.m[1][3] = pp.y; pw.m[2][3] = pp.z;
+        g_rig.controls[c.pole].local = inverse(ctrlParentWorld(c.pole)) * pw;
+        rigControlWorlds();
     }
-    rx(ik).ikfk = 1.0f;
+    x.ikfk = 1.0f;
+    keyMatched(app, ik, true, { "ikfk", "roll", "bank", "heelTwist", "toeTwist", "toeTap", "ballRoll", "toeRoll", "heelRoll" });
+    keyMatched(app, c.pole, true);
     app.timeJumped = true;
 }
 
@@ -1218,8 +1299,11 @@ void rbMatchFKtoIK(App& app, int ik) {
         rigControlWorlds();
         Mat4 want = app.nodeWorld[nodes[k]] * inverse(g_rig.controls[f].offset);
         g_rig.controls[f].local = inverse(ctrlParentWorld(f)) * want;
+        rigControlWorlds();
     }
     rx(ik).ikfk = 0.0f;
+    keyMatched(app, ik, false, { "ikfk" });
+    for (int k = 0; k < 3; k++) keyMatched(app, x.fk[k], true);
     app.timeJumped = true;
 }
 
@@ -1459,7 +1543,11 @@ void rigBuilderPanel(App& app) {
             if (open) {
                 if (m.type == RBSpine) {
                     changed |= ImGui::SliderInt("Spine joints", &m.count, 1, 6);
-                    ImGui::Checkbox("IK spine (hips / mid / chest)", &m.ikSpine);
+                    int sm = std::min<int>(m.spineMode, 2);
+                    const char* modes[] = { "FK", "IK", "FK + IK" };
+                    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
+                    if (ImGui::Combo("Spine controls", &sm, modes, 3)) m.spineMode = (uint8_t)sm;
+                    ImGui::SetItemTooltip("FK: a control per spine joint.\nIK: hips / mid / chest on a curve.\nFK + IK: FK controls that carry the IK ones (turn the FK for big arcs, the IK to place the chest).");
                 }
                 if (m.type == RBNeck) changed |= ImGui::SliderInt("Neck joints", &m.count, 1, 4);
                 if (m.type == RBArm || m.type == RBLeg) {
@@ -1594,7 +1682,7 @@ void rbVisit(App& app, Archive& ar) {
     // the builder: guides, modules, the skeleton set aside
     auto visitGuide = [&](RBGuide& g) { ar.str(g.name); ar.pod(g.pos); ar.pod(g.parent); ar.pod(g.mirror); ar.pod(g.side); ar.pod(g.mod); ar.pod(g.face); };
     auto visitMod = [&](RBModule& m) {
-        ar.pod(m.type); ar.pod(m.side); ar.pod(m.on); ar.pod(m.count); ar.pod(m.twist); ar.pod(m.bendy); ar.pod(m.ikfk); ar.pod(m.ikSpine);
+        ar.pod(m.type); ar.pod(m.side); ar.pod(m.on); ar.pod(m.count); ar.pod(m.twist); ar.pod(m.bendy); ar.pod(m.ikfk); ar.pod(m.spineMode);
         for (bool& f : m.fingers) ar.pod(f);
         ar.str(m.name); ar.str(m.parentGuide);
     };

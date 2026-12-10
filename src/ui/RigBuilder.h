@@ -15,7 +15,8 @@ struct RBModule {
     bool on = true;
     int count = 3;                     // spine / neck joints, chain length
     int twist = 2;                     // twist joints per segment (arms / legs)
-    bool bendy = true, ikfk = true, ikSpine = true;
+    bool bendy = false, ikfk = true;   // bendy mid controls: off unless asked for
+    uint8_t spineMode = 1;             // spine: 0 FK, 1 IK (hips / mid / chest), 2 both (FK controls carry the IK ones)
     bool fingers[5] = { true, true, true, true, true };
     bool ikFingers = false;            // hand: an IK handle per finger too (FK / IK blend like the arms)
     std::string name;

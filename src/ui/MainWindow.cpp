@@ -552,7 +552,13 @@ void drawUI(App& app) {
             if (std::fabs(best) < 1e29) { app.time = best; app.playing = false; }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_H, false) && !io.KeyCtrl) {
-            if (io.KeyShift) { for (Mesh& m : app.scene.meshes) if (!m.deleted) m.visible = true; }
+            if (io.KeyShift) { for (Mesh& m : app.scene.meshes) if (!m.deleted) m.visible = true; for (RigControl& c : g_rig.controls) c.visible = true; g_rig.show = true; }
+            else if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size()) {
+                // H on picked controls hides them (Shift+H brings everything back), like Maya
+                g_rig.controls[g_rig.sel].visible = false;
+                for (int m : g_rigMulti) if (m >= 0 && m < (int)g_rig.controls.size()) g_rig.controls[m].visible = false;
+                g_rig.sel = -1; g_rigMulti.clear();
+            }
             else if (app.selKind == App::SelMesh) app.scene.meshes[app.selIndex].visible = false;
         }
         if (!io.KeyCtrl && !io.KeyShift) {

@@ -166,6 +166,7 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         bool wire = s.wireframe > 0;
         if (ImGui::MenuItem("Wireframe", "4", &wire)) s.wireframe = wire ? 1 : 0;
         if (ImGui::MenuItem("Wireframe through meshes", nullptr, &s.wireXray) && s.wireXray && s.wireframe == 0) s.wireframe = 1;
+        if (!g_rig.controls.empty() && ImGui::MenuItem("Rig controls", nullptr, &g_rig.show) && !g_rig.show) { g_rig.sel = -1; g_rigMulti.clear(); }
         ImGui::MenuItem("Joints", "J", &s.showJoints);
         ImGui::MenuItem("Joints X-ray", nullptr, &s.jointsXRay);
         ImGui::MenuItem("Light / camera icons", nullptr, &app.showIcons);
@@ -463,11 +464,15 @@ void viewportWindow(App& app) {
         float snap[3] = { app.snapStep, app.snapStep, app.snapStep };
         if (opIdx == 1) snap[0] = snap[1] = snap[2] = app.rotSnap;
         if (opIdx == 2) snap[0] = snap[1] = snap[2] = 0.1f;
+        const bool freeOK = opIdx == 1 && !pivotEdit && app.selKind != App::SelLight && app.selKind != App::SelStudioLight;
+        const bool core = freeOK && hovered && !ImGuizmo::IsUsing() && freeRotateCore(app, cam, origin, fromGL(m));
+        if (core) ImGuizmo::Enable(false);
         bool changed = ImGuizmo::Manipulate(view, proj, op, mode, m, nullptr, snapG ? snap : nullptr);
+        if (core) ImGuizmo::Enable(true);
         // free rotate (trackball) inside the rings, like Maya
-        if (!changed && opIdx == 1 && !pivotEdit && app.selKind != App::SelLight && app.selKind != App::SelStudioLight) {
+        if (!changed && freeOK) {
             Mat4 w = fromGL(m);
-            if (freeRotate(app, dl, cam, origin, w, 1, hovered, ImGuizmo::IsUsing() || ImGuizmo::IsOver(), g_freeRotBusy)) { toGL(w, m); changed = true; }
+            if (freeRotate(app, dl, cam, origin, w, 1, hovered, !core && (ImGuizmo::IsUsing() || ImGuizmo::IsOver()), g_freeRotBusy)) { toGL(w, m); changed = true; }
         } else g_freeRotBusy = false;
         if (changed) {
             Mat4 nm = fromGL(m);
@@ -789,6 +794,19 @@ void viewportWindow(App& app) {
     ImGui::End();
 }
 
+// The middle of the rotate gizmo belongs to free rotate (ImGuizmo's rings cross it and used to steal the click)
+bool freeRotateCore(App& app, const CameraView& cam, ImVec2 origin, const Mat4& world) {
+    const Mat4 pv = cam.proj * cam.view;
+    const Vec3 c = world.translation();
+    float clip[4];
+    for (int r = 0; r < 4; r++) clip[r] = pv.m[r][0] * c.x + pv.m[r][1] * c.y + pv.m[r][2] * c.z + pv.m[r][3];
+    if (clip[3] <= 1e-6f) return false;
+    const ImVec2 sc(origin.x + (clip[0] / clip[3] * 0.5f + 0.5f) * app.viewportW, origin.y + (0.5f - clip[1] / clip[3] * 0.5f) * app.viewportH);
+    const float r = app.gizmoSize * app.viewportH * 0.5f * 0.78f;
+    const ImVec2 m = ImGui::GetIO().MousePos;
+    return std::hypot(m.x - sc.x, m.y - sc.y) < r * 0.7f;
+}
+
 bool freeRotate(App& app, ImDrawList* dl, const CameraView& cam, ImVec2 origin, Mat4& world, int id, bool hovered, bool ringBusy, bool& busy) {
     static int active = -1;
     static ImVec2 last;
@@ -829,9 +847,12 @@ bool freeRotate(App& app, ImDrawList* dl, const CameraView& cam, ImVec2 origin, 
         world = rot;
         return true;
     }
+    // always a faint disc, so the free-rotate area can be seen
+    if (active < 0) dl->AddCircleFilled(sc, r * 0.7f, IM_COL32(200, 200, 200, 14));
     if (!hovered || ringBusy || active >= 0 || d > r) return false;
     busy = true;
-    dl->AddCircleFilled(sc, r, IM_COL32(200, 200, 200, 26));
+    dl->AddCircleFilled(sc, r * 0.7f, IM_COL32(220, 220, 220, 45));
+    dl->AddCircle(sc, r * 0.7f, IM_COL32(255, 255, 255, 90), 0, 1.2f);
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt) { active = id; last = io.MousePos; }
     return false;
 }
