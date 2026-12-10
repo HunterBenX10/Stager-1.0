@@ -19,7 +19,7 @@ struct RBModule {
     uint8_t spineMode = 2;             // spine: 0 FK, 1 IK (hips / mid / chest), 2 both (FK controls carry the IK ones)
     bool fingers[5] = { true, true, true, true, true };
     bool ikFingers = false;            // hand: an IK handle per finger too (FK / IK blend like the arms)
-    bool metacarpals = false;          // hand: a metacarpal joint (palm bone) before each finger's 3 (Unreal: index_metacarpal_l)
+    bool metacarpals = true;           // hand: a palm bone before each finger's 3 joints (Jigsaw: index_meta_l)
     std::string name;
     std::string parentGuide;           // chain: what it hangs from
 };

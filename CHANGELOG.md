@@ -4,7 +4,7 @@
 - **Spine IK no longer flips:** the spine follows its curve a small step at a time from the hips (Maya's spline IK with advanced twist), so moving the mid above the chest bends it round instead of flipping the joints above.
 - **COG spine settings:** pick the COG for **Spine: IK / FK** (FK: the spine circles turn it joint by joint, the mid hides; keyable) and **Spine stretch** (off: the spine keeps its length). New rigs build the spine as FK + IK so both are there.
 - **Right-hand finger controls** are now the true mirror of the left's (they were half-mirrored: the drawing flipped but not the frame).
-- **Metacarpals** (Hand module): a palm bone before each finger (Unreal: index_metacarpal_l) with a control that carries the finger, so the finger keeps all three joints.
+- **The hand is the Jigsaw (Biped Rig Builder) hand:** `hand_l > index_meta_l > index_01_l > index_02_l > index_03_l` (no tip joints - the last joint owns the fingertip), thumb `thumb_meta_l > thumb_01_l > thumb_02_l`, and four wrist correctives (front, back, out, in). Each meta has a control that carries its finger; *Metacarpals* (on by default) can be turned off in the Hand module.
 - **Rig templates:** *Save template* / *Load template* in the Rig builder keep the guides (scaled to the next character), modules, corrective ranges and painted skin weights (by joint name, nearest point), for building similar rigs fast.
 - **Fit to mesh, once the guides are placed, centres them** inside the mesh across their bone (keeping where you put them along it), and no longer moves the camera. Shift-click places them all again from scratch.
 - **Guide gizmo** follows the joint in Object mode: Y down the bone, Z to the front.

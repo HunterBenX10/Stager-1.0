@@ -115,7 +115,7 @@ static void rbAddModuleGuides(int mi) {
             std::string prev = "hand" + s;
             if (m.metacarpals && f > 0) {
                 // the palm bone: from by the wrist out to the knuckle
-                const std::string mc = std::string(fn[f]) + "_metacarpal" + s;
+                const std::string mc = std::string(fn[f]) + "_meta" + s;
                 add(mc, 0.415f + (P[f][0][0] - 0.415f) * 0.25f, 0.815f + (P[f][0][1] - 0.815f) * 0.25f, -0.005f + (P[f][0][2] + 0.005f) * 0.25f, prev);
                 prev = mc;
             }
@@ -484,7 +484,7 @@ static void rbFit(App& app) {
                         const float fr4[4] = { 0.0f, 0.45f, 0.72f, 0.96f };
                         const std::string nm = fnames[want[k]];
                         for (int j = 0; j < 4; j++) if (RBGuide* g = G(nm + "_0" + std::to_string(j + 1) + "_l")) g->pos = at(aK + Lf * fr4[j]);
-                        if (RBGuide* mg = G(nm + "_metacarpal_l")) { const RBGuide* hg = G("hand_l"); const RBGuide* k1 = G(nm + "_01_l"); if (hg && k1) mg->pos = hg->pos + (k1->pos - hg->pos) * 0.25f; }
+                        if (RBGuide* mg = G(nm + "_meta_l")) { const RBGuide* hg = G("hand_l"); const RBGuide* k1 = G(nm + "_01_l"); if (hg && k1) mg->pos = hg->pos + (k1->pos - hg->pos) * 0.25f; }
                     }
                     // the thumb: a piece in front of the index, nearer the wrist; followed to its tip
                     if (g_rb.mods[handMod].fingers[0]) {
@@ -1213,19 +1213,25 @@ static void rbBuild(App& app) {
             static const char* fn[5] = { "thumb", "index", "middle", "ring", "pinky" };
             for (int f = 0; f < 5; f++) {
                 if (!m.fingers[f]) continue;
+                // the Jigsaw hand: hand > index_meta > index_01 > 02 > 03 (no tip joint: the tip guide only aims 03);
+                // the thumb: thumb_meta > thumb_01 > thumb_02 (from its three guides)
                 std::string prev = "hand" + s;
-                if (const RBGuide* mg = G(std::string(fn[f]) + "_metacarpal" + s)) {
+                std::string prevG = "hand" + s;
+                if (const RBGuide* mg = G(std::string(fn[f]) + "_meta" + s)) {
                     const RBGuide* k1 = G(std::string(fn[f]) + "_01" + s);
-                    mk(std::string(fn[f]) + "_metacarpal" + s, prev, mg->pos, k1 ? k1->pos : mg->pos + (mg->pos - G(prev)->pos), UP);
-                    prev = std::string(fn[f]) + "_metacarpal" + s;
+                    mk(std::string(fn[f]) + "_meta" + s, prev, mg->pos, k1 ? k1->pos : mg->pos + (mg->pos - G(prev)->pos), UP);
+                    prev = prevG = std::string(fn[f]) + "_meta" + s;
                 }
-                for (int k = 1; k <= (f == 0 ? 3 : 4); k++) {
-                    std::string nm = std::string(fn[f]) + "_0" + std::to_string(k) + s;
-                    const RBGuide* g = G(nm); if (!g) break;
-                    const RBGuide* nx = f == 0 && k == 3 ? nullptr : G(std::string(fn[f]) + "_0" + std::to_string(k + 1) + s);
-                    Vec3 aim = nx ? nx->pos : g->pos + (g->pos - G(prev)->pos);
+                const int last = 3;   // guides 01..03 make joints; a finger's 04 guide is its tip
+                for (int k = 1; k <= last; k++) {
+                    const std::string gn = std::string(fn[f]) + "_0" + std::to_string(k) + s;
+                    const RBGuide* g = G(gn); if (!g) break;
+                    const RBGuide* nx = G(std::string(fn[f]) + "_0" + std::to_string(k + 1) + s);
+                    Vec3 aim = nx ? nx->pos : g->pos + (g->pos - G(prevG)->pos);
+                    // the thumb's joints are named one down: its first guide is its meta
+                    const std::string nm = f == 0 ? (k == 1 ? std::string("thumb_meta") + s : std::string("thumb_0") + std::to_string(k - 1) + s) : gn;
                     mk(nm, prev, g->pos, aim, UP);
-                    prev = nm;
+                    prev = nm; prevG = gn;
                 }
             }
         }
@@ -1319,6 +1325,12 @@ static void rbBuild(App& app) {
                 addCor(mk("elbow_back" + q + "_cor", "lowerarm" + s, la - FWD * (0.14f * arm), ha, UP), up, lo, hd, 0.5f, 0);
                 addCor(mk("wrist_front" + q + "_cor", "hand" + s, ha + FWD * (0.08f * arm), ha + (ha - la), UP), lo, hd, -1, 0.5f, 0);
                 addCor(mk("wrist_back" + q + "_cor", "hand" + s, ha - FWD * (0.08f * arm), ha + (ha - la), UP), lo, hd, -1, 0.5f, 0);
+                {
+                    // out (thumb side away from the body is the back of the wrist's side) / in: across the wrist
+                    const Vec3 sideV = normalize(cross(ha - la, FWD)) * (s == "_l" ? 1.0f : -1.0f);
+                    addCor(mk("wrist_out" + q + "_cor", "hand" + s, ha + sideV * (0.07f * arm), ha + (ha - la), UP), lo, hd, -1, 0.5f, 0);
+                    addCor(mk("wrist_in" + q + "_cor", "hand" + s, ha - sideV * (0.07f * arm), ha + (ha - la), UP), lo, hd, -1, 0.5f, 0);
+                }
                 if (cl >= 0) {
                     addCor(mk("delt_up" + q + "_cor", "upperarm" + s, ua + UP * (0.16f * arm), la, UP), cl, up, lo, 0.5f, 0);
                     addCor(mk("delt_back" + q + "_cor", "upperarm" + s, ua - FWD * (0.16f * arm), la, UP), cl, up, lo, 0.5f, 0);
@@ -1583,7 +1595,7 @@ static void rbBuild(App& app) {
             int fingerFK[5][3]; for (auto& r : fingerFK) r[0] = r[1] = r[2] = -1;
             for (int f = 0; f < 5; f++) for (int k = 0; k <= 3; k++) {
                 // k 0: the metacarpal (when the hand has them) - it rides on the hand and carries the finger
-                const int mcN = N(std::string(fn[f]) + "_metacarpal" + s);
+                const int mcN = N(std::string(fn[f]) + "_meta" + s);
                 int n = k == 0 ? mcN : N(std::string(fn[f]) + "_0" + std::to_string(k) + s);
                 if (n < 0) continue;
                 int c = addControl(app, n, 2, 0, H * (k == 0 ? 0.016f : 0.012f));
@@ -2123,7 +2135,7 @@ void rigBuilderPanel(App& app) {
                     static const char* fn[5] = { "Thumb", "Index", "Middle", "Ring", "Pinky" };
                     for (int f = 0; f < 5; f++) { if (f) ImGui::SameLine(); changed |= ImGui::Checkbox(fn[f], &m.fingers[f]); }
                     changed |= ImGui::Checkbox("Metacarpals", &m.metacarpals);
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A palm bone before each finger (Unreal: index_metacarpal_l), so the finger keeps its three joints\nand the palm can cup. Each gets a control that carries its finger.");
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A palm bone before each finger (Jigsaw: index_meta_l), so the finger keeps its three joints\nand the palm can cup. Each gets a control that carries its finger.");
                     ImGui::Checkbox("IK fingers", &m.ikFingers);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each finger also gets an IK handle at its last knuckle (with a pole), riding on the hand:\nplant fingertips on a prop or the floor. IK/FK blends per finger, like the arms.");
                 }

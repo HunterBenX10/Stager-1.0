@@ -106,7 +106,18 @@ bool bindSkin(App& app, int mi) {
             }
             any = true;
         }
-        if (!any) segs.push_back({ j, a, a });
+        if (!any) {
+            // a last joint with nothing after it (a fingertip's last knuckle, Jigsaw-style): its bone runs on the
+            // way its parent's points, about as long as the parent's, so the tip is its own
+            const int pj = sc.joints[j].parent;
+            if (pj >= 0 && jsSet.count(pj) && !corJ.count(pj)) {
+                const Vec3 pa = jointWorld(app, sc.joints[pj].node);
+                const Vec3 d = a - pa;
+                const float L = length(d);
+                if (L > 1e-5f) { segs.push_back({ j, a, a + d * 0.85f }); continue; }
+            }
+            segs.push_back({ j, a, a });
+        }
     }
     for (int t : js) if (!segDone.count(t) && !corJ.count(t) && has(t, "twist")) { const Vec3 p = jointWorld(app, sc.joints[t].node); segs.push_back({ t, p, p }); }
     if (segs.empty()) { app.message = "No joints to bind to."; return false; }
@@ -995,11 +1006,13 @@ static void handTurns(const Scene& sc, int hand, const RigLook& a, std::vector<s
     const float deg = kPi / 180.0f;
     const int nf = (int)h.order.size();
     auto turnsFor = [&](std::vector<int> ch, int fi, bool thumb) {
-        // a metacarpal (palm bone) doesn't curl: the finger's curl starts at the knuckle after it
-        if (ch.size() > 2) { std::string n0 = sc.nodeNames[ch[0]]; for (char& c0 : n0) c0 = (char)std::tolower((unsigned char)c0); if (n0.find("metacarpal") != std::string::npos) ch.erase(ch.begin()); }
-        for (size_t k = 0; k + 1 < ch.size(); k++) {
+        // a finger's metacarpal (palm bone) doesn't curl: the curl starts at the knuckle after it. (The thumb's
+        // meta is its base joint, which does the swing across the palm.)
+        if (!thumb && ch.size() > 2) { std::string n0 = sc.nodeNames[ch[0]]; for (char& c0 : n0) c0 = (char)std::tolower((unsigned char)c0); if (n0.find("_meta") != std::string::npos) ch.erase(ch.begin()); }
+        for (size_t k = 0; k < ch.size(); k++) {
             const int j = ch[k];
-            const Vec3 b = RP(ch[k + 1]) - RP(j);
+            // the last joint (no tip joint after it, Jigsaw-style) bends along the way the one before it points
+            const Vec3 b = k + 1 < ch.size() ? RP(ch[k + 1]) - RP(j) : k > 0 ? RP(j) - RP(ch[k - 1]) : Vec3(0, 0, 0);
             if (length(b) < 1e-6f) continue;
             Vec3 ax = cross(b, h.n);
             if (length(ax) < 1e-6f) continue;
