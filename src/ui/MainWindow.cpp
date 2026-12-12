@@ -580,6 +580,7 @@ void drawUI(App& app) {
         if (ImGui::IsKeyPressed(ImGuiKey_Equal, true) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd, true)) app.gizmoSize = std::min(0.35f, app.gizmoSize * 1.15f);
         if (ImGui::IsKeyPressed(ImGuiKey_Minus, true) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract, true)) app.gizmoSize = std::max(0.04f, app.gizmoSize / 1.15f);
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !g_graphFocused && !modelKeys) deleteSelected(app);
+        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_D, false) && !g_graphFocused && !modelKeys && !io.WantTextInput) duplicateSelected(app);
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Comma, false)) app.showPrefs = true;
         if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) g_showShortcuts = !g_showShortcuts;
         if (!modelKeys && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { app.selKind = App::SelNone; app.selIndex = -1; }

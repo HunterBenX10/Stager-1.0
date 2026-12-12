@@ -392,6 +392,16 @@ void Scene::selectExtraClip(int k, int clip) {
 
 std::map<std::string, std::string>& Scene::memFiles() { static std::map<std::string, std::string> m; return m; }
 
+int Scene::duplicateMesh(int i) {
+    if (i < 0 || i >= (int)meshes.size() || meshes[i].deleted) return -1;
+    Mesh c = meshes[i];
+    c.name = (c.name.empty() ? std::string("mesh") : c.name) + " copy";
+    meshes.push_back(std::move(c));
+    totalTriangles += (int)(meshes.back().indices.size() / 3);
+    ops.push_back({ 6, "dup:", true, i });
+    return (int)meshes.size() - 1;
+}
+
 int Scene::appendProps(const std::string& filePath, std::string& error) {
     Scene tmp;
     if (filePath.rfind("mem:", 0) == 0) {

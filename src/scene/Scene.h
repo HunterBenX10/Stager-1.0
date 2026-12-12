@@ -315,6 +315,8 @@ public:
     // Adds the meshes of another FBX / OBJ as static props (no skin, no animation). Returns how many.
     int appendProps(const std::string& path, std::string& error);   // also "mem:<key>": OBJ text in memFiles()
     static std::map<std::string, std::string>& memFiles();          // OBJ text made in Stager (Quad Draw meshes)
+    // A copy of mesh i (Ctrl+D), added at the end; a scene file replays it. Returns the copy's index (-1: none).
+    int duplicateMesh(int i);
     // Unreal-style: play the takes of another FBX on this skeleton, matching joints by name.
     // Returns the number of clips added (0 = failed, see error).
     int importAnimation(const std::string& path, std::string& error, int& jointsMatched, int& jointsTotal);

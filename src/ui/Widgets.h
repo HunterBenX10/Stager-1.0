@@ -117,6 +117,8 @@ void addCollider(App& app, int shape);
 void addCameraFromView(App& app);
 void deleteOne(App& app, App::SelKind kind, int idx);
 void deleteSelected(App& app);
+// Ctrl+D: copies of the picked meshes, in place (Maya), each in the same character / group; the copies get picked
+void duplicateSelected(App& app);
 void deleteSelectedOne(App& app);
 void applyPreset(App& app, int which);
 void resetStudioLight(App& app, int i);

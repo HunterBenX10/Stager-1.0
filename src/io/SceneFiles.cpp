@@ -397,7 +397,7 @@ bool openScene(App& app, const std::string& path) {
     const std::string dir = folderOf(path);
     std::vector<std::string> missing;
     auto resolve = [&](const std::string& p) -> std::string {
-        if (p.empty() || p.rfind("builtin:", 0) == 0 || p.rfind("clip:", 0) == 0 || p.rfind("mem:", 0) == 0) return p;
+        if (p.empty() || p.rfind("builtin:", 0) == 0 || p.rfind("clip:", 0) == 0 || p.rfind("mem:", 0) == 0 || p.rfind("dup:", 0) == 0) return p;
         bool absolute = p.size() > 1 && (p[1] == ':' || (p[0] == '\\' && p[1] == '\\'));
         if (!absolute && fileExists(dir + p)) return dir + p;
         if (fileExists(p)) return p;
@@ -448,6 +448,7 @@ bool openScene(App& app, const std::string& path) {
         else if (type == 2) { app.scene.appendProps(p, err); props = true; }
         else if (type == 3) app.scene.appendCharacter(p, err);
         else if (type == 4) app.scene.importAnimationFor(mid, p, err, m, t);
+        else if (type == 6) app.scene.duplicateMesh(mid);
         else if (type == 5 && p.rfind("clip:", 0) == 0) {
             Scene& target = (mid > 0 && mid <= (int)app.scene.extras.size() && app.scene.extras[mid - 1].scene) ? *app.scene.extras[mid - 1].scene : app.scene;
             for (int c = 0; c < (int)target.clips.size(); c++) if (target.clips[c].name == p.substr(5)) { target.removeClip(c); break; }

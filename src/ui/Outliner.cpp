@@ -328,6 +328,8 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
 }
 
 // A category header that folds its rows (rows stay flush left, no tree indent).
+static int g_catDropMesh = -1;
+static std::string g_catDropName;
 static bool outlinerCategory(const char* name, int icon, int count) {
     static std::map<std::string, bool> open;
     auto it = open.find(name);
@@ -342,6 +344,12 @@ static bool outlinerCategory(const char* name, int icon, int count) {
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.24f, 0.24f, 0.25f, 1.0f));
     bool clicked = ImGui::Selectable("##cat", true, ImGuiSelectableFlags_None, ImVec2(0, h));
     ImGui::PopStyleColor(3);
+    // a heading takes meshes dropped on it (Objects & set: they become props; Character: the main character)
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload("STAGER_MESH"))
+            if (pl->DataSize == sizeof(int)) { std::memcpy(&g_catDropMesh, pl->Data, sizeof(int)); g_catDropName = name; }
+        ImGui::EndDragDropTarget();
+    }
     {
         // the same arrow as the panels' section headers on the right, at the row's left edge
         const ImVec2 sp = ImGui::GetItemRectMin();
@@ -885,6 +893,31 @@ static int g_ctxKind = -1, g_ctxIndex = -1, g_ctxGroup = -1;
 
 static char g_renameBuf[64] = "";
 
+// Meshes dragged in the Scene list: the dragged one, or every picked mesh if it's one of them
+static std::vector<int> draggedMeshes(App& app, int i) {
+    if (inMulti(app, App::GroupMeshes, i) && app.multi.size() > 1) return app.multi;
+    return { i };
+}
+// Into a character (owner >= 0) or out to the props (prop): what the "Part of" menu does; skinned meshes stay
+// with the skeleton they're bound to
+static void moveMeshesTo(App& app, const std::vector<int>& ids, int owner, bool prop) {
+    Scene& sc = app.scene;
+    int moved = 0, skipped = 0;
+    for (int k : ids) {
+        if (k < 0 || k >= (int)sc.meshes.size()) continue;
+        Mesh& t = sc.meshes[k];
+        if (t.skinned && (prop || t.owner != owner)) { skipped++; continue; }
+        t.prop = prop; t.owner = prop ? 0 : owner; t.role = prop ? 1 : 0;
+        moved++;
+    }
+    if (skipped) showToast(app, std::to_string(skipped) + " skinned mesh(es) left as they are - unbind them first (Rigging Toolkit > Skin weights)");
+    else if (moved) showToast(app, prop ? "Moved to Objects & set" : "Moved into the character");
+}
+// a mesh row's drag (payload: its index) and the rows that take it
+static int g_dragMesh = -1;
+static void meshRowDrag(int i) { g_dragMesh = i; g_rowDragType = "STAGER_MESH"; g_rowDragData = &g_dragMesh; g_rowDragSize = sizeof(int); }
+static int droppedMesh() { if (g_rowDropped.size() != sizeof(int)) return -1; int m; std::memcpy(&m, g_rowDropped.data(), sizeof(int)); return m; }
+
 // Right-click menu for an item or a group.
 static void outlinerContextMenus(App& app) {
     if (ImGui::BeginPopup("##itemctx")) {
@@ -903,6 +936,22 @@ static void outlinerContextMenus(App& app) {
         if (groupOf(app, g_ctxKind, g_ctxIndex) >= 0 && ImGui::MenuItem("Remove from group")) moveToGroup(app, g_ctxKind, items, -1);
         if (g_ctxKind == App::GroupMeshes && g_ctxIndex >= 0 && g_ctxIndex < (int)app.scene.meshes.size()) {
             ImGui::Separator();
+            if (ImGui::MenuItem(items.size() > 1 ? "Duplicate selected" : "Duplicate", "Ctrl+D")) {
+                if (!inMulti(app, App::GroupMeshes, g_ctxIndex)) { app.selKind = App::SelMesh; app.selIndex = g_ctxIndex; app.multi.clear(); }
+                duplicateSelected(app);
+            }
+            if (ImGui::BeginMenu("Move to")) {
+                Scene& sc = app.scene;
+                if (ImGui::MenuItem(sc.displayName.empty() ? "Main character" : sc.displayName.c_str())) moveMeshesTo(app, items, 0, false);
+                for (int e = 0; e < (int)sc.extras.size(); e++) {
+                    if (sc.extras[e].removed) continue;
+                    ImGui::PushID(e);
+                    if (ImGui::MenuItem(sc.extras[e].name.empty() ? ("Character " + std::to_string(e + 2)).c_str() : sc.extras[e].name.c_str())) moveMeshesTo(app, items, e + 1, false);
+                    ImGui::PopID();
+                }
+                if (ImGui::MenuItem("Objects & set (a prop)")) moveMeshesTo(app, items, 0, true);
+                ImGui::EndMenu();
+            }
             bool isCloth = g_ctxIndex < (int)app.physics.clothMeshes.size() && app.physics.clothMeshes[g_ctxIndex].enabled;
             if (!isCloth && ImGui::MenuItem("Convert to cloth")) makeMeshCloth(app, g_ctxIndex);
             { bool mc = isMeshCollider(app, g_ctxIndex); if (!isCloth && ImGui::MenuItem("Cloth collider (this mesh's surface)", nullptr, mc)) setMeshCollider(app, g_ctxIndex, !mc); }
@@ -969,11 +1018,20 @@ static void kindList(App& app, int kind, int count, const std::function<bool(int
             for (int mi : grp.members) if (mi >= 0 && mi < (int)app.scene.meshes.size()) { anyM = true; gv = gv && app.scene.meshes[mi].visible; gl = gl && app.scene.meshes[mi].locked; }
         const bool gv0 = gv, gl0 = gl;
         g_rowOpen = &grp.open; g_rowTag = "Group";
+        if (kind == App::GroupMeshes) g_rowDropType = "STAGER_MESH";
         if (outlinerRow(id, Icon_folder, label.c_str(), app.selKind == App::SelGroup && app.selIndex == g, 0, anyM ? &gv : nullptr, anyM ? &gl : nullptr,
                         "Group: select it to move and edit all its items together. Double-click to fold. Right-click to rename / ungroup.", &rc)) {
             if (ImGui::IsMouseDoubleClicked(0)) grp.open = !grp.open;
             selectItem(app, App::SelGroup, g);
             app.multi.clear();
+        }
+        if (kind == App::GroupMeshes && droppedMesh() >= 0) {
+            // dropped on a group: into it (and into the character the groups belong to)
+            const std::vector<int> ids = draggedMeshes(app, droppedMesh());
+            moveMeshesTo(app, ids, 0, false);
+            std::vector<int> ok;
+            for (int k2 : ids) if (k2 >= 0 && k2 < (int)app.scene.meshes.size() && !app.scene.meshes[k2].prop && app.scene.meshes[k2].owner == 0) ok.push_back(k2);
+            moveToGroup(app, kind, ok, g);
         }
         if (gv != gv0) for (int mi : grp.members) if (mi >= 0 && mi < (int)app.scene.meshes.size()) app.scene.meshes[mi].visible = gv;
         if (gl != gl0) { for (int mi : grp.members) if (mi >= 0 && mi < (int)app.scene.meshes.size()) app.scene.meshes[mi].locked = gl; showToast(app, gl ? grp.name + ": reference (can't be clicked)" : grp.name + ": clickable again"); }
@@ -1072,9 +1130,10 @@ void outlinerWindow(App& app) {
             std::string charLabel = sc.displayName.empty() ? std::string("Whole character") : sc.displayName;
             bool charRc = false;
             static bool charOpen = true;
-            g_rowOpen = &charOpen; g_rowTag = "Character";
-            if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together. Right-click: delete", &charRc))
+            g_rowOpen = &charOpen; g_rowTag = "Character"; g_rowDropType = "STAGER_MESH";
+            if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together. Drop meshes on it to put them in this character. Right-click: delete", &charRc))
                 selectItem(app, App::SelCharacter, -1);
+            if (droppedMesh() >= 0) moveMeshesTo(app, draggedMeshes(app, droppedMesh()), 0, false);
             if (charRc) { selectItem(app, App::SelCharacter, -1); ImGui::OpenPopup("##charctx"); }
             if (ImGui::BeginPopup("##charctx")) {
                 if (ImGui::MenuItem("Frame", "F")) frameSelected(app);
@@ -1091,7 +1150,7 @@ void outlinerWindow(App& app) {
                 bool rc = false;
                 bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
                 if (meshRenameRow(app, i, 18 * dpi + indent)) return false;
-                g_rowDropType = "STAGER_MAT";
+                g_rowDropType = "STAGER_MAT"; meshRowDrag(i);
                 g_rowTag = cloth ? "Cloth" : m.skinned ? "Skinned" : "Mesh";
                 if (outlinerRow(id, cloth ? Icon_cloth : Icon_mesh, label.c_str(), sel, 18 * dpi + indent, &m.visible, &m.locked, nullptr, &rc))
                     { itemClicked(app, App::GroupMeshes, App::SelMesh, i); if (ImGui::IsMouseDoubleClicked(0)) startMeshRename(app, i); }
@@ -1150,9 +1209,10 @@ void outlinerWindow(App& app) {
         bool xrc = false;
         static std::map<int, bool> xOpen;
         bool& xo = xOpen.emplace(k, true).first->second;
-        g_rowOpen = &xo; g_rowTag = "Character";
-        if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation. Right-click: delete", &xrc))
+        g_rowOpen = &xo; g_rowTag = "Character"; g_rowDropType = "STAGER_MESH";
+        if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation. Drop meshes on it to put them in this character. Right-click: delete", &xrc))
             selectItem(app, App::SelExtra, k);
+        if (droppedMesh() >= 0) moveMeshesTo(app, draggedMeshes(app, droppedMesh()), k + 1, false);
         if (xrc) { selectItem(app, App::SelExtra, k); ImGui::OpenPopup("##xcharctx"); }
         if (ImGui::BeginPopup("##xcharctx")) {
             if (ImGui::MenuItem("Frame", "F")) frameSelected(app);
@@ -1166,7 +1226,7 @@ void outlinerWindow(App& app) {
             bool rc = false;
             bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
             if (meshRenameRow(app, i, 18 * dpi)) continue;
-            g_rowDropType = "STAGER_MAT";
+            g_rowDropType = "STAGER_MAT"; meshRowDrag(i);
             g_rowTag = app.physics.clothVertices(i) ? "Cloth" : m.skinned ? "Skinned" : "Mesh";
             if (outlinerRow(id, app.physics.clothVertices(i) ? Icon_cloth : Icon_mesh, m.name.c_str(), sel, 18 * dpi, &m.visible, &m.locked, nullptr, &rc))
                 { itemClicked(app, App::GroupMeshes, App::SelMesh, i); if (ImGui::IsMouseDoubleClicked(0)) startMeshRename(app, i); }
@@ -1195,7 +1255,7 @@ void outlinerWindow(App& app) {
                 bool sel = (app.selKind == App::SelMesh && app.selIndex == i) || inMulti(app, App::GroupMeshes, i);
                 std::string label = m.name.empty() ? nameOf(m.sourcePath) : m.name;
                 if (meshRenameRow(app, i, 0)) continue;
-                g_rowDropType = "STAGER_MAT";
+                g_rowDropType = "STAGER_MAT"; meshRowDrag(i);
                 g_rowTag = m.locked ? "Reference" : m.skinned ? "Rigged prop" : m.role == 2 ? "Set" : "Prop";
                 if (outlinerRow(id, Icon_mesh, label.c_str(), sel, 0, &m.visible, &m.locked, m.sourcePath.c_str(), &rc))
                     { itemClicked(app, App::GroupMeshes, App::SelMesh, i); if (ImGui::IsMouseDoubleClicked(0)) startMeshRename(app, i); }
@@ -1203,6 +1263,12 @@ void outlinerWindow(App& app) {
                 if (rc) { g_ctxKind = App::GroupMeshes; g_ctxIndex = i; ImGui::OpenPopup("##itemctx"); }
             }
         }
+    }
+    if (g_catDropMesh >= 0) {
+        const std::vector<int> ids = draggedMeshes(app, g_catDropMesh);
+        if (g_catDropName == "Objects & set") moveMeshesTo(app, ids, 0, true);
+        else if (g_catDropName == "Character") moveMeshesTo(app, ids, 0, false);
+        g_catDropMesh = -1; g_catDropName.clear();
     }
     if (!sc.clips.empty() && outlinerCategory("Animations", Icon_animation, (int)sc.clips.size())) {
         for (int i = 0; i < (int)sc.clips.size(); i++) {

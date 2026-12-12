@@ -529,6 +529,28 @@ void deleteOne(App& app, App::SelKind kind, int idx) {
     app.selKind = sk; app.selIndex = si;
 }
 
+void duplicateSelected(App& app) {
+    Scene& sc = app.scene;
+    std::vector<int> items;
+    if (app.selKind == App::SelMesh && app.selIndex >= 0) items.push_back(app.selIndex);
+    if (app.multiKind == App::GroupMeshes) for (int k : app.multi) if (std::find(items.begin(), items.end(), k) == items.end()) items.push_back(k);
+    if (app.selKind == App::SelGroup && app.selIndex >= 0 && app.selIndex < (int)app.groups.size() && app.groups[app.selIndex].kind == App::GroupMeshes)
+        for (int k : app.groups[app.selIndex].members) items.push_back(k);
+    if (items.empty()) { showToast(app, "Pick one or more meshes to duplicate (Ctrl+D)"); return; }
+    std::vector<int> copies;
+    for (int i : items) {
+        const int c = sc.duplicateMesh(i);
+        if (c < 0) continue;
+        copies.push_back(c);
+        for (App::Group& g : app.groups) if (g.kind == App::GroupMeshes && std::find(g.members.begin(), g.members.end(), i) != g.members.end()) { g.members.push_back(c); break; }
+    }
+    if (copies.empty()) return;
+    meshesChanged(app);
+    app.selKind = App::SelMesh; app.selIndex = copies.front();
+    app.multi = copies; app.multiKind = App::GroupMeshes;
+    showToast(app, copies.size() == 1 ? "Duplicated: " + sc.meshes[copies.front()].name : "Duplicated " + std::to_string(copies.size()) + " meshes");
+}
+
 void deleteSelected(App& app) {
     // Several picked in the Outliner (Ctrl / Shift + click): delete them all, highest index first
     static const App::SelKind kindSel[5] = { App::SelMesh, App::SelLight, App::SelCollider, App::SelSnapshot, App::SelCamera };

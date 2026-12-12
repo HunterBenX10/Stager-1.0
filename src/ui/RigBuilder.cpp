@@ -2421,7 +2421,7 @@ void rbWriteOps(App& app, FILE* f, const std::function<std::string(const std::st
         while (ai < g_rb.added.size() && g_rb.added[ai].opPos <= (int)i) fprintf(f, "rigjoint=%s\n", rbJointLine(g_rb.added[ai++]).c_str());
         if (i == ops.size()) break;
         const Scene::Op& op = ops[i];
-        fprintf(f, "op=%d|%d|%s\n", op.type, op.type >= 3 ? op.target : (op.srgb ? 1 : 0), op.path.rfind("mem:", 0) == 0 ? op.path.c_str() : ref(op.path).c_str());
+        fprintf(f, "op=%d|%d|%s\n", op.type, op.type >= 3 ? op.target : (op.srgb ? 1 : 0), (op.path.rfind("mem:", 0) == 0 || op.path.rfind("dup:", 0) == 0) ? op.path.c_str() : ref(op.path).c_str());
     }
 }
 

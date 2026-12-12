@@ -455,7 +455,7 @@ void viewportWindow(App& app) {
     bool hasGizmo = app.gizmoOp != 3 && !app.paint.active && !modelingActive() && g_rig.sel < 0 && !rbGuideSelected() && g_selSocket < 0 && selectionMatrices(app, xform, anchor);
     ImGuiIO& gio = ImGui::GetIO();
     const bool typing = gio.WantTextInput;
-    const bool pivotEdit = (app.pivotMode || (!typing && ImGui::IsKeyDown(ImGuiKey_D))) &&
+    const bool pivotEdit = (app.pivotMode || (!typing && ImGui::IsKeyDown(ImGuiKey_D) && !ImGui::GetIO().KeyCtrl)) &&
                            (app.selKind == App::SelMesh || app.selKind == App::SelCharacter || app.selKind == App::SelSnapshot);
     const bool snapG = app.snapGrid || (!typing && ImGui::IsKeyDown(ImGuiKey_X));
     const bool snapV = app.snapVertex || (!typing && ImGui::IsKeyDown(ImGuiKey_V));
