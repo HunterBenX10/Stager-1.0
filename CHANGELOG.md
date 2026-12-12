@@ -1,6 +1,9 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Glass gets the lights' highlights** in ray tracing (a cornea's catch-lights); before, glass only reflected its surroundings.
+- **Thin glass** (*Transmission > Thin (a shell)*): reflects like glass without bending the light - for a cornea, a bubble, a window - so the iris shows clearly instead of a milky blur. New **Eye cornea (clear)** preset uses it (IOR 1.376, glossy).
+- **Real-time glass** no longer lights up like white plastic: it has no diffuse colour, what's behind shows through and its highlights sit on top at full strength.
 - **Quick auto-rig:** the spine gets FK circles *and* IK (mid, chest), switched with the COG's IK / FK buttons (starts in FK, like the Maya rig); the right side mirrors the left's behaviour (the right clavicle's control faces the right way); IK legs get the reverse foot (foot / ball / toe / heel roll, bank, twists); IK arms and legs get FK controls to switch to; each finger's first control rides on the hand joint.
 - **Bake clip to rig:** the fingers are keyed against the clip's hand (they landed off the hand), and the FK spine circles are baked too.
 - **Spine mid pushed far no longer flips:** the chest hangs from the mid, so the mid's push isn't added to the chest's end of the curve a second time (it threw that end past the chest); and the curve can't fold back on itself whatever the controls do.

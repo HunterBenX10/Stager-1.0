@@ -392,7 +392,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         // UV tiling: scale in trans2.yz, rotation in trans2.w, offset in film.w / glassCol.w
         set4(g.trans2, std::max(0.001f, m.translucencyDepth), m.uvScale[0], m.uvScale[1], m.uvRotation * 3.14159265f / 180.0f);
         g.film[3] = m.uvOffset[0];
-        set4(g.glass, std::clamp(m.transmission, 0.0f, 1.0f), std::clamp(m.ior, 1.0f, 3.0f), std::clamp(m.dispersion, 0.0f, 1.0f), 0);
+        set4(g.glass, std::clamp(m.transmission, 0.0f, 1.0f), std::clamp(m.ior, 1.0f, 3.0f), std::clamp(m.dispersion, 0.0f, 1.0f), m.thinGlass ? 1.0f : 0.0f);
         set4(g.glassCol, srgbToLinear(m.glassTint[0]), srgbToLinear(m.glassTint[1]), srgbToLinear(m.glassTint[2]), m.uvOffset[1]);
         // a gloss map (or a roughness map marked Invert) reads as 1 - value
         if (m.glossMap != ((m.texInvert >> TexRoughness) & 1u)) g.flags[0] |= 128u;

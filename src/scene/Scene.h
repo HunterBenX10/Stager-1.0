@@ -115,6 +115,7 @@ struct Material {
     float ior = 1.5f;                 // index of refraction: water 1.33, glass 1.5, diamond 2.42
     float dispersion = 0.0f;          // 0 none, 1 strong rainbow fringes
     float glassTint[3] = { 1.0f, 1.0f, 1.0f };   // the colour light picks up passing through
+    bool thinGlass = false;           // thin (a shell: a cornea, a bubble, a window pane): reflects, doesn't bend the light
     // --- Marmoset-style modules (Stager 1.1) ---
     // Texture: tiling / offset / rotation of the UVs every map reads (Marmoset's Texture tiling)
     float uvScale[2] = { 1.0f, 1.0f };

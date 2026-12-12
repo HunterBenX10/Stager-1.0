@@ -890,6 +890,9 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             specScale = lerp(specScale, max(specScale, 1.0), gFilm.x);
             albedo *= 1.0 - 0.55 * gFilm.x;
         }
+        // glass has no diffuse colour of its own: what's behind shows through (added below), the surface only
+        // reflects (lights and surroundings) - otherwise it lights up like white plastic and turns milky
+        albedo *= 1.0 - saturate(gGlass.x);
         const float3 sheenCol = SrgbToLinear(gSheen.rgb) * gSheen.w * g_sheenMul;
         if (hair) {
             color  = HairLight(N, strand, V, gKeyDir.xyz,  gKeyColor.rgb  * gKeyDir.w,  albedo, rough, specAmt) * shadow;
@@ -1058,7 +1061,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
         uint bw, bh; gBehind.GetDimensions(bw, bh);
         float2 suv = i.pos.xy / float2(bw, bh);
         float3 cn = mul(gViewProj, float4(N, 0)).xyz;
-        float2 bend = float2(cn.x, -cn.y) * (gGlass.y - 1.0) * 0.12;
+        float2 bend = float2(cn.x, -cn.y) * (gGlass.y - 1.0) * 0.12 * (gGlassCol.w > 0.5 ? 0.0 : 1.0);   // thin glass doesn't bend
         float d = gGlass.z * 0.35;
         float blur = gGlass.w * gGlass.w * 0.03;
         float3 b = 0;
@@ -1071,7 +1074,9 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
         b *= 0.25 * gGlassCol.rgb;
         float f0 = pow((gGlass.y - 1.0) / (gGlass.y + 1.0), 2.0);
         float F = f0 + (1.0 - f0) * pow(1.0 - saturate(abs(dot(N, V))), 5.0);
-        outC = lerp(outC, b, gGlass.x * (1.0 - F));
+        if (gGlassCol.w > 0.5) F = 2 * F / (1 + F);   // a thin shell reflects from both faces
+        // what's behind, through the glass, plus the glass's own reflections and highlights on top (outC)
+        outC = saturate(outC + b * gGlass.x * (1.0 - F));
         return float4(outC, 1.0);
     }
     return float4(outC, alpha);
@@ -1915,6 +1920,7 @@ float3 F_Schlick(float3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - c, 5.0
 
 struct Surface
 {
+    bool thinGlass;
     float3 P; float3 N; float3 Ng; float3 T; float3 albedo; float rough; float metal; float spec;
     float3 emissive; float coat; float coatRough; float3 sssCol; float sss; bool hair; float4 hairP;
     bool sHair; float4 sh0; float3 shine; float3 fres; float fresAmt; float fresPow;
@@ -2171,7 +2177,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
     s.film = gClay.w >= 0 ? 0 : m.film.xyz;
     if (s.film.x > 0.001 && s.metal < 0.5) s.albedo *= 1.0 - 0.55 * s.film.x;
     s.transCol = m.trans.rgb; s.trans = gClay.w >= 0 ? 0 : m.trans.w; s.transDepth = max(m.trans2.x, 1e-3);
-    s.glass = gClay.w >= 0 ? 0 : m.glass.x; s.ior = max(m.glass.y, 1.0); s.disp = m.glass.z; s.glassCol = m.glassCol.rgb;
+    s.glass = gClay.w >= 0 ? 0 : m.glass.x; s.ior = max(m.glass.y, 1.0); s.disp = m.glass.z; s.glassCol = m.glassCol.rgb; s.thinGlass = m.glass.w > 0.5;
     // Fluorescent: the emission colour lights up with the light falling on it (it joins the diffuse colour)
     if ((m.flags2.y & 4u) && gClay.w < 0) { s.albedo += s.emissive * (1.0 - s.metal); s.emissive = 0; }
     // Anisotropic / glint reflection
@@ -2200,6 +2206,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
 Surface FloorSurface(float3 P)
 {
     Surface s;
+    s.thinGlass = false;
     s.P = P; s.N = float3(0, 1, 0); s.Ng = s.N; s.T = float3(1, 0, 0);
     float2 uv = P.xz / max(gFloor.z, 1e-3);
     float2 g = abs(frac(uv - 0.5) - 0.5);
@@ -2361,6 +2368,42 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             if (s.disp > 0.001) {
                 if (chan < 0) { chan = min(2, (int)(Rand(rng) * 3.0)); thr *= (chan == 0 ? float3(3, 0, 0) : chan == 1 ? float3(0, 3, 0) : float3(0, 0, 3)); }
                 ior += (chan - 1) * s.disp * 0.06;
+            }
+            // the lights' highlights on the glass (a cornea's catch-lights): the glass picks a reflect or
+            // refract path below, which never sees a light on its own
+            if (entering) {
+                Surface sp = s;
+                sp.albedo = 0; sp.metal = 0; sp.spec = 1; sp.sss = 0; sp.trans = 0; sp.sheen = 0; sp.coat = 0; sp.film = 0; sp.aniso = 0; sp.glint = 0;
+                sp.ior = ior;
+                L += thr * DirectLighting(sp, -rd, rng);
+            }
+            // thin glass (a shell): in and straight back out again - it reflects but doesn't bend the light
+            if (s.thinGlass) {
+                float3 Ht = n;
+                if (s.rough > 0.03) {
+                    float a = s.rough * s.rough;
+                    float u1 = Rand(rng), u2 = Rand(rng);
+                    float cosT = sqrt((1 - u1) / (1 + (a * a - 1) * u1)), sinT = sqrt(max(0, 1 - cosT * cosT)), phi = 2 * PI * u2;
+                    float3 t, bb; Basis(n, t, bb);
+                    Ht = normalize(t * sinT * cos(phi) + bb * sinT * sin(phi) + n * cosT);
+                }
+                float ci = saturate(dot(-rd, Ht));
+                float r0 = (ior - 1) / (ior + 1); r0 *= r0;
+                float Fs = r0 + (1 - r0) * pow(1 - ci, 5);
+                Fs = 2 * Fs / (1 + Fs);   // both faces of the shell
+                float3 nd;
+                if (Rand(rng) < Fs) { nd = reflect(rd, Ht); if (dot(nd, ng) <= 0) nd = reflect(rd, ng); }
+                else {
+                    // rough thin glass blurs what's behind a little; clear thin glass is see-through
+                    nd = s.rough > 0.03 ? normalize(rd + (Ht - n) * 0.5) : rd;
+                    if (dot(nd, ng) >= 0) nd = rd;
+                    thr *= s.glassCol;
+                }
+                ro = s.P + ng * 1e-3 * (dot(nd, ng) > 0 ? 1 : -1);
+                rd = nd;
+                if (glassSteps < 8) { glassSteps++; bounce--; }
+                else if (bounce == bounces) { L += thr * (viaGlass ? bg : Sky(nd)); break; }
+                continue;
             }
             float eta = entering ? 1.0 / ior : ior;
             float3 H = n;

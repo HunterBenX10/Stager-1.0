@@ -34,6 +34,11 @@ void applyMaterialPreset(Material& m, int p) {
     case 11: m.metallic = 1.0f; m.roughness = 0.25f; m.thinFilm = 0.8f; m.thinFilmThickness = 300.0f; m.thinFilmIOR = 1.8f; break;
     case 12: m.transmission = 1.0f; m.ior = 1.5f; m.roughness = 0.04f; m.specular = 1.0f; m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f; m.doubleSided = true; break;
     case 13: m.transmission = 1.0f; m.ior = 2.42f; m.dispersion = 0.6f; m.roughness = 0.03f; m.specular = 1.2f; m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f; m.doubleSided = true; break;
+    case 15:
+        // the clear dome over the iris: thin glass at the cornea's IOR, glossy, so the iris shows and the
+        // lights make crisp catch-lights
+        m.transmission = 1.0f; m.ior = 1.376f; m.roughness = 0.0f; m.specular = 1.0f; m.thinGlass = true;
+        m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f; m.doubleSided = true; break;
     case 14: m.transmission = 1.0f; m.ior = 1.33f; m.roughness = 0.05f; m.glassTint[0] = 0.85f; m.glassTint[1] = 0.95f; m.glassTint[2] = 1.0f; m.doubleSided = true; break;
     default: break;
     }
@@ -395,6 +400,8 @@ static void materialEditor(App& app, Material& m) {
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Water 1.33  Cornea 1.376  Glass 1.5  Diamond 2.42");
                 lSliderFloat("Dispersion", &m.dispersion, 0.0f, 1.0f);
                 lColor3("Tint", m.glassTint);
+                lCheckbox("Thin (a shell)", &m.thinGlass);
+                helpMarker("For a cornea, a bubble or a window pane: it reflects like glass but doesn't bend the light,\nso what's inside (the iris) shows clearly instead of a milky blur. Arnold's Thin walled.");
             }
             matModuleEnd();
         }
