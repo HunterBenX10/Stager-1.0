@@ -37,7 +37,7 @@ void applyMaterialPreset(Material& m, int p) {
     case 15:
         // the clear dome over the iris: thin glass at the cornea's IOR, glossy, so the iris shows and the
         // lights make crisp catch-lights
-        m.transmission = 1.0f; m.ior = 1.376f; m.roughness = 0.0f; m.specular = 1.0f; m.thinGlass = true;
+        m.transmission = 1.0f; m.ior = 1.376f; m.roughness = 0.0f; m.specular = 1.0f; m.thinGlass = true; m.glassDepth = 0.003f;
         m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f; m.doubleSided = true; break;
     case 14: m.transmission = 1.0f; m.ior = 1.33f; m.roughness = 0.05f; m.glassTint[0] = 0.85f; m.glassTint[1] = 0.95f; m.glassTint[2] = 1.0f; m.doubleSided = true; break;
     default: break;
@@ -401,6 +401,11 @@ static void materialEditor(App& app, Material& m) {
                 lSliderFloat("Dispersion", &m.dispersion, 0.0f, 1.0f);
                 lColor3("Tint", m.glassTint);
                 lCheckbox("Thin (a shell)", &m.thinGlass);
+                if (!m.thinGlass) {
+                    float mm = m.glassDepth * 1000.0f;
+                    if (lSliderFloat("Depth behind", &mm, 0.5f, 200.0f, "%.1f mm", ImGuiSliderFlags_Logarithmic)) m.glassDepth = mm / 1000.0f;
+                    helpMarker("Real-time: how far behind the glass what you see through it lies - it sets how much the glass bends it.\nA cornea over the iris: ~3 mm. A glass of water: ~30 mm. (Ray tracing bends by the real shape.)");
+                }
                 helpMarker("For a cornea, a bubble or a window pane: it reflects like glass but doesn't bend the light,\nso what's inside (the iris) shows clearly instead of a milky blur. Arnold's Thin walled.");
             }
             matModuleEnd();

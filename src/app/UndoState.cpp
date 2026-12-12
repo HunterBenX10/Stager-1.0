@@ -214,6 +214,14 @@ static void visitState(App& app, Archive& ar) {
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
     {
+        uint32_t tag = ar.load ? 0u : 0x48545044u;   // glass depth (1.1)
+        ar.pod(tag);
+        if (!ar.load || tag == 0x48545044u) {
+            uint32_t n = (uint32_t)app.scene.materials.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) { float d = i < app.scene.materials.size() ? app.scene.materials[i].glassDepth : 0.01f; ar.pod(d); if (ar.load && i < app.scene.materials.size()) app.scene.materials[i].glassDepth = d; }
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
+    {
         uint32_t tag = ar.load ? 0u : 0x314C434Du;
         ar.pod(tag);
         if (!ar.load || tag == 0x314C434Du) {

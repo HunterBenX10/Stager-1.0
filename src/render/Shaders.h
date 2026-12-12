@@ -1060,8 +1060,22 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
         // blurred when rough, tinted; reflections take over at grazing angles (Fresnel)
         uint bw, bh; gBehind.GetDimensions(bw, bh);
         float2 suv = i.pos.xy / float2(bw, bh);
-        float3 cn = mul(gViewProj, float4(N, 0)).xyz;
-        float2 bend = float2(cn.x, -cn.y) * (gGlass.y - 1.0) * 0.12 * (gGlassCol.w > 0.5 ? 0.0 : 1.0);   // thin glass doesn't bend
+        // the bend: follow the refracted ray (IOR) down to what lies behind - `depth` behind the surface (the
+        // material's Depth behind: a cornea over an iris ~3 mm, a shell lying on the skin almost none) - and see
+        // where that lands on the screen. It scales with the object and its distance, unlike a fixed shift.
+        float2 bend = 0;
+        if (gGlassCol.w > 1e-5) {
+            float3 Rr = refract(-V, N, 1.0 / max(gGlass.y, 1.0001));
+            float3 Rs = -V;   // straight through
+            float4 a = mul(gViewProj, float4(i.worldPos + Rs * gGlassCol.w, 1));
+            float4 b2 = mul(gViewProj, float4(i.worldPos + Rr * gGlassCol.w, 1));
+            if (a.w > 1e-4 && b2.w > 1e-4) {
+                float2 sa = a.xy / a.w, sb = b2.xy / b2.w;
+                bend = -float2(sb.x - sa.x, -(sb.y - sa.y)) * 0.5;
+                float lb = length(bend);
+                if (lb > 0.08) bend *= 0.08 / lb;   // never more than 8% of the screen (Marmoset's distortion limit)
+            }
+        }
         float d = gGlass.z * 0.35;
         float blur = gGlass.w * gGlass.w * 0.03;
         float3 b = 0;
@@ -1074,7 +1088,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
         b *= 0.25 * gGlassCol.rgb;
         float f0 = pow((gGlass.y - 1.0) / (gGlass.y + 1.0), 2.0);
         float F = f0 + (1.0 - f0) * pow(1.0 - saturate(abs(dot(N, V))), 5.0);
-        if (gGlassCol.w > 0.5) F = 2 * F / (1 + F);   // a thin shell reflects from both faces
+        if (gGlassCol.w <= 1e-5) F = 2 * F / (1 + F);   // a thin shell reflects from both faces
         // what's behind, through the glass, plus the glass's own reflections and highlights on top (outC)
         outC = saturate(outC + b * gGlass.x * (1.0 - F));
         return float4(outC, 1.0);

@@ -680,7 +680,7 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         set4(cb->trans2, std::max(0.001f, mat.translucencyDepth), 0, 0, 0);
         cb->texChan[0] = chan; cb->texChan[1] = mapFlags; cb->texChan[2] = cb->texChan[3] = 0;
         set4(cb->glass, (s.clay || pass != Pass::Transparent) ? 0.0f : std::clamp(mat.transmission, 0.0f, 1.0f), std::max(1.0f, mat.ior), mat.dispersion, mat.roughness);
-        set4(cb->glassCol, mat.glassTint[0], mat.glassTint[1], mat.glassTint[2], mat.thinGlass ? 1.0f : 0.0f);
+        set4(cb->glassCol, mat.glassTint[0], mat.glassTint[1], mat.glassTint[2], mat.thinGlass ? 0.0f : std::max(1e-4f, mat.glassDepth));   // w: how deep the bend reaches (0: thin)
         const float rot = mat.uvRotation * kPi / 180.0f;
         set4(cb->uvXf, mat.uvScale[0], mat.uvScale[1], mat.uvOffset[0], mat.uvOffset[1]);
         set4(cb->uvRot, std::cos(rot), std::sin(rot), mat.detailScale[0], mat.detailScale[1]);

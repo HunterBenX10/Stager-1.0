@@ -1,6 +1,7 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Real-time glass bends realistically:** it follows the refracted ray (IOR) down a **Depth behind** (Transmission; a cornea over the iris ~3 mm) and shows what's there, so the bend scales with the object and its distance instead of a fixed shift of the screen (which scrambled small or side-on objects); capped like Marmoset's distortion limit.
 - **Ray tracing: no more specks around glass:** light from a bright sky focused through glass onto the floor (caustics) and glass highlights seen after a bounce are capped, so they average out instead of leaving white specks; rays that can't get out of glass reflect instead of turning into black specks.
 - **Glass gets the lights' highlights** in ray tracing (a cornea's catch-lights); before, glass only reflected its surroundings.
 - **Thin glass** (*Transmission > Thin (a shell)*): reflects like glass without bending the light - for a cornea, a bubble, a window - so the iris shows clearly instead of a milky blur. New **Eye cornea (clear)** preset uses it (IOR 1.376, glossy).
