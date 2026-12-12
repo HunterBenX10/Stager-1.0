@@ -5,6 +5,8 @@
 // pixel per call and adds it to a float accumulation texture, so a still image keeps getting
 // cleaner. Anything that changes the picture (camera, look, materials, pose) restarts it.
 #include "Renderer.h"
+#include "Denoise.h"
+#include <windows.h>
 #include "Shaders.h"
 #include "Bvh.h"
 #include <d3dcompiler.h>
@@ -457,6 +459,34 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         }
         m_rtW = W; m_rtH = H;
         m_rtSamples = 0;
+        // the denoiser's guides and its result, the same size
+        rtReleaseDenoise();
+        D3D11_BUFFER_DESC ad = bd;
+        ad.ByteWidth = (UINT)W * (UINT)H * 32;
+        m_device->CreateBuffer(&ad, nullptr, &m_rtAux);
+        if (m_rtAux) {
+            D3D11_UNORDERED_ACCESS_VIEW_DESC ud = {};
+            ud.Format = DXGI_FORMAT_UNKNOWN;
+            ud.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+            ud.Buffer.NumElements = (UINT)W * (UINT)H * 2;
+            m_device->CreateUnorderedAccessView(m_rtAux, &ud, &m_rtAuxUAV);
+        }
+        D3D11_BUFFER_DESC dd = bd;
+        dd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        m_device->CreateBuffer(&dd, nullptr, &m_rtDen);
+        if (m_rtDen) {
+            D3D11_SHADER_RESOURCE_VIEW_DESC sd = {};
+            sd.Format = DXGI_FORMAT_UNKNOWN;
+            sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+            sd.Buffer.NumElements = (UINT)W * (UINT)H;
+            m_device->CreateShaderResourceView(m_rtDen, &sd, &m_rtDenSRV);
+        }
+        D3D11_BUFFER_DESC st = {};
+        st.Usage = D3D11_USAGE_STAGING; st.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        st.ByteWidth = (UINT)W * (UINT)H * 16;
+        m_device->CreateBuffer(&st, nullptr, &m_rtStageA);
+        st.ByteWidth = (UINT)W * (UINT)H * 32;
+        m_device->CreateBuffer(&st, nullptr, &m_rtStageB);
     }
     if (!m_rtAccumUAV) return;
 
@@ -525,7 +555,11 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
     view = fnv(view, &m_rtGeoHash, sizeof(m_rtGeoHash));
     const void* envp = m_envSRV;
     view = fnv(view, &envp, sizeof(envp));
-    if (view != m_rtViewHash || extras.rtReset || geometryChanged) { m_rtSamples = 0; m_rtViewHash = view; }
+    if (view != m_rtViewHash || extras.rtReset || geometryChanged) {
+        m_rtSamples = 0; m_rtViewHash = view;
+        // a new image: the old denoise is for another picture
+        m_rtDenValid = false; m_rtDenEpoch++; m_rtDenNext = 8; m_rtDenDoneAt = -1;
+    }
 
     // 5) Trace
     int count = extras.rtSamples;
@@ -535,7 +569,8 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
                                           m_envSRV ? m_envSRV : m_whiteTex };
     m_ctx->CSSetShader(m_csTrace, nullptr, 0);
     m_ctx->CSSetShaderResources(0, 7, srvs);
-    m_ctx->CSSetUnorderedAccessViews(0, 1, &m_rtAccumUAV, nullptr);
+    ID3D11UnorderedAccessView* uavs[2] = { m_rtAccumUAV, m_rtAuxUAV };
+    m_ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
     m_ctx->CSSetSamplers(0, 1, &m_sampLinear);
     for (int i = 0; i < count; i++) {
         cb.rt.x = (float)m_rtSamples;
@@ -550,10 +585,85 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         m_rtSamples++;
         if (count > 1) m_ctx->Flush();
     }
-    ID3D11UnorderedAccessView* nullUAV = nullptr;
+    ID3D11UnorderedAccessView* nullUAV[2] = {};
     ID3D11ShaderResourceView* nullSRVs[7] = {};
-    m_ctx->CSSetUnorderedAccessViews(0, 1, &nullUAV, nullptr);
+    m_ctx->CSSetUnorderedAccessViews(0, 2, nullUAV, nullptr);
     m_ctx->CSSetShaderResources(0, 7, nullSRVs);
     m_ctx->CSSetShader(nullptr, nullptr, 0);
     rtLastSampleMs = std::chrono::duration<double, std::milli>(clock::now() - t1).count() / std::max(1, count);
+    rtDenoiseStep(extras.rtDenoiseNow);
+}
+
+void Renderer::rtReleaseDenoise() {
+    safeRelease(m_rtAuxUAV); safeRelease(m_rtAux);
+    safeRelease(m_rtDenSRV); safeRelease(m_rtDen);
+    safeRelease(m_rtStageA); safeRelease(m_rtStageB);
+    m_rtDenValid = false; m_rtDenEpoch++;
+}
+
+// The denoiser: a finished job is shown (mixed with the noisy image by Strength); a new one starts when the
+// samples reach 8, 32, 128... and when the viewport's target is reached, on a worker thread. sync (exports):
+// denoise these samples now and wait.
+void Renderer::rtDenoiseStep(bool sync) {
+    const int W = m_rtW, H = m_rtH;
+    if (rtDenoise <= 0 || !m_rtDen || !m_rtStageA || !m_rtStageB || W <= 0 || H <= 0) { m_rtDenValid = false; return; }
+    if (!denoise::available()) { rtDenoiseStatus = "Denoiser not available: " + denoise::loadError(); m_rtDenValid = false; return; }
+    auto collect = [&]() {
+        std::vector<float> out; int w = 0, h = 0, tag = 0; std::string dev, err;
+        if (!denoise::fetch(out, w, h, tag, dev, err)) return false;
+        if (!err.empty()) { rtDenoiseStatus = "Denoiser: " + err; return true; }
+        if (tag != m_rtDenEpoch || w != W || h != H || out.size() != (size_t)W * H * 3) return true;   // for an older picture
+        const float k = std::clamp(rtDenoiseStrength, 0.0f, 1.0f);
+        std::vector<float> px((size_t)W * H * 4);
+        for (size_t i = 0; i < (size_t)W * H; i++) {
+            for (int c = 0; c < 3; c++) {
+                const float n = i * 3 + c < m_rtDenNoisy.size() ? m_rtDenNoisy[i * 3 + c] : out[i * 3 + c];
+                px[i * 4 + c] = n + (out[i * 3 + c] - n) * k;
+            }
+            px[i * 4 + 3] = 1.0f;
+        }
+        m_ctx->UpdateSubresource(m_rtDen, 0, nullptr, px.data(), 0, 0);
+        m_rtDenValid = true;
+        rtDenoiseStatus = "Denoised at " + std::to_string(m_rtDenPendingSamples) + " samples on the " + dev;
+        return true;
+    };
+    collect();
+    const bool done = m_rtSamples >= rtDenoiseTarget;
+    const bool due = sync || (m_rtSamples >= m_rtDenNext) || (done && m_rtDenDoneAt != m_rtSamples);
+    if (!due || m_rtSamples <= 0 || denoise::busy()) {
+        if (sync) { while (denoise::busy()) Sleep(2); collect(); }
+        if (!sync) return;
+    }
+    if (!sync && !due) return;
+    // read the samples back (averages: sum / count)
+    m_ctx->CopyResource(m_rtStageA, m_rtAccum);
+    m_ctx->CopyResource(m_rtStageB, m_rtAux);
+    std::vector<float> col((size_t)W * H * 3), alb((size_t)W * H * 3), nrm((size_t)W * H * 3);
+    D3D11_MAPPED_SUBRESOURCE ma, mb;
+    if (FAILED(m_ctx->Map(m_rtStageA, 0, D3D11_MAP_READ, 0, &ma))) return;
+    if (FAILED(m_ctx->Map(m_rtStageB, 0, D3D11_MAP_READ, 0, &mb))) { m_ctx->Unmap(m_rtStageA, 0); return; }
+    const float* a = (const float*)ma.pData;
+    const float* b = (const float*)mb.pData;
+    for (size_t i = 0; i < (size_t)W * H; i++) {
+        const float n = std::max(a[i * 4 + 3], 1.0f);
+        const float na = std::max(b[i * 8 + 3], 1.0f), nn = std::max(b[i * 8 + 7], 1.0f);
+        float nx = b[i * 8 + 4] / nn, ny = b[i * 8 + 5] / nn, nz = b[i * 8 + 6] / nn;
+        const float l = std::sqrt(nx * nx + ny * ny + nz * nz);
+        if (l > 1e-4f) { nx /= l; ny /= l; nz /= l; }
+        for (int c = 0; c < 3; c++) {
+            float v = a[i * 4 + c] / n;
+            col[i * 3 + c] = std::isfinite(v) ? std::max(v, 0.0f) : 0.0f;
+            alb[i * 3 + c] = std::clamp(b[i * 8 + c] / na, 0.0f, 1.0f);
+        }
+        nrm[i * 3] = nx; nrm[i * 3 + 1] = ny; nrm[i * 3 + 2] = nz;
+    }
+    m_ctx->Unmap(m_rtStageA, 0);
+    m_ctx->Unmap(m_rtStageB, 0);
+    if (denoise::start(W, H, col, alb, nrm, rtDenoise == 2 ? denoise::Cpu : denoise::Gpu, rtDenoiseQuality, m_rtDenEpoch)) {
+        m_rtDenNoisy.swap(col);
+        m_rtDenPendingSamples = m_rtSamples;
+        if (m_rtSamples >= m_rtDenNext) while (m_rtDenNext <= m_rtSamples) m_rtDenNext *= 4;
+        if (done) m_rtDenDoneAt = m_rtSamples;
+        if (sync) { while (denoise::busy()) Sleep(2); collect(); }
+    }
 }

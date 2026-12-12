@@ -142,7 +142,7 @@ static bool renderImage(App& app, const std::vector<DrawInstance>& inst, const R
     if (ss > 1 && (double)w * ss * h * ss * rs.msaa * 8 > 512.0 * 1024 * 1024) ss = 1;
     app.renderer.ensureTarget(app.exportRT, w * ss, h * ss, rs.msaa);
     RenderExtras ex;
-    if (rs.rayTraced && rs.mode == 0) { ex.rtReset = true; ex.rtSamples = std::max(1, rs.rtRenderSamples); }
+    if (rs.rayTraced && rs.mode == 0) { ex.rtReset = true; ex.rtSamples = std::max(1, rs.rtRenderSamples); ex.rtDenoiseNow = app.renderer.rtDenoise > 0; }
     RenderSettings lrs = lightsForModel(app, rs, app.poseAngle);
     addGlowLights(app, lrs);
     app.renderer.render(app.exportRT, app.scene, inst, lrs, cam, bmin, bmax, ex);

@@ -31,6 +31,7 @@ add_executable(Stager WIN32
   src/main.cpp
   src/render/Displace.cpp
   src/render/RayTrace.cpp
+  src/render/Denoise.cpp
   src/render/Renderer.cpp
   src/scene/Physics.cpp
   src/scene/Scene.cpp

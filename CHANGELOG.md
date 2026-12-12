@@ -1,6 +1,7 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Denoiser for ray tracing** (Intel Open Image Denoise, the one Blender uses): *Denoiser* GPU (fast, on NVIDIA cards) or CPU (keeps the most detail), *Quality* and *Strength* (as in Marmoset), in the ray tracing settings. It runs at 8, 32, 128... samples and when the samples are done, without holding up the viewport, guided by each pixel's surface colour and normal; exported images are denoised too. Its DLLs ship next to Stager.exe (licence in licenses/OpenImageDenoise).
 - **Ray-traced highlights the size of the light:** a light's highlight aims at the point of the light nearest the mirror direction and spreads over the light's size, so it's a crisp disc that grows with the light's **Size** / **Softness** (like Blender), and appears straight away instead of slowly out of grain.
 - **Cleaner ray-traced noise:** each pixel's random numbers are properly mixed (neighbouring pixels lined up before, making blotchy, blocky noise).
 - **Ctrl+D duplicates** the picked meshes in place (Maya), each in the same character / group, and picks the copies; also *Duplicate* on a mesh's right-click menu. Saved with the scene.

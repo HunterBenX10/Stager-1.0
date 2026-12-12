@@ -264,6 +264,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         if (!g_ctrlTris.empty()) extras.overlay = &g_ctrlTris;
         if (!g_ctrlTrisTop.empty()) extras.overlayTop = &g_ctrlTrisTop;
         extras.rtSamples = app.renderer.rtSampleCount() < app.settings.rtMaxSamples ? 1 : 0;
+        app.renderer.rtDenoiseTarget = app.settings.rtMaxSamples;
         if (app.selKind == App::SelCharacter) { extras.selectedInstance = 0; extras.selectedMesh = -1; }
         else if (app.selKind == App::SelMesh) { extras.selectedInstance = 0; extras.selectedMesh = app.selIndex; }
         else if (app.selKind == App::SelSnapshot) { extras.selectedInstance = 1 + app.selIndex; extras.selectedMesh = -1; }

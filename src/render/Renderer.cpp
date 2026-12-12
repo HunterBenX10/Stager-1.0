@@ -326,6 +326,7 @@ void Renderer::shutdown() {
     safeRelease(m_csTrace); safeRelease(m_rtCB);
     for (SBuf* b : { &m_rtNodes, &m_rtTris, &m_rtAttr, &m_rtMats }) { safeRelease(b->srv); safeRelease(b->buf); b->capacity = 0; }
     safeRelease(m_rtAccumUAV); safeRelease(m_rtAccumSRV); safeRelease(m_rtAccum);
+    rtReleaseDenoise();
     safeRelease(m_rtBaseArr); safeRelease(m_rtDataArr);
 }
 
@@ -1233,7 +1234,9 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         m_ctx->RSSetState(m_rsNone);
         m_ctx->VSSetShader(m_vsBg, nullptr, 0);
         m_ctx->PSSetShader(m_psComposite, nullptr, 0);
-        m_ctx->PSSetShaderResources(11, 1, &m_rtAccumSRV);
+        // the denoised image when there is one (the noisy samples until then)
+        ID3D11ShaderResourceView* shown = (rtDenoise > 0 && m_rtDenValid && m_rtDenSRV) ? m_rtDenSRV : m_rtAccumSRV;
+        m_ctx->PSSetShaderResources(11, 1, &shown);
         m_ctx->Draw(3, 0);
         m_ctx->PSSetShaderResources(11, 1, &nullSRV);
         // Ink lines over the ray-traced image: a depth-only pass of the meshes, then the same

@@ -194,6 +194,7 @@ struct RenderExtras {
     const std::vector<Vec3>* lines = nullptr;  // pairs of points (collider debug)
     int rtSamples = 1;            // ray traced: samples to add in this call (0 = just show)
     bool rtReset = false;         // ray traced: start the image again
+    bool rtDenoiseNow = false;    // ray traced: denoise before showing (exports wait for it)
 };
 
 struct CameraView {
@@ -260,6 +261,14 @@ public:
     bool rtAvailable() const { return m_rtOk; }
     const std::string& rtError() const { return m_rtError; }
     double rtLastBuildMs = 0, rtLastSampleMs = 0;
+    // Denoiser (Open Image Denoise): 0 off, 1 GPU (NVIDIA, else CPU), 2 CPU (high detail); quality 0 fast,
+    // 1 balanced, 2 high; strength 0..1 (how much of the denoised image is shown over the noisy one)
+    int rtDenoise = 1, rtDenoiseQuality = 2;
+    float rtDenoiseStrength = 1.0f;
+    int rtDenoiseTarget = 512;           // the viewport's sample target: denoised when it gets there
+    std::string rtDenoiseStatus;         // what it last did (shown in the panel)
+    bool rtDenoiseShown() const { return m_rtDenValid; }
+    void rtRedenoise() { m_rtDenDoneAt = -1; if (m_rtSamples < rtDenoiseTarget) m_rtDenNext = std::max(1, m_rtSamples); }   // settings changed: run it again
     int rtTriangles = 0;
 
     // Environment map (HDRI): equirectangular RGB floats. Pass null to clear.
@@ -361,6 +370,16 @@ private:
     ID3D11UnorderedAccessView* m_rtAccumUAV = nullptr;
     ID3D11ShaderResourceView* m_rtAccumSRV = nullptr;
     int m_rtW = 0, m_rtH = 0;
+    ID3D11Buffer* m_rtAux = nullptr;     // 2 x float4 per pixel: first hit's colour, normal (denoiser guides)
+    ID3D11UnorderedAccessView* m_rtAuxUAV = nullptr;
+    ID3D11Buffer* m_rtDen = nullptr;     // the denoised image (float4 per pixel, w = 1)
+    ID3D11ShaderResourceView* m_rtDenSRV = nullptr;
+    ID3D11Buffer *m_rtStageA = nullptr, *m_rtStageB = nullptr;   // read-back copies
+    bool m_rtDenValid = false;
+    int m_rtDenEpoch = 0, m_rtDenNext = 8, m_rtDenDoneAt = -1, m_rtDenPendingSamples = 0;
+    std::vector<float> m_rtDenNoisy;      // the noisy image the running job started from (for Strength)
+    void rtDenoiseStep(bool sync);
+    void rtReleaseDenoise();
     ID3D11ShaderResourceView *m_rtBaseArr = nullptr, *m_rtDataArr = nullptr;
     std::vector<int> m_rtSlice;          // per scene texture: slice in its array (-1 none)
     size_t m_rtTexKey = 0;               // textures.size() when the arrays were built

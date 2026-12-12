@@ -1694,6 +1694,7 @@ Texture2DArray gBaseArr : register(t4);
 Texture2DArray gDataArr : register(t5);
 Texture2D gEnvTex : register(t6);
 RWStructuredBuffer<float4> gAccum : register(u0);
+RWStructuredBuffer<float4> gAux : register(u1);   // per pixel: first hit's surface colour, normal (for the denoiser)
 SamplerState gLinear : register(s0);
 
 static const float PI = 3.14159265;
@@ -2376,6 +2377,9 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
     bool viaGlass = true;
     int glassSteps = 0;
     int bounces = (int)gRt.y;
+    // the denoiser's guides: the colour and normal of the first thing seen (through clear glass)
+    float3 aovAlb = 0, aovN = 0;
+    bool aovSet = false;
     [loop] for (int bounce = 0; bounce <= bounces; bounce++)
     {
         Hit h;
@@ -2403,8 +2407,10 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
                 float3 Lk = ConeSample(gKeyDir.xyz, gKeyCol.w, Rand(rng), Rand(rng));
                 float vis = Trace(P + float3(0, 1e-3, 0), Lk, 1e30, true, rng, hs) ? 0.0 : 1.0;
                 L += thr * bg * lerp(1.0, vis, gFloorColor.w);
+                if (!aovSet) { aovAlb = saturate(bg); aovN = float3(0, 1, 0); aovSet = true; }
                 break;
             }
+            if (!aovSet) { aovAlb = saturate(bounce == 0 ? bg : Sky(rd)); aovN = 0; aovSet = true; }
             {
                 float3 add = thr * ((bounce == 0 || viaGlass) ? bg : Sky(rd));
                 // light from a bright sky focused through glass onto something matte (a caustic) is found by
@@ -2415,6 +2421,10 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             break;
         }
         else s = GetSurface(h, rd, bounce == 0 ? 0.0 : 2.5);
+        if (!aovSet && (hitFloor || s.glass <= 0.5)) {
+            aovAlb = saturate(lerp(s.albedo, float3(1, 1, 1) * 0.8, s.metal * 0.5));
+            aovN = s.N; aovSet = true;
+        }
 
         // Glass: reflect or refract (Fresnel), rough glass blurs; dispersion bends each colour differently
         if (!hitFloor && s.glass > 0.001 && Rand(rng) < s.glass)
@@ -2567,5 +2577,9 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
     uint idx = id.y * W + id.x;
     float4 prev = gRt.x > 0.5 ? gAccum[idx] : float4(0, 0, 0, 0);
     gAccum[idx] = prev + float4(L, 1.0);
+    float4 pa = gRt.x > 0.5 ? gAux[idx * 2] : float4(0, 0, 0, 0);
+    float4 pn = gRt.x > 0.5 ? gAux[idx * 2 + 1] : float4(0, 0, 0, 0);
+    gAux[idx * 2] = pa + float4(aovAlb, 1.0);
+    gAux[idx * 2 + 1] = pn + float4(aovN, 1.0);
 }
 )HLSL";

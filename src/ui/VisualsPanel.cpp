@@ -27,6 +27,23 @@ void visualsPanel(App& app) {
             helpMarker("The viewport stops refining here (and your GPU gets to rest).");
             lSliderFloat("Resolution scale", &s.rtScale, 0.25f, 1.0f, "%.2fx");
             helpMarker("Traces fewer pixels in the viewport and scales up. 0.5 is 4x faster.");
+            {
+                // the denoiser (Open Image Denoise, like Blender's): GPU on NVIDIA cards, CPU for the most detail
+                Renderer& r = app.renderer;
+                int dn = r.rtDenoise;
+                const char* dns[] = { "Off", "GPU (fast)", "CPU (high detail)" };
+                if (lCombo("Denoiser", &dn, dns, 3)) { r.rtDenoise = dn; r.rtRedenoise(); }
+                helpMarker("Cleans the grain out of the ray-traced image (Intel Open Image Denoise, as in Blender).\nGPU: on an NVIDIA card, a fraction of a second. CPU: keeps the most fine detail and hair, slower.\nIt runs at 8, 32, 128... samples and when the samples are done; exports are denoised too.");
+                if (r.rtDenoise > 0) {
+                    int q = r.rtDenoiseQuality;
+                    const char* qs[] = { "Fast", "Balanced", "High" };
+                    if (lCombo("Quality", &q, qs, 3)) { r.rtDenoiseQuality = q; r.rtRedenoise(); }
+                    lSliderFloat("Strength", &r.rtDenoiseStrength, 0.0f, 1.0f, "%.2f");
+                    if (ImGui::IsItemDeactivatedAfterEdit()) r.rtRedenoise();
+                    helpMarker("How much of the denoised image shows over the samples. Lower it at high sample counts\nif textures look too smooth (as in Marmoset).");
+                    if (!r.rtDenoiseStatus.empty()) ImGui::TextDisabled("%s", r.rtDenoiseStatus.c_str());
+                }
+            }
             leftLabel("Status");
             if (!app.renderer.rtError().empty()) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Unavailable");
             else ImGui::Text("%d / %d samples, %.0f ms each, %d tris", app.renderer.rtSampleCount(), s.rtMaxSamples, app.renderer.rtLastSampleMs, app.renderer.rtTriangles);

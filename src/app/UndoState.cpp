@@ -205,6 +205,13 @@ static void visitState(App& app, Archive& ar) {
         }
     }
     {
+        // denoiser settings (1.1)
+        uint32_t tag = ar.load ? 0u : 0x534E4544u;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x534E4544u) { ar.pod(app.renderer.rtDenoise); ar.pod(app.renderer.rtDenoiseQuality); ar.pod(app.renderer.rtDenoiseStrength); }
+        else if (ar.load) ar.pos -= sizeof(tag);
+    }
+    {
         // thin glass (1.1)
         uint32_t tag = ar.load ? 0u : 0x4E494854u;
         ar.pod(tag);
