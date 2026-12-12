@@ -1935,6 +1935,8 @@ float3 F_Schlick(float3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - c, 5.0
 struct Surface
 {
     bool thinGlass;
+    int part;      // EvalBsdf: 0 everything, 1 all but the highlights, 2 the highlights only
+    float lw;      // highlights only: how much the light's size widens them (its angular radius / 2)
     float3 P; float3 N; float3 Ng; float3 T; float3 albedo; float rough; float metal; float spec;
     float3 emissive; float coat; float coatRough; float3 sssCol; float sss; bool hair; float4 hairP;
     bool sHair; float4 sh0; float3 shine; float3 fres; float fresAmt; float fresPow;
@@ -2007,7 +2009,7 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
         return s.albedo * diff + sp;
     }
     float3 col = 0;
-    if (s.sss > 0.001)
+    if (s.sss > 0.001 && s.part != 2)
     {
         float w = 0.5;
         float wrap = saturate((NdotL + w) / (1.0 + w)) - saturate(NdotL);
@@ -2037,7 +2039,12 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
         float ll = NdotV * sqrt(ax * ax * tl * tl + ay * ay * bl * bl + NdotL * NdotL);
         sp = D * (0.5 / (lv + ll + 1e-5)) * F * specScale;
     } else sp = D_GGX(NdotH, a) * G1(NdotV, k) * G1(NdotL, k) * F / (4.0 * NdotV * NdotL + 1e-4) * specScale;
-    if (s.glint.x > 0) {
+    // a light with a size: L aims at the closest point of the light to the reflection, and the lobe's peak is
+    // spread over the light (Karis' sphere-light normalisation) - a disc as big as the light, sharp-edged on a
+    // glossy surface
+    if (s.lw > 0) { float aw = saturate(a + s.lw); sp *= (a / aw) * (a / aw); }
+    if (s.part == 1) sp = 0;
+    if (s.glint.x > 0 && s.part != 1) {
         // sparkles: tilted mirror facets in some UV cells (the samples average them, so no fade is needed)
         float2 cell = floor(s.guv), f = frac(s.guv);
         float2 h1 = Hash22(cell), h2 = Hash22(cell + 17.31), h3 = Hash22(cell + 5.17);
@@ -2049,8 +2056,8 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
         }
     }
     float3 kd = (1.0 - F) * (1.0 - s.metal);
-    col += (kd * s.albedo / PI + sp) * NdotL * PI;
-    if (s.sheenRough >= 0 && dot(s.sheen, 1) > 0.001)
+    col += ((s.part == 2 ? 0 : kd * s.albedo / PI) + sp) * NdotL * PI;
+    if (s.sheenRough >= 0 && dot(s.sheen, 1) > 0.001 && s.part != 2)
     {
         float sa = max(s.sheenRough * s.sheenRough, 0.02), inv = 1.0 / sa;
         float sin2 = max(1.0 - NdotH * NdotH, 0.0078125);
@@ -2064,6 +2071,8 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
         float ck = (s.coatRough + 1) * (s.coatRough + 1) / 8.0;
         float Fc = F_Schlick(0.04, VdotH).x * s.coat;
         float cs = D_GGX(NdotH, ca) * G1(NdotV, ck) * G1(NdotL, ck) * Fc / (4.0 * NdotV * NdotL + 1e-4);
+        if (s.lw > 0) { float caw = saturate(ca + s.lw); cs *= (ca / caw) * (ca / caw); }
+        if (s.part == 1) cs = 0;
         col = col * (1.0 - Fc) + cs * NdotL * PI;
     }
     return col;
@@ -2191,7 +2200,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
     s.film = gClay.w >= 0 ? 0 : m.film.xyz;
     if (s.film.x > 0.001 && s.metal < 0.5) s.albedo *= 1.0 - 0.55 * s.film.x;
     s.transCol = m.trans.rgb; s.trans = gClay.w >= 0 ? 0 : m.trans.w; s.transDepth = max(m.trans2.x, 1e-3);
-    s.glass = gClay.w >= 0 ? 0 : m.glass.x; s.ior = max(m.glass.y, 1.0); s.disp = m.glass.z; s.glassCol = m.glassCol.rgb; s.thinGlass = m.glass.w > 0.5;
+    s.glass = gClay.w >= 0 ? 0 : m.glass.x; s.ior = max(m.glass.y, 1.0); s.disp = m.glass.z; s.glassCol = m.glassCol.rgb; s.thinGlass = m.glass.w > 0.5; s.part = 0; s.lw = 0;
     // Fluorescent: the emission colour lights up with the light falling on it (it joins the diffuse colour)
     if ((m.flags2.y & 4u) && gClay.w < 0) { s.albedo += s.emissive * (1.0 - s.metal); s.emissive = 0; }
     // Anisotropic / glint reflection
@@ -2220,7 +2229,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
 Surface FloorSurface(float3 P)
 {
     Surface s;
-    s.thinGlass = false;
+    s.thinGlass = false; s.part = 0; s.lw = 0;
     s.P = P; s.N = float3(0, 1, 0); s.Ng = s.N; s.T = float3(1, 0, 0);
     float2 uv = P.xz / max(gFloor.z, 1e-3);
     float2 g = abs(frac(uv - 0.5) - 0.5);
@@ -2261,6 +2270,8 @@ float3 DirectLighting(Surface s, float3 V, inout uint rng)
         float3 L;
         float3 rad;
         float dist = 1e30;
+        float3 Lc;          // to the light's centre
+        float tanR = 0;     // the light's angular radius (tan)
         if (k < 3)
         {
             float4 dir = k == 0 ? gKeyDir : (k == 1 ? gFillDir : gRimDir);
@@ -2268,6 +2279,7 @@ float3 DirectLighting(Surface s, float3 V, inout uint rng)
             if (dir.w <= 0) continue;
             L = ConeSample(dir.xyz, col.w, Rand(rng), Rand(rng));
             rad = col.rgb * dir.w;
+            Lc = dir.xyz; tanR = col.w;
         }
         else
         {
@@ -2276,8 +2288,12 @@ float3 DirectLighting(Surface s, float3 V, inout uint rng)
             rad = gLightCol[e].rgb;
             if (type < 0.5) {
                 L = ConeSample(-gLightDir[e].xyz, gLightPar[e].y, Rand(rng), Rand(rng));
+                Lc = -gLightDir[e].xyz; tanR = gLightPar[e].y;
             } else {
                 float r = gLightPar[e].y;
+                float3 dc = gLightPos[e].xyz - s.P;
+                float dcl = max(length(dc), 1e-4);
+                Lc = dc / dcl; tanR = min(r / dcl, 3.0);
                 float3 jitter = (float3(Rand(rng), Rand(rng), Rand(rng)) * 2 - 1) * r;
                 float3 dv = gLightPos[e].xyz + jitter - s.P;
                 float d2 = max(dot(dv, dv), 1e-6);
@@ -2305,7 +2321,23 @@ float3 DirectLighting(Surface s, float3 V, inout uint rng)
             continue;
         }
         if (dot(L, s.Ng) <= -0.3 && !s.hair && !s.sHair) continue;
-        float3 f = EvalBsdf(s, V, L);
+        float3 f;
+        if (s.hair || s.sHair) f = EvalBsdf(s, V, L);
+        else {
+            // the soft part (diffuse, sheen, wrap) from a point on the light; the highlights from the point of
+            // the light nearest the mirror direction, spread to the light's size - crisp, the light's own size,
+            // and without the grain of finding a small light's reflection by chance
+            Surface sd = s; sd.part = 1; sd.lw = 0;
+            f = EvalBsdf(sd, V, L);
+            float3 R = reflect(-V, s.N);
+            float cosT = 1.0 / sqrt(1.0 + tanR * tanR), sinT = tanR * cosT;
+            float3 Lr = Lc;
+            float rc = dot(R, Lc);
+            if (rc >= cosT) Lr = R;
+            else { float3 pp = R - Lc * rc; if (dot(pp, pp) > 1e-8) Lr = normalize(Lc * cosT + normalize(pp) * sinT); }
+            Surface ss = s; ss.part = 2; ss.lw = tanR * 0.5;
+            if (dot(Lr, s.Ng) > -0.05) f += EvalBsdf(ss, V, Lr);
+        }
         if (dot(f, 1) <= 0) continue;
         if (Trace(o, L, dist - 2e-3, true, rng, h)) continue;
         L0 += f * rad;
@@ -2320,7 +2352,13 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
 {
     uint W = (uint)gRt.z, Hh = (uint)gRt.w;
     if (id.x >= W || id.y >= Hh) return;
-    uint rng = (id.x * 1973u + id.y * 9277u + (uint)gCamPos.w * 26699u) | 1u;
+    // a well-mixed seed per pixel and sample (a straight sum of the pixel and frame lined neighbouring
+    // pixels' random numbers up: blotchy, blocky noise)
+    uint rng = id.x + id.y * 4099u;
+    rng = rng * 747796405u + 2891336453u; rng = ((rng >> ((rng >> 28u) + 4u)) ^ rng) * 277803737u; rng = (rng >> 22u) ^ rng;
+    rng ^= (uint)gCamPos.w * 0x9E3779B9u;
+    rng = rng * 747796405u + 2891336453u; rng = ((rng >> ((rng >> 28u) + 4u)) ^ rng) * 277803737u; rng = (rng >> 22u) ^ rng;
+    rng |= 1u;
     Pcg(rng);
 
     float2 px = float2(id.xy) + float2(Rand(rng), Rand(rng));

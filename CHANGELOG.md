@@ -1,6 +1,8 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Ray-traced highlights the size of the light:** a light's highlight aims at the point of the light nearest the mirror direction and spreads over the light's size, so it's a crisp disc that grows with the light's **Size** / **Softness** (like Blender), and appears straight away instead of slowly out of grain.
+- **Cleaner ray-traced noise:** each pixel's random numbers are properly mixed (neighbouring pixels lined up before, making blotchy, blocky noise).
 - **Ctrl+D duplicates** the picked meshes in place (Maya), each in the same character / group, and picks the copies; also *Duplicate* on a mesh's right-click menu. Saved with the scene.
 - **Drag meshes in the Scene panel** onto a character to put them in it, onto a group to put them in that group, or onto *Objects & set* to make them props (the picked meshes move together); also *Move to* on a mesh's right-click menu. Skinned meshes stay with their skeleton.
 - **Real-time glass bends realistically:** it follows the refracted ray (IOR) down a **Depth behind** (Transmission; a cornea over the iris ~3 mm) and shows what's there, so the bend scales with the object and its distance instead of a fixed shift of the screen (which scrambled small or side-on objects); capped like Marmoset's distortion limit.
