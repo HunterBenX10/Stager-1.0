@@ -2353,7 +2353,13 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
                 L += thr * bg * lerp(1.0, vis, gFloorColor.w);
                 break;
             }
-            L += thr * ((bounce == 0 || viaGlass) ? bg : Sky(rd));
+            {
+                float3 add = thr * ((bounce == 0 || viaGlass) ? bg : Sky(rd));
+                // light from a bright sky focused through glass onto something matte (a caustic) is found by
+                // chance and comes out as bright specks; capped after a bounce, it averages out cleanly
+                if (bounce > 0 && glassSteps > 0) { float l = Luma(add); if (l > 2.0) add *= 2.0 / l; }
+                L += add;
+            }
             break;
         }
         else s = GetSurface(h, rd, bounce == 0 ? 0.0 : 2.5);
@@ -2375,7 +2381,11 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
                 Surface sp = s;
                 sp.albedo = 0; sp.metal = 0; sp.spec = 1; sp.sss = 0; sp.trans = 0; sp.sheen = 0; sp.coat = 0; sp.film = 0; sp.aniso = 0; sp.glint = 0;
                 sp.ior = ior;
-                L += thr * DirectLighting(sp, -rd, rng);
+                float3 hl = thr * DirectLighting(sp, -rd, rng);
+                // seen after a bounce (the floor's light reaching it at random), a mirror-sharp highlight is a
+                // one-in-a-thousand bright speck: capped there, like the other bounced light
+                if (bounce > 0) { float l = Luma(hl); if (l > 2.0) hl *= 2.0 / l; }
+                L += hl;
             }
             // thin glass (a shell): in and straight back out again - it reflects but doesn't bend the light
             if (s.thinGlass) {
@@ -2427,6 +2437,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             else {
                 nd = refract(rd, H, eta);
                 if (dot(nd, ng) >= 0) nd = refract(rd, ng, eta);
+                if (dot(nd, nd) < 0.25) nd = reflect(rd, ng);   // no way through (total internal reflection): it reflects
                 if (entering) thr *= s.glassCol;
             }
             ro = s.P + ng * 1e-3 * (dot(nd, ng) > 0 ? 1 : -1);

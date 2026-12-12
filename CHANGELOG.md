@@ -1,6 +1,7 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+- **Ray tracing: no more specks around glass:** light from a bright sky focused through glass onto the floor (caustics) and glass highlights seen after a bounce are capped, so they average out instead of leaving white specks; rays that can't get out of glass reflect instead of turning into black specks.
 - **Glass gets the lights' highlights** in ray tracing (a cornea's catch-lights); before, glass only reflected its surroundings.
 - **Thin glass** (*Transmission > Thin (a shell)*): reflects like glass without bending the light - for a cornea, a bubble, a window - so the iris shows clearly instead of a milky blur. New **Eye cornea (clear)** preset uses it (IOR 1.376, glossy).
 - **Real-time glass** no longer lights up like white plastic: it has no diffuse colour, what's behind shows through and its highlights sit on top at full strength.
