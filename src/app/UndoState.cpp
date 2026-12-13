@@ -221,6 +221,35 @@ static void visitState(App& app, Archive& ar) {
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
     {
+        uint32_t tag = ar.load ? 0u : 0x52434550u;   // specular workflow: intensity, fresnel (1.1)
+        ar.pod(tag);
+        if (!ar.load || tag == 0x52434550u) {
+            uint32_t n = (uint32_t)app.scene.materials.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) {
+                Material dflt; Material& mt = i < app.scene.materials.size() ? app.scene.materials[i] : dflt;
+                float v[8] = { mt.specIntensity, mt.specColor[0], mt.specColor[1], mt.specColor[2], mt.specFresnel, mt.specFresnelColor[0], mt.specFresnelColor[1], mt.specFresnelColor[2] };
+                ar.pod(v);
+                if (ar.load && i < app.scene.materials.size()) {
+                    mt.specIntensity = v[0]; for (int c = 0; c < 3; c++) { mt.specColor[c] = v[1 + c]; mt.specFresnelColor[c] = v[5 + c]; }
+                    mt.specFresnel = v[4];
+                }
+            }
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
+    {
+        uint32_t tag = ar.load ? 0u : 0x4B53414Du;   // scatter mask / fuzz with gloss (1.1)
+        ar.pod(tag);
+        if (!ar.load || tag == 0x4B53414Du) {
+            uint32_t n = (uint32_t)app.scene.materials.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) {
+                Material dflt; Material& mt = i < app.scene.materials.size() ? app.scene.materials[i] : dflt;
+                float mk = mt.sssMask; uint8_t f = (uint8_t)((mt.fuzzMaskGloss ? 1 : 0) | (mt.sssMaskAlbedoAlpha ? 2 : 0) | (mt.sssMaskInvert ? 4 : 0));
+                ar.pod(mk); ar.pod(f);
+                if (ar.load && i < app.scene.materials.size()) { mt.sssMask = mk; mt.fuzzMaskGloss = f & 1; mt.sssMaskAlbedoAlpha = (f & 2) != 0; mt.sssMaskInvert = (f & 4) != 0; }
+            }
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
+    {
         uint32_t tag = ar.load ? 0u : 0x4E4C454Du;   // hair melanin (1.1)
         ar.pod(tag);
         if (!ar.load || tag == 0x4E4C454Du) {

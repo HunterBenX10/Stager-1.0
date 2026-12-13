@@ -63,7 +63,11 @@ struct Material {
     // Subsurface (skin, wax, marble): light bleeds into the shadow side, tinted
     float subsurface = 0.0f;
     float subsurfaceColor[3] = { 0.9f, 0.35f, 0.25f };
-    float subsurfaceRadius = 0.5f;
+    float subsurfaceRadius = 0.5f;          // the scatter's reach (shown as Scatter Depth in mm: radius / 0.35)
+    // Marmoset-style masks: how much scatter where (x the Mask value; from the albedo's alpha, inverted or not),
+    // and fuzz only where the surface is rough (Mask Fuzz with Gloss)
+    float sssMask = 1.0f;
+    bool sssMaskAlbedoAlpha = false, sssMaskInvert = false, fuzzMaskGloss = false;
     float translucency = 0.0f;              // light passing through thin parts (ears, fingers, leaves, cloth)
     float translucencyColor[3] = { 1.0f, 0.42f, 0.28f };
     float translucencyDepth = 0.03f;        // metres: how thick a part can be and still glow through
@@ -155,7 +159,11 @@ struct Material {
     bool modesSet = false;
     int diffusionMode = 0;            // 0 Lambertian, 1 Microfiber, 2 Unlit
     int transMode = 0;                // 0 None, 1 Subsurface scattering, 2 Thin surface, 3 Refraction
-    int reflectivityMode = 0;         // 0 Metalness, 1 Reflective index (IOR)
+    int reflectivityMode = 0;         // 0 Metalness, 1 Reflective index (IOR), 2 Specular (Marmoset)
+    // Specular mode: reflectance head-on (Intensity x colour, F0: 0.04 skin / plastic) and at grazing angles
+    // (Fresnel x colour, F90); the albedo is the diffuse colour, no metalness
+    float specIntensity = 0.04f, specColor[3] = { 1, 1, 1 };
+    float specFresnel = 1.0f, specFresnelColor[3] = { 1, 1, 1 };
     float reflectiveIndex = 1.5f;
     int coatMode = 0;                 // 0 None, 1 GGX, 2 Thin film (Newton's rings)
     int emissionMode = 0;             // 0 None, 1 Emissive, 2 Heat

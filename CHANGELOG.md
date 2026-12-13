@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Subsurface Scattering laid out like Marmoset's: Scatter Map, Scatter, Scatter Depth in mm (1 mm for skin), Scatter Color, Fuzz Map, Fuzz, Fuzz Color, Mask Fuzz with Gloss (no fuzz on glossy lips / eyes), Use Translucency, Mask, Use Albedo Alpha (the base map's alpha masks the scatter) and Invert. Real time and ray traced.
+- Reflectivity > Specular (Marmoset's specular workflow): Intensity and its colour set the reflectance head-on (F0: 0.04 skin / plastic, coloured for metals), Fresnel and its colour the reflectance at grazing angles (F90). Real time and ray traced.
+
 - Clicking the Sky shows its settings in Properties (the panel used to stay hidden). The HDRI's background options (Show as background, Background blur) moved into the Sky light settings, next to its file, strength and rotation, as in Marmoset.
 
 - Glass / transmission: Reflectivity > Specular now sets how strongly glass reflects (1 = what its IOR gives, 2 = 4x), in real time and ray traced, as on a Marmoset cornea - before, glass reflected by its IOR only and Specular did nothing. The eye cornea and wet layer presets use 1.6 (wet and glossy) and no dispersion.

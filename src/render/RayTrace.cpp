@@ -43,8 +43,10 @@ struct RtMat {
     uint32_t flags2[4];   // x: UDIM maps (bit = slot), y: 1 anisotropic 2 glint 4 fluorescent 8 direction map 16 swap, z: direction map slice
     float aniso[4];       // anisotropy, direction (radians)
     float glint[4];       // intensity, density, cells per UV unit, facet tilt
+    float specWF[4];      // Specular mode: F0 rgb, on
+    float fres90[4];      // F90 rgb (Fresnel)
 };
-static_assert(sizeof(RtNode) == 32 && sizeof(RtTri) == 48 && sizeof(RtAttr) == 128 && sizeof(RtMat) == 432, "GPU layouts");
+static_assert(sizeof(RtNode) == 32 && sizeof(RtTri) == 48 && sizeof(RtAttr) == 128 && sizeof(RtMat) == 464, "GPU layouts");
 
 uint64_t fnv(uint64_t h, const void* data, size_t n) {
     const uint8_t* p = (const uint8_t*)data;
@@ -420,12 +422,21 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         set4(g.shineCol, srgbToLinear(m.shShineColor[0]), srgbToLinear(m.shShineColor[1]), srgbToLinear(m.shShineColor[2]), m.fresnel);
         set4(g.rootCol, srgbToLinear(m.shRootColor[0]), srgbToLinear(m.shRootColor[1]), srgbToLinear(m.shRootColor[2]), m.fresnelPower);
         set4(g.tipCol, srgbToLinear(m.shTipColor[0]), srgbToLinear(m.shTipColor[1]), srgbToLinear(m.shTipColor[2]), std::clamp(m.opacity, 0.0f, 1.0f));
-        set4(g.fresCol, srgbToLinear(m.fresnelColor[0]), srgbToLinear(m.fresnelColor[1]), srgbToLinear(m.fresnelColor[2]), m.anisoAngle * 3.14159265f / 180.0f);
+        set4(g.fresCol, srgbToLinear(m.specFresnelColor[0]), srgbToLinear(m.specFresnelColor[1]), srgbToLinear(m.specFresnelColor[2]), m.anisoAngle * 3.14159265f / 180.0f);
         set4(g.sheen, srgbToLinear(m.sheenColor[0]) * m.sheen, srgbToLinear(m.sheenColor[1]) * m.sheen, srgbToLinear(m.sheenColor[2]) * m.sheen, m.sheenRoughness);
         set4(g.film, m.thinFilm, m.thinFilmThickness, m.thinFilmIOR, 0);
         set4(g.trans, srgbToLinear(m.translucencyColor[0]), srgbToLinear(m.translucencyColor[1]), srgbToLinear(m.translucencyColor[2]), m.translucency * (1.0f - m.metallic));
         // UV tiling: scale in trans2.yz, rotation in trans2.w, offset in film.w / glassCol.w
         set4(g.trans2, std::max(0.001f, m.translucencyDepth), m.uvScale[0], m.uvScale[1], m.uvRotation * 3.14159265f / 180.0f);
+        // scatter mask and fuzz-with-gloss (aniso.zw were spare)
+        {
+            const bool sw = m.reflectivityMode == 2;
+            const float f = sw ? m.specFresnel : 1.0f;
+            set4(g.specWF, m.specIntensity * m.specColor[0], m.specIntensity * m.specColor[1], m.specIntensity * m.specColor[2], sw ? 1.0f : 0.0f);
+            set4(g.fres90, f * (sw ? m.specFresnelColor[0] : 1.0f), f * (sw ? m.specFresnelColor[1] : 1.0f), f * (sw ? m.specFresnelColor[2] : 1.0f), 0);
+        }
+        g.aniso[2] = m.sssMask;
+        g.aniso[3] = (float)((m.fuzzMaskGloss ? 1 : 0) | (m.sssMaskAlbedoAlpha ? 2 : 0) | (m.sssMaskInvert ? 4 : 0));
         g.film[3] = m.uvOffset[0];
         set4(g.glass, std::clamp(m.transmission, 0.0f, 1.0f), std::clamp(m.ior, 1.0f, 3.0f), std::clamp(m.dispersion, 0.0f, 1.0f), m.thinGlass ? 1.0f : 0.0f);
         set4(g.glassCol, srgbToLinear(m.glassTint[0]), srgbToLinear(m.glassTint[1]), srgbToLinear(m.glassTint[2]), m.uvOffset[1]);

@@ -56,6 +56,8 @@ struct DrawCB {
     uint32_t texFlags3[4];
     float aniso[4];
     float glint[4];
+    float specWF[4];   // Specular mode: F0 rgb, on
+    float fres90[4];   // F90 rgb (Fresnel)
 };
 struct GridVertex { float pos[3]; float col[4]; };
 
@@ -673,11 +675,12 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         set4(cb->shineCol, mat.shShineColor[0], mat.shShineColor[1], mat.shShineColor[2], s.clay ? 0.0f : mat.fresnel);
         set4(cb->rootCol, mat.shRootColor[0], mat.shRootColor[1], mat.shRootColor[2], mat.fresnelPower);
         set4(cb->tipCol, mat.shTipColor[0], mat.shTipColor[1], mat.shTipColor[2], mat.shDebug ? 1.0f : 0.0f);
-        set4(cb->fresnelCol, mat.fresnelColor[0], mat.fresnelColor[1], mat.fresnelColor[2], mat.anisoAngle * 3.14159265f / 180.0f);
+        set4(cb->fresnelCol, mat.specFresnelColor[0], mat.specFresnelColor[1], mat.specFresnelColor[2], mat.anisoAngle * 3.14159265f / 180.0f);
         set4(cb->sheen, mat.sheenColor[0], mat.sheenColor[1], mat.sheenColor[2], s.clay ? 0.0f : mat.sheen);
         set4(cb->film, s.clay ? 0.0f : mat.thinFilm, mat.thinFilmThickness, mat.thinFilmIOR, mat.sheenRoughness);
         set4(cb->trans, mat.translucencyColor[0], mat.translucencyColor[1], mat.translucencyColor[2], s.clay ? 0.0f : mat.translucency * (1.0f - mat.metallic));
-        set4(cb->trans2, std::max(0.001f, mat.translucencyDepth), 0, 0, 0);
+        set4(cb->trans2, std::max(0.001f, mat.translucencyDepth), mat.sssMask,
+             (float)((mat.fuzzMaskGloss ? 1 : 0) | (mat.sssMaskAlbedoAlpha ? 2 : 0) | (mat.sssMaskInvert ? 4 : 0)), 0);
         cb->texChan[0] = chan; cb->texChan[1] = mapFlags; cb->texChan[2] = cb->texChan[3] = 0;
         set4(cb->glass, (s.clay || pass != Pass::Transparent) ? 0.0f : std::clamp(mat.transmission, 0.0f, 1.0f), std::max(1.0f, mat.ior), mat.dispersion, mat.roughness);
         set4(cb->glassCol, mat.glassTint[0], mat.glassTint[1], mat.glassTint[2], mat.thinGlass ? 0.0f : std::max(1e-4f, mat.glassDepth));   // w: how deep the bend reaches (0: thin)
@@ -696,6 +699,12 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         cb->texFlags3[0] = checker ? 0u : udimMask; cb->texFlags3[1] = lobe; cb->texFlags3[2] = cb->texFlags3[3] = 0;
         set4(cb->aniso, std::clamp(mat.anisotropy, -1.0f, 1.0f), mat.anisoAngle * kPi / 180.0f, 0, 0);
         set4(cb->glint, mat.glintIntensity, std::clamp(mat.glintDensity, 0.0f, 1.0f), std::max(1.0f, mat.glintScale), mat.glintRoughness);
+        {
+            const bool sw = mat.reflectivityMode == 2;
+            const float f = sw ? mat.specFresnel : 1.0f;
+            set4(cb->specWF, mat.specIntensity * mat.specColor[0], mat.specIntensity * mat.specColor[1], mat.specIntensity * mat.specColor[2], sw ? 1.0f : 0.0f);
+            set4(cb->fres90, f * (sw ? mat.specFresnelColor[0] : 1.0f), f * (sw ? mat.specFresnelColor[1] : 1.0f), f * (sw ? mat.specFresnelColor[2] : 1.0f), 0);
+        }
         m_ctx->Unmap(m_drawCB, 0);
     }
     ID3D11ShaderResourceView* srv = checker ? m_checker : hasTex ? m_textures[mat.texture] : m_whiteTex;

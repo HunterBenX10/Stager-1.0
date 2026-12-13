@@ -331,9 +331,9 @@ static void materialEditor(App& app, Material& m) {
     }
     // ---- Reflectivity
     {
-        static const char* modes[] = { "Metalness", "Reflective Index" };
-        int r = std::clamp(m.reflectivityMode, 0, 1), was = r;
-        const bool o = matModule("Reflectivity", modes, 2, &r);
+        static const char* modes[] = { "Metalness", "Reflective Index", "Specular" };
+        int r = std::clamp(m.reflectivityMode, 0, 2), was = r;
+        const bool o = matModule("Reflectivity", modes, 3, &r);
         if (r != was) { m.reflectivityMode = r; if (r == 1) applyReflectiveIndex(m); }
         if (o) {
             if (r == 0) {
@@ -341,6 +341,14 @@ static void materialEditor(App& app, Material& m) {
                 lSliderFloat("Metalness", &m.metallic, 0.0f, 1.0f);
                 lSliderFloat("Specular", &m.specular, 0.0f, 2.0f);
                 if (m.transmission > 0.001f) helpMarker("On glass (Transmission): how strongly it reflects. 1 = what its IOR gives; 1.5-2 for a wet, glossy cornea.");
+            } else if (r == 2) {
+                // Marmoset's Specular: reflectance set straight - head-on (Intensity) and at grazing angles (Fresnel)
+                lSliderFloat("Intensity", &m.specIntensity, 0.0f, 1.0f, "%.3f");
+                helpMarker("Reflectance looking straight at it (F0). Skin, plastic, most non-metals: 0.04. Water 0.02, gems 0.1+, metals 0.5-1 (use a coloured Intensity).");
+                lColor3("Intensity Color", m.specColor);
+                lSliderFloat("Fresnel", &m.specFresnel, 0.0f, 1.0f, "%.2f");
+                helpMarker("Reflectance at grazing angles (the rim). 1 = physical; lower it to tame edge shine (e.g. dusty or matte skin).");
+                lColor3("Fresnel Color", m.specFresnelColor);
             } else {
                 if (lSliderFloat("Index", &m.reflectiveIndex, 1.0f, 3.0f, "%.3f")) applyReflectiveIndex(m);
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Water 1.33  Skin 1.4  Glass 1.5  Diamond 2.42");
@@ -378,21 +386,33 @@ static void materialEditor(App& app, Material& m) {
             if (t != 1) m.subsurface = 0;
             if (t != 1 && t != 2) m.translucency = 0;
             if (t != 3) m.transmission = 0;
-            if (t == 1 && m.subsurface <= 0) { m.subsurface = 0.6f; if (m.subsurfaceRadius <= 0) m.subsurfaceRadius = 0.6f; }
+            if (t == 1 && m.subsurface <= 0) { m.subsurface = 0.6f; if (m.subsurfaceRadius <= 0) m.subsurfaceRadius = 0.35f; }   // 1 mm
             if (t == 2 && m.translucency <= 0) m.translucency = 0.5f;
             if (t == 3 && m.transmission <= 0) { m.transmission = 1.0f; m.doubleSided = true; }
             if (was == 1 && m.diffusionMode != 1) m.sheen = 0.0f;
         }
         if (o) {
             if (t == 1) {
+                // laid out like Marmoset's Subsurface Scattering
                 textureSlot(app, m, "Scatter Map", TexSubsurface, true, "Where and in what colour light scatters");
                 lSliderFloat("Scatter", &m.subsurface, 0.0f, 1.0f);
-                lSliderFloat("Scatter Depth", &m.subsurfaceRadius, 0.0f, 1.0f);
+                {
+                    float mm = m.subsurfaceRadius / 0.35f;
+                    if (lSliderFloat("Scatter Depth (mm)", &mm, 0.05f, 5.0f, "%.2f mm", ImGuiSliderFlags_Logarithmic)) m.subsurfaceRadius = mm * 0.35f;
+                    helpMarker("How far light travels under the surface. Skin: about 1 mm.");
+                }
                 lColor3("Scatter Color", m.subsurfaceColor);
+                textureSlot(app, m, "Fuzz Map", TexSheen, false, "Where the fuzz (peach fuzz, velvet) shows");
                 lSliderFloat("Fuzz", &m.sheen, 0.0f, 1.0f);
-                if (m.sheen > 0) lColor3("Fuzz Color", m.sheenColor);
+                lColor3("Fuzz Color", m.sheenColor);
+                lCheckbox("Mask Fuzz with Gloss", &m.fuzzMaskGloss);
+                helpMarker("Fuzz only where the surface is rough - not on glossy lips, wet eyes, oily spots.");
                 bool tr = m.translucency > 0;
                 if (lCheckbox("Use Translucency", &tr)) m.translucency = tr ? 0.5f : 0.0f;
+                lSliderFloat("Mask", &m.sssMask, 0.0f, 1.0f);
+                helpMarker("How much of the scatter shows (Marmoset's Mask). Use Albedo Alpha: the base colour map's alpha masks it.");
+                lCheckbox("Use Albedo Alpha", &m.sssMaskAlbedoAlpha);
+                if (m.sssMaskAlbedoAlpha) lCheckbox("Invert", &m.sssMaskInvert);
             }
             if (t == 2 || (t == 1 && m.translucency > 0)) {
                 textureSlot(app, m, "Translucency Map", TexTranslucency, false, "Where light passes through (white)");

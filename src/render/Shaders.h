@@ -88,6 +88,8 @@ cbuffer DrawCB : register(b1)
     uint4  gTexFlags3; // x: maps that are UDIM atlases (bit = slot); y: 1 anisotropic, 2 glint, 4 fluorescent, 8 direction map, 16 swap X/Y
     float4 gAniso;     // anisotropy, direction (radians)
     float4 gGlint;     // intensity, density, cells per UV unit, facet tilt
+    float4 gSpecWF;    // Specular mode (Marmoset): F0 rgb, on
+    float4 gFres90;    // reflectance at grazing angles (Fresnel), rgb
 };
 Texture2D gBehind : register(t19);
 
@@ -167,6 +169,8 @@ float2 MatUV(float2 uv)
 // Per-pixel multipliers from the scatter / translucency / fuzz maps (set at the top of PSMain)
 static float3 g_sssTint = 1.0;
 static float g_transMul = 1.0;
+static float g_sssMask = 1.0;
+static bool g_fuzzGloss = false;
 static float g_sheenMul = 1.0;
 
 Texture2D gEnvTex : register(t10);
@@ -582,7 +586,8 @@ float G_Smith(float NdotV, float NdotL, float rough)
     float gl = NdotL / (NdotL * (1.0 - k) + k);
     return gv * gl;
 }
-float3 F_Schlick(float3 f0, float VdotH) { return f0 + (1.0 - f0) * pow(1.0 - VdotH, 5.0); }
+static float3 g_f90 = float3(1, 1, 1);   // reflectance at grazing angles (Marmoset's Fresnel)
+float3 F_Schlick(float3 f0, float VdotH) { return f0 + (g_f90 - f0) * pow(1.0 - VdotH, 5.0); }
 
 float3 EnvBRDFApprox(float3 f0, float rough, float NdotV)
 {
@@ -761,6 +766,13 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     if (gTexChan.y & 1u) g_sssTint = SrgbToLinear(MS(gScatterTex, 8).rgb);
     if (gTexChan.y & 2u) g_transMul = TexChan(MS(gTransTex, 9), 4);
     if (gTexChan.y & 4u) g_sheenMul = TexChan(MS(gSheenTex, 10), 5);
+    // Marmoset's scatter mask (x Mask, from the albedo's alpha, inverted or not)
+    {
+        const uint mf = (uint)(gTrans2.z + 0.5);
+        g_sssMask = gTrans2.y;
+        if (mf & 2u) { float a = tex.a; g_sssMask *= (mf & 4u) ? 1.0 - a : a; }
+        g_fuzzGloss = (mf & 1u) != 0;
+    }
     bool sHair = gSubsurface.w > 1.5;
     if (sHair && gTipCol.w > 0.5) {
         float dt, dx, ds;
@@ -886,6 +898,9 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     {
         // ---------- Realistic (PBR) ----------
         float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metal);
+        // Reflectivity: Specular (Marmoset) - the reflectance is set directly, head-on and at grazing angles
+        if (gSpecWF.w > 0.5) { f0 = gSpecWF.rgb; metal = 0; }
+        g_f90 = gFres90.rgb;
         float specScale = lerp(specAmt, 1.0, metal);
         if (gFilm.x > 0.001) {
             float3 film = ThinFilmColor(saturate(dot(N, V)), gFilm.y, max(gFilm.z, 1.01));
@@ -896,14 +911,14 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
         // glass has no diffuse colour of its own: what's behind shows through (added below), the surface only
         // reflects (lights and surroundings) - otherwise it lights up like white plastic and turns milky
         albedo *= 1.0 - saturate(gGlass.x);
-        const float3 sheenCol = SrgbToLinear(gSheen.rgb) * gSheen.w * g_sheenMul;
+        const float3 sheenCol = SrgbToLinear(gSheen.rgb) * gSheen.w * g_sheenMul * (g_fuzzGloss ? rough : 1.0);   // Mask Fuzz with Gloss
         if (hair) {
             color  = HairLight(N, strand, V, gKeyDir.xyz,  gKeyColor.rgb  * gKeyDir.w,  albedo, rough, specAmt) * shadow;
             color += HairLight(N, strand, V, gFillDir.xyz, gFillColor.rgb * gFillDir.w, albedo, rough, specAmt);
             color += HairLight(N, strand, V, gRimDir.xyz,  gRimColor.rgb  * gRimDir.w,  albedo, rough, specAmt);
         } else {
             // Subsurface: shadows soften and take the scatter colour at their edges (light bleeds under)
-            float sssA = gCoat.z * (1.0 - metal) * dot(g_sssTint, 0.3333);
+            float sssA = gCoat.z * g_sssMask * (1.0 - metal) * dot(g_sssTint, 0.3333);
             float3 sssC = SrgbToLinear(gSubsurface.rgb);
             float3 shadowC = shadow;
             if (sssA > 0.001) {
@@ -936,7 +951,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             }
         }
 
-        float sss = gCoat.z * (1.0 - metal);
+        float sss = gCoat.z * g_sssMask * (1.0 - metal);
         float3 sssTintCol = SrgbToLinear(gSubsurface.rgb) * g_sssTint;
         if (sss > 0.001) {
             float w = gMaterial2.w;
@@ -1687,6 +1702,8 @@ struct Mat
     uint4 flags2;   // x: UDIM maps, y: 1 aniso 2 glint 4 fluorescent 8 direction map 16 swap, z: direction map slice
     float4 aniso;
     float4 glint;
+    float4 specWF;   // Specular mode: F0 rgb, on
+    float4 fres90;   // F90 rgb (Fresnel)
 };
 
 StructuredBuffer<Node> gNodes : register(t0);
@@ -1951,6 +1968,7 @@ struct Surface
     float glass; float ior; float disp; float3 glassCol;
     float aniso; float3 aT; float3 aB;            // anisotropic GGX
     float4 glint; float2 guv; float3 gT; float3 gB; // glints
+    float4 specWF; float3 f90;                     // Specular mode (F0, on) and the grazing reflectance
 };
 
 float3 RtThinFilm(float cosV, float thicknessNm, float ior)
@@ -1981,7 +1999,7 @@ float3 RtThinFilm(float cosV, float thicknessNm, float ior)
 // Base reflectance, tinted by a thin film when the material has one
 float3 SurfF0(Surface s, float cosA)
 {
-    float3 f0 = lerp(0.04, s.albedo, s.metal);
+    float3 f0 = s.specWF.w > 0.5 ? s.specWF.rgb : lerp(0.04, s.albedo, s.metal);
     if (s.film.x > 0.001)
         f0 = lerp(f0, RtThinFilm(cosA, s.film.y, max(s.film.z, 1.01)) * max(max(f0.r, f0.g), max(f0.b, 0.25)) * 2.2, s.film.x);
     return f0;
@@ -2029,7 +2047,7 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
     float3 f0 = SurfF0(s, NdotV);
     float a = max(s.rough * s.rough, 0.004);   // (0 zeroed the light-size scaling below)
     float k = (s.rough + 1) * (s.rough + 1) / 8.0;
-    float3 F = F_Schlick(f0, VdotH);
+    float3 F = f0 + (s.f90 - f0) * pow(1.0 - VdotH, 5.0);
     float specScale = lerp(s.spec, 1.0, s.metal);
     float3 sp;
     if (s.aniso != 0) {
@@ -2086,7 +2104,8 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
 
 Surface GetSurface(Hit h, float3 d, float lod)
 {
-    Surface s = (Surface)0;   // (nothing left as GPU garbage)
+    Surface s = (Surface)0;
+    s.f90 = 1;   // (nothing left as GPU garbage)
     Tri tr = gTris[h.tri];
     Attr at = gAttr[h.tri];
     Mat m = gMats[tr.mat];
@@ -2201,8 +2220,18 @@ Surface GetSurface(Hit h, float3 d, float lod)
     if (gClay.w >= 0) s.emissive = 0;
     s.coat = gClay.w >= 0 ? 0 : m.emissive.w;
     s.coatRough = clamp(m.extra.w, 0.02, 1.0);
+    s.specWF = gClay.w >= 0 ? 0 : m.specWF; s.f90 = gClay.w >= 0 ? 1 : m.fres90.rgb;
+    if (s.specWF.w > 0.5) s.metal = 0;
     s.sssCol = m.sss.rgb; s.sss = gClay.w >= 0 ? 0 : m.sss.w * (1 - s.metal);
     s.sheen = gClay.w >= 0 ? 0 : m.sheen.rgb; s.sheenRough = m.sheen.w;
+    {
+        // Marmoset's scatter mask (x Mask, from the albedo's alpha, inverted or not) and Mask Fuzz with Gloss
+        const uint mf = (uint)(m.aniso.w + 0.5);
+        float mk = m.aniso.z;
+        if ((mf & 2u) && tex && m.texA.x >= 0) { float a = TexB(m.texA.x, 0, muv, lod).a; mk *= (mf & 4u) ? 1.0 - a : a; }
+        s.sss *= mk;
+        if (mf & 1u) s.sheen *= s.rough;
+    }
     s.film = gClay.w >= 0 ? 0 : m.film.xyz;
     if (s.film.x > 0.001 && s.metal < 0.5) s.albedo *= 1.0 - 0.55 * s.film.x;
     s.transCol = m.trans.rgb; s.trans = gClay.w >= 0 ? 0 : m.trans.w; s.transDepth = max(m.trans2.x, 1e-3);
@@ -2238,6 +2267,7 @@ Surface FloorSurface(float3 P)
     // that now and then made a floor point a sparkly, stretched mirror with a near-infinite highlight (white
     // specks on the floor that the denoiser spread into big white blotches, more of them the longer it ran)
     Surface s = (Surface)0;
+    s.f90 = 1;
     s.thinGlass = false; s.part = 0; s.lw = 0;
     s.P = P; s.N = float3(0, 1, 0); s.Ng = s.N; s.T = float3(1, 0, 0);
     float2 uv = P.xz / max(gFloor.z, 1e-3);
@@ -2554,7 +2584,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
         // Next direction: specular or diffuse lobe
         float NdotV = max(dot(s.N, V), 1e-4);
         float3 f0 = SurfF0(s, NdotV);
-        float3 Fv = F_Schlick(f0, NdotV);
+        float3 Fv = f0 + (s.f90 - f0) * pow(1.0 - NdotV, 5.0);
         float pSpec = s.hair ? 0.3 : clamp(Luma(Fv) * lerp(s.spec, 1.0, s.metal) * 2.0 + s.metal * 0.6, 0.08, 0.92);
         float3 nd;
         if (Rand(rng) < pSpec)
@@ -2585,7 +2615,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             if (NdotL <= 0 || dot(nd, s.Ng) <= 0) break;
             float VdotH = saturate(dot(V, H)), NdotH = saturate(dot(s.N, H));
             float k = (s.rough + 1) * (s.rough + 1) / 8.0;
-            float3 F = F_Schlick(f0, VdotH);
+            float3 F = f0 + (s.f90 - f0) * pow(1.0 - VdotH, 5.0);
             float3 wgt = F * G1(NdotV, k) * G1(NdotL, k) * VdotH / (NdotH * NdotV + 1e-5) * lerp(s.spec, 1.0, s.metal) * gOpts.x;
             thr *= wgt / pSpec;
             minRough = max(minRough, s.rough);
