@@ -2239,6 +2239,10 @@ Surface FloorSurface(float3 P)
     float checker = abs(fmod(cell.x + cell.y, 2.0));
     float r = length(P.xz - gFloorCenter.xz);
     float pool = exp(-(r * r) / max(gFloorFog.x * gFloorFog.x, 1e-4));
+    // far away the tiles are smaller than a pixel: fade the pattern out (as mipmaps would), or it aliases
+    // into horizontal stripes that the denoiser then keeps as streaks
+    float tileFade = saturate(1.0 - length(P - gCamPos.xyz) / max(gFloor.z * 25.0, 1e-3));
+    tileLine *= tileFade; checker = lerp(0.5, checker, tileFade);
     float3 c = SrgbToLinear(gFloorColor.rgb) * (0.93 + 0.07 * checker);
     c *= lerp(1.0 - gFloorFog.w, 1.0, pool);
     c = lerp(c, c * 1.45 + 0.01, tileLine * gFloor.w);
