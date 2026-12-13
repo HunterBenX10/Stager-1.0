@@ -8,7 +8,8 @@ static RigBuilder g_rb;
 static bool g_rbCorrectives = true;
 static bool g_rbKeepWeights = true;
 static int g_rbCtrlStyle = 0;
-static bool g_rbClothCopy = true;   // clothes / hair / eyes copy the body's weights   // controls: 0 the Rig builder's, 1 Quick auto-rig's (on the joints built from the guides)   // Rebuild rig keeps painted weights (by joint name)
+static bool g_rbClothCopy = true;
+static bool g_rbRebindFile = true;   // its own skeleton: Rebuild rig rebinds the skin (heat map, clothes copy the body)   // clothes / hair / eyes copy the body's weights   // controls: 0 the Rig builder's, 1 Quick auto-rig's (on the joints built from the guides)   // Rebuild rig keeps painted weights (by joint name)
 static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, chest, back) to a new skeleton
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
@@ -1821,9 +1822,10 @@ static void rbBuild(App& app) {
     snprintf(b, sizeof(b), "Rig built on %s: %d joints, %d controls%s.\nSelect a control to pose it (S keys it). IK/FK, spaces and foot roll: the Controls panel.\n"
              "Mocap: Rig Builder > Animation > Retarget mocap onto this rig.",
              rbCharName(app, owner).c_str(), nj, (int)g_rig.controls.size() - firstCtrl,
-             fileSkel ? " on the file's own skeleton and skin" : g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
+             fileSkel ? (g_rbRebindFile ? " on the file's own skeleton, skin rebound (heat map, clothes copy the body)" : " on the file's own skeleton and skin") : g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
     app.message = b;
     if (!fileSkel) rbApplyTemplate(app, owner);
+    if (fileSkel && g_rbRebindFile) rebindCharacter(app, owner);
     if (g_rbCtrlStyle == 1 && owner == 0) {
         const std::string built = app.message;
         quickAutoRigOnBuilt(app);
@@ -2222,6 +2224,7 @@ void rigBuilderPanel(App& app) {
     }
     ImGui::Separator();
     if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);
+    if (fileMode) { lCheckbox("Rebind skin", &g_rbRebindFile); helpMarker("On: Rebuild rig binds the body to this skeleton with the heat map, then the clothes, hair and eyes copy the body.\nOff: the file's own skin is kept (and any weights you painted on it)."); }
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Keep painted weights", &g_rbKeepWeights); helpMarker("Rebuild rig gives each mesh its painted weights back, joint by joint name. New joints (new correctives) keep the share the fresh bind gives them."); }
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Clothes copy the body", &g_rbClothCopy); helpMarker("The body (a mesh called Body, else the biggest) is bound with the heat map; clothes, hair and eyes then take the weights of the body under them, so they move exactly with the skin (Maya: Copy Skin Weights)."); }
     if (!fileMode) lCheckbox("Corrective joints", &g_rbCorrectives);
@@ -2242,10 +2245,6 @@ void rigBuilderPanel(App& app) {
         if (g_rbCtrlStyle == 1 && g_rbOwner != 0) ImGui::TextDisabled("Quick auto-rig controls: main character only");
     }
     lSliderFloat("Control thickness", &g_ctrlThick, 0.5f, 3.0f, "%.1fx");
-    if (fileMode) {
-        if (ImGui::Button("Rebind skin (heat map + clothes copy the body)", ImVec2(-FLT_MIN, 0))) rebindCharacter(app, g_rbOwner);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the file's skin: the body is bound to this skeleton with the heat map,\nthen the clothes, hair and eyes take the body's weights. The rig is reset to the bind pose first.");
-    }
     const bool rigged = rbHasRig(g_rbOwner);
     if (ImGui::Button(!rigged ? "Build rig" : fileMode ? "Rebuild rig" : "Rebuild rig from guides", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) rbBuild(app);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Joints (Unreal names) + skin + controls. A skinned character is set aside first (in its current pose),\nso build from the bind / T-pose frame.");

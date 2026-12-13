@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Rig builder, its own skeleton: "Rebind skin" (on) - Rebuild rig rebinds the skin itself (heat map, clothes copy the body) instead of a separate button; off keeps the file's skin and your painted weights.
+
 - Ray tracing: fixed the floor's white specks / blotches. The floor (and meshes) left some surface fields unset, so now and then a floor point became a sparkly, stretched mirror with a near-infinite highlight; the denoiser spread those into big white blotches, more the longer it ran. Every surface now starts from zero, and no single sample can be absurdly bright.
 - Rigging: Rebind character (heat map + clothes copy the body) - in Skin weights, and in the Rig builder for a file's own skeleton. Unbinds the character's meshes at the bind pose, binds the body with the heat map, then everything else copies the body.
 
