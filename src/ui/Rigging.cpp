@@ -1969,7 +1969,7 @@ int addLocator(const char* name, const Vec3& pos, int shape, float size, const f
 }
 
 // IK handle at `end` for upper -> lower -> end, with a pole behind the middle joint
-int addIK(App& app, int upper, int lower, int end, float size, int parent) {
+int addIK(App& app, int upper, int lower, int end, float size, int parent, int bend) {
     Scene& sc = app.scene;
     rigControlWorlds();
     const Vec3 pa = app.nodeWorld[upper].translation(), pb = app.nodeWorld[lower].translation(), pc = app.nodeWorld[end].translation();
@@ -1982,7 +1982,9 @@ int addIK(App& app, int upper, int lower, int end, float size, int parent) {
     const float chain = length(pb - pa) + length(pc - pb);
     Vec3 axis = pc - pa;
     axis = length(axis) > 1e-6f ? normalize(axis) : Vec3(0, -1, 0);
-    const bool leg = axis.y < -0.7f;   // a chain hanging down
+    // knees in front, elbows behind: told by the caller (an arm in an A-pose hangs down steeply enough to look
+    // like a leg, which put its pole in front), else guessed from a chain hanging straight down
+    const bool leg = bend != 0 ? bend > 0 : axis.y < -0.7f;
     Vec3 want = (leg ? g_rigForward : g_rigForward * -1.0f);
     want = want - axis * dot(want, axis);
     if (length(want) < 1e-4f) want = Vec3(0, 0, leg ? 1.0f : -1.0f);
@@ -2100,7 +2102,7 @@ static void autoRig(App& app) {
             if (g_arIKArms) {
                 // FK controls too (hidden while in IK), so the arm can switch IK / FK with the pose kept
                 const int fu = addControl(app, get("upperarm"), 2, 0, H * 0.05f), fl = addControl(app, get("forearm"), 2, 0, H * 0.04f), fh = addControl(app, get("hand"), 2, 0, H * 0.045f);
-                const int aik = addIK(app, get("upperarm"), get("forearm"), get("hand"), H * 0.04f, global);
+                const int aik = addIK(app, get("upperarm"), get("forearm"), get("hand"), H * 0.04f, global, -1);
                 RigControlX& ax = rx(aik); ax.fk[0] = fu; ax.fk[1] = fl; ax.fk[2] = fh; ax.ikfk = 1.0f;
                 ax.spaces[1] = -2; ax.spaces[2] = hipsC;
                 if (g_rig.controls[aik].pole >= 0) rx(g_rig.controls[aik].pole).kind = 2;
@@ -2130,7 +2132,7 @@ static void autoRig(App& app) {
         if (has("thigh") && has("calf") && has("foot")) {
             if (g_arIKLegs) {
                 const int fu = addControl(app, get("thigh"), 2, 0, H * 0.07f), fl = addControl(app, get("calf"), 2, 0, H * 0.055f), ff = addControl(app, get("foot"), 2, 0, H * 0.05f);
-                const int lik = addIK(app, get("thigh"), get("calf"), get("foot"), H * 0.05f, global);
+                const int lik = addIK(app, get("thigh"), get("calf"), get("foot"), H * 0.05f, global, 1);
                 // a reverse foot (ball / toe / heel roll, bank, twists) like the Rig Builder's, and FK to switch to
                 RigControlX& x = rx(lik); x.kind = 8; x.ikfk = 1.0f; x.fk[0] = fu; x.fk[1] = fl; x.fk[2] = ff;
                 if (has("toe")) x.joint2 = get("toe");

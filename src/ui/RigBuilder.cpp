@@ -1580,7 +1580,7 @@ static void rbBuild(App& app) {
             int fl = addControl(app, N("lowerarm" + s), 2, 0, H * 0.042f);
             int fh = addControl(app, N("hand" + s), 2, 0, H * 0.045f);
             if (m.ikfk) {
-                int ik = addIK(app, N("upperarm" + s), N("lowerarm" + s), N("hand" + s), H * 0.045f, global);
+                int ik = addIK(app, N("upperarm" + s), N("lowerarm" + s), N("hand" + s), H * 0.045f, global, -1);
                 RigControlX& x = rx(ik); x.kind = 1; x.fk[0] = fu; x.fk[1] = fl; x.fk[2] = fh; x.ikfk = 1.0f;   // starts in IK (grabbing an FK control switches)
                 x.spaces[1] = -2; x.spaces[2] = cog; x.spaces[3] = chestC;
                 rx(g_rig.controls[ik].pole).kind = 2;
@@ -1649,7 +1649,7 @@ static void rbBuild(App& app) {
                 g_rig.controls[ft].local = g_rig.controls[ft].bindLocal = inverse(orthoNormal(app.nodeWorld[N("foot" + s)])) * orthoNormal(app.nodeWorld[N("ball" + s)]);
             }
             if (m.ikfk) {
-                int ik = addIK(app, N("thigh" + s), N("calf" + s), N("foot" + s), H * 0.05f, global);
+                int ik = addIK(app, N("thigh" + s), N("calf" + s), N("foot" + s), H * 0.05f, global, 1);
                 RigControlX& x = rx(ik); x.kind = 8; x.fk[0] = fu; x.fk[1] = fl; x.fk[2] = ff; x.ikfk = 1.0f; x.joint2 = N("ball" + s);
                 x.spaces[1] = -2; x.spaces[2] = cog;
                 rx(g_rig.controls[ik].pole).kind = 2;

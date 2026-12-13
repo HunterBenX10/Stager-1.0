@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Rig builder / Quick auto-rig: elbow poles always go behind the arm (an A-pose arm hanging down steeply was taken for a leg and got its pole in front, like a knee).
+
 - Hair shader: Melanin (like Maya's aiStandardHair) - Melanin Amount (white/blonde to black) and Melanin Redness (ginger/auburn); the Albedo colour only tints it. The Hair preset now starts as natural brown hair instead of white.
 - Viewport: Shift+click adds a mesh to the selection (or takes it out), like Maya. Shift+drag still turns the key light.
 
