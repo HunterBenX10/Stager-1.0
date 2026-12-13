@@ -114,6 +114,14 @@ static void viewportToolbar(App& app, ImVec2 origin) {
         if (ImGui::MenuItem("Real-time", nullptr, s.mode == 0 && !s.rayTraced)) { s.mode = 0; s.rayTraced = false; }
         if (ImGui::MenuItem("Ray traced", nullptr, s.mode == 0 && s.rayTraced)) { s.mode = 0; setRayTraced(app, true); }
         if (ImGui::MenuItem("Stylized (toon)", nullptr, s.mode == 1)) { s.mode = 1; s.rayTraced = false; }
+        if (s.mode == 0 && s.rayTraced) {
+            // the denoiser, right here (its other settings: the Viewport panel > Style & renderer)
+            ImGui::Separator();
+            ImGui::TextDisabled("Denoiser");
+            Renderer& r = app.renderer;
+            const char* dns[] = { "Off", "GPU (fast)", "CPU (high detail)" };
+            for (int d = 0; d < 3; d++) if (ImGui::MenuItem(dns[d], nullptr, r.rtDenoise == d)) { r.rtDenoise = d; r.rtRedenoise(); }
+        }
         ImGui::Separator();
         ImGui::TextDisabled("Look filter");
         for (int i = 0; i < IM_ARRAYSIZE(kFilterNames); i++) if (ImGui::MenuItem(kFilterNames[i], nullptr, s.filter == i)) s.filter = i;
