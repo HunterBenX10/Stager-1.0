@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Hair shader: Melanin (like Maya's aiStandardHair) - Melanin Amount (white/blonde to black) and Melanin Redness (ginger/auburn); the Albedo colour only tints it. The Hair preset now starts as natural brown hair instead of white.
+- Viewport: Shift+click adds a mesh to the selection (or takes it out), like Maya. Shift+drag still turns the key light.
+
 - Mesh settings > Normals: As imported / Soft / Auto. Soft shades the mesh smooth without subdividing it (Maya's Soften Edge, Blender's Shade Smooth); Auto keeps edges sharper than an angle hard (auto smooth). Saved with the scene; subdivision uses the new normals.
 - Character > "Part of" now applies to every picked mesh (Ctrl+click several), not just the last one clicked.
 

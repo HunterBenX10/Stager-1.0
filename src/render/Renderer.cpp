@@ -628,7 +628,7 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
     D3D11_MAPPED_SUBRESOURCE map;
     if (SUCCEEDED(m_ctx->Map(m_drawCB, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
         DrawCB* cb = (DrawCB*)map.pData;
-        std::memcpy(cb->baseColor, mat.baseColor, sizeof(cb->baseColor));
+        materialShownColor(mat, cb->baseColor);
         if (checker) { cb->baseColor[0] = cb->baseColor[1] = cb->baseColor[2] = 1.0f; }
         cb->material[0] = mat.roughness;
         cb->material[1] = mat.metallic;

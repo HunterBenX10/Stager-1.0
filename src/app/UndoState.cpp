@@ -221,6 +221,19 @@ static void visitState(App& app, Archive& ar) {
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
     {
+        uint32_t tag = ar.load ? 0u : 0x4E4C454Du;   // hair melanin (1.1)
+        ar.pod(tag);
+        if (!ar.load || tag == 0x4E4C454Du) {
+            uint32_t n = (uint32_t)app.scene.materials.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) {
+                float a = i < app.scene.materials.size() ? app.scene.materials[i].melanin : -1.0f;
+                float r = i < app.scene.materials.size() ? app.scene.materials[i].melaninRedness : 0.15f;
+                ar.pod(a); ar.pod(r);
+                if (ar.load && i < app.scene.materials.size()) { app.scene.materials[i].melanin = a; app.scene.materials[i].melaninRedness = r; }
+            }
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
+    {
         uint32_t tag = ar.load ? 0u : 0x4D524F4Eu;   // shading normals per mesh (1.1)
         ar.pod(tag);
         if (!ar.load || tag == 0x4D524F4Eu) {

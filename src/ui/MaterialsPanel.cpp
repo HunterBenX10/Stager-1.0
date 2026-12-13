@@ -20,7 +20,8 @@ void applyMaterialPreset(Material& m, int p) {
     case 3: m.metallic = 1.0f; m.roughness = 0.3f; break;
     case 4: m.roughness = 0.45f; m.coat = 1.0f; m.coatRoughness = 0.04f; break;
     case 5: m.roughness = 0.88f; m.specular = 0.3f; m.sheen = 0.12f; m.sheenRoughness = 0.85f; break;   // a hint of sheen at the edges, not a glow
-    case 6: m.shading = 1; m.roughness = 0.6f; m.specular = 0.6f; m.alphaCutout = true; m.alphaToCoverage = true; m.doubleSided = true;
+    case 6: m.shading = 1; m.melanin = 0.6f; m.melaninRedness = 0.15f; m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f;
+            m.roughness = 0.6f; m.specular = 0.6f; m.alphaCutout = true; m.alphaToCoverage = true; m.doubleSided = true;
             m.subsurface = 0.3f; m.subsurfaceRadius = 0.5f; m.subsurfaceColor[0] = 0.85f; m.subsurfaceColor[1] = 0.55f; m.subsurfaceColor[2] = 0.35f;
             m.translucency = 0.5f; m.translucencyDepth = 0.05f;
             m.translucencyColor[0] = 1.0f; m.translucencyColor[1] = 0.85f; m.translucencyColor[2] = 0.65f; break;
@@ -446,6 +447,13 @@ static void materialEditor(App& app, Material& m) {
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m.anisoAngle = 0;
             }
             if (sm == 1) {
+                bool mel = m.melanin >= 0;
+                if (lCheckbox("Melanin", &mel)) m.melanin = mel ? 0.6f : -1.0f;
+                helpMarker("Natural hair colour, like Maya's aiStandardHair: Melanin sets how dark (0 white / blonde, 0.5 brown, 1 black), Redness how ginger / auburn. The Albedo colour then only tints it (leave it white). Off: the Albedo colour as picked.");
+                if (m.melanin >= 0) {
+                    lSliderFloat("Melanin Amount", &m.melanin, 0.0f, 1.0f, "%.2f");
+                    lSliderFloat("Melanin Redness", &m.melaninRedness, 0.0f, 1.0f, "%.2f");
+                }
                 lSliderFloat("Shift", &m.hairShift, -0.5f, 0.5f);
                 lSliderFloat("Second Highlight", &m.hairSecondary, 0.0f, 2.0f);
                 lSliderFloat("Second Shift", &m.hairShift2, -0.5f, 0.5f);

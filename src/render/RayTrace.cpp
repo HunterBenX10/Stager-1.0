@@ -374,7 +374,9 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         const Material& m = scene.materials[i];
         RtMat& g = mats[i];
         g = {};
-        for (int c = 0; c < 3; c++) g.base[c] = srgbToLinear(m.baseColor[c]);
+        float shown[4];
+        materialShownColor(m, shown);
+        for (int c = 0; c < 3; c++) g.base[c] = srgbToLinear(shown[c]);
         g.base[3] = m.baseColor[3];
         g.params[0] = m.roughness; g.params[1] = m.metallic; g.params[2] = m.specular; g.params[3] = m.normalStrength;
         for (int c = 0; c < 3; c++) g.emissive[c] = srgbToLinear(m.emissive[c]) * m.emissiveStrength;

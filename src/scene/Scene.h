@@ -7,6 +7,7 @@
 #include <vector>
 #include <memory>
 #include <map>
+#include <cmath>
 
 struct ufbx_scene;
 
@@ -71,6 +72,10 @@ struct Material {
     int shading = 0;
     int preset = -1;                  // the last preset applied (shown in the Materials panel)
     float hairShift = 0.05f;          // moves the primary highlight along the strand
+    // Hair colour from melanin, like Maya / Arnold's aiStandardHair: how dark (0 white / blonde .. 1 black)
+    // and how red (pheomelanin: ginger / auburn); the albedo colour then only tints it. <0: off (the colour as picked)
+    float melanin = -1.0f;
+    float melaninRedness = 0.15f;
     float hairShift2 = -0.1f;         // secondary (tinted) highlight
     float hairSecondary = 0.6f;       // strength of the secondary highlight
     int hairDirection = 1;            // strands run along 0 = U, 1 = V of the texture
@@ -181,6 +186,21 @@ struct Material {
     int texVector = -1;               // vector displacement map
     int vectorSpace = 0;              // 0 tangent, 1 object
 };
+// The colour a material shows (sRGB, like baseColor): hair with melanin on gets its colour from melanin,
+// absorbed along the strand (eumelanin brown / black, pheomelanin red: d'Eon / Chiang), tinted by baseColor.
+inline void materialShownColor(const Material& m, float out[4]) {
+    for (int c = 0; c < 4; c++) out[c] = m.baseColor[c];
+    if (m.shading != 1 || m.melanin < 0) return;
+    const float mel = std::fmin(std::fmax(m.melanin, 0.0f), 1.0f), red = std::fmin(std::fmax(m.melaninRedness, 0.0f), 1.0f);
+    const float conc = mel * mel * 8.0f;
+    const float eu = conc * (1.0f - red), pheo = conc * red;
+    const float se[3] = { 0.419f, 0.697f, 1.37f }, sp[3] = { 0.187f, 0.4f, 1.05f };
+    for (int c = 0; c < 3; c++) {
+        const float lin = std::exp(-(eu * se[c] + pheo * sp[c]));
+        out[c] = m.baseColor[c] * std::pow(lin, 1.0f / 2.2f);
+    }
+}
+
 enum { TexExtraDetail = 16, TexExtraDetailMask = 17, TexExtraHeight = 18, TexExtraAniso = 19, TexExtraVector = 20 };   // texOff / texInvert bits of the extra maps
 
 // Normal map convention from the image: 0 OpenGL (Y+), 1 DirectX (Y-), -1 can't tell.

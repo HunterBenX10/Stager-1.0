@@ -543,7 +543,8 @@ void viewportWindow(App& app) {
     }
 
     // Mouse (Maya + Blender): click = select, drag = box select, Alt+LMB or MMB = orbit,
-    //      Alt+MMB or Shift+MMB = pan, RMB / Alt+RMB = dolly, wheel = zoom, Shift+LMB drag = key light
+    //      Alt+MMB or Shift+MMB = pan, RMB / Alt+RMB = dolly, wheel = zoom, Shift+LMB drag = key light,
+    //      Shift+click = add to / take out of the selection
     OrbitCamera& o = app.orbit;
     static bool boxSel = false;
     if (hovered && !gizmoBusy && !navHit && !app.grabbing &&
@@ -627,7 +628,7 @@ void viewportWindow(App& app) {
                 app.multi = hit; app.multiKind = kind;
             }
             }
-        } else if (cameraDrag && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !io.KeyShift && !io.KeyAlt && !io.KeyCtrl && dragDist2 < 16.0f) {
+        } else if (cameraDrag && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !io.KeyAlt && !io.KeyCtrl && dragDist2 < 16.0f) {
             // A click that didn't drag = pick (colliders first if they're closer)
             float nx = (io.MousePos.x - origin.x) / app.viewportW * 2.0f - 1.0f;
             float ny = 1.0f - (io.MousePos.y - origin.y) / app.viewportH * 2.0f;
@@ -652,6 +653,21 @@ void viewportWindow(App& app) {
                     showToast(app, b);
                 }
                 g_pickFocus = false;
+            } else if (io.KeyShift && inst == 0 && mesh >= 0 && mesh < (int)app.scene.meshes.size()) {
+                // Shift+click (Maya): add the mesh to the selection, or take it out if it's already in
+                if (app.multiKind != App::GroupMeshes || app.multi.empty()) {
+                    app.multi.clear();
+                    if (app.selKind == App::SelMesh && app.selIndex >= 0) app.multi.push_back(app.selIndex);
+                    app.multiKind = App::GroupMeshes;
+                }
+                auto it = std::find(app.multi.begin(), app.multi.end(), mesh);
+                if (it != app.multi.end()) {
+                    app.multi.erase(it);
+                    if (app.multi.empty()) selectItem(app, App::SelNone, -1);
+                    else if (app.selIndex == mesh || app.selKind != App::SelMesh) selectItem(app, App::SelMesh, app.multi.back());
+                } else { app.multi.push_back(mesh); selectItem(app, App::SelMesh, mesh); }
+            } else if (io.KeyShift) {
+                // Shift+click on nothing keeps the selection
             } else {
             app.multi.clear();
             if (col >= 0 && colT < meshT) selectItem(app, App::SelCollider, col);
