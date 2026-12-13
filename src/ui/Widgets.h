@@ -50,10 +50,10 @@ inline bool g_overlayGizmoBusy = false;
 // Workspaces (tabs at the top left, like Marmoset): panel layouts for different jobs.
 // Indices are kept from older versions (saved settings); Rendering / Lighting / Physics (4-6) now fold
 // into Stage and Animate, whose settings are pages of the Scene panel.
-inline const char* kWorkspaces[] = { "Stage", "Model", "Animate", "Texture", "Rendering", "Lighting", "Simulate", "Rig" };
-inline const int kWorkspaceCount = 6;
+inline const char* kWorkspaces[] = { "Stage", "Model", "Animate", "UV", "Render", "Shade", "Simulate", "Rig" };
+inline const int kWorkspaceCount = 7;
 // listed in pipeline order
-inline const int kWorkspaceOrder[kWorkspaceCount] = { 0, 1, 3, 7, 2, 6 };
+inline const int kWorkspaceOrder[kWorkspaceCount] = { 0, 1, 3, 5, 7, 2, 4 };   // the steps, in order: import & stage, model, UV, shade, rig, animate, render
 inline bool g_labelPending = false;
 // Eyedropper: pick a colour from anywhere on the screen.
 struct Eyedropper {

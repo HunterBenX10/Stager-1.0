@@ -382,37 +382,34 @@ void drawUI(App& app) {
             if (ImGui::MenuItem("About Stager")) g_showAbout = true;
             ImGui::EndMenu();
         }
-        // workspace switcher, Premiere-style: pinned to the right end of the menu bar, in the bar's own colour,
-        // set off by a divider line
+        // the steps, as tabs across the middle of the menu bar (Blender's workspace tabs): each opens just the
+        // panels for that job - import & stage, model, UV, shade, rig, animate, render
         {
             const float dpi = ImGui::GetStyle().FontScaleDpi;
-            float w = 0;
-            for (int o = 0; o < kWorkspaceCount; o++) w = std::max(w, ImGui::CalcTextSize(kWorkspaces[kWorkspaceOrder[o]]).x);
-            w += ImGui::GetFontSize() * 3.2f;
-            const float x = ImGui::GetWindowContentRegionMax().x - w - 4 * dpi;
+            const float padX = 10 * dpi;
+            float total = 0;
+            for (int o = 0; o < kWorkspaceCount; o++) total += ImGui::CalcTextSize(kWorkspaces[kWorkspaceOrder[o]]).x + padX * 2;
+            const float avail = ImGui::GetWindowContentRegionMax().x;
+            const float x = std::max(ImGui::GetCursorPosX() + 16 * dpi, (avail - total) * 0.5f);
             ImGui::SameLine(x);
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            const ImVec2 wp = ImGui::GetWindowPos();
-            const float barH = ImGui::GetFrameHeight();
-            dl->AddLine(ImVec2(wp.x + x - 8 * dpi, wp.y + 5 * dpi), ImVec2(wp.x + x - 8 * dpi, wp.y + barH - 5 * dpi), IM_COL32(255, 255, 255, 45), 1.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padX, ImGui::GetStyle().FramePadding.y));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
             const ImVec4 bar = ImGui::GetStyle().Colors[ImGuiCol_MenuBarBg];
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, bar);
-            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(1, 1, 1, 0.08f));
-            ImGui::PushStyleColor(ImGuiCol_Button, bar);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, 1, 1, 0.08f));
-            ImGui::SetNextItemWidth(w);
-            std::string cur = std::string(g_icons ? IC_LAYERS "  " : "") + kWorkspaces[std::clamp(g_workspace, 0, 7)];
-            if (ImGui::BeginCombo("##workspace", cur.c_str())) {
-                for (int o = 0; o < kWorkspaceCount; o++) {
-                    const int i = kWorkspaceOrder[o];
-                    if (ImGui::Selectable(kWorkspaces[i], g_workspace == i) && g_workspace != i) setWorkspace(app, i);
+            for (int o = 0; o < kWorkspaceCount; o++) {
+                const int i = kWorkspaceOrder[o];
+                const bool on = g_workspace == i;
+                ImGui::PushStyleColor(ImGuiCol_Button, on ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive) : bar);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive) : ImVec4(1, 1, 1, 0.08f));
+                ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1, 1, 1, 1) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                if (o) ImGui::SameLine();
+                if (ImGui::Button(kWorkspaces[i])) { if (g_workspace != i) setWorkspace(app, i); }
+                if (ImGui::BeginPopupContextItem()) {
+                    if (ImGui::MenuItem("Reset layout")) setWorkspace(app, i);
+                    ImGui::EndPopup();
                 }
-                ImGui::Separator();
-                if (ImGui::Selectable("Reset layout")) setWorkspace(app, g_workspace);
-                ImGui::EndCombo();
+                ImGui::PopStyleColor(3);
             }
-            ImGui::PopStyleColor(4);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Workspace");
+            ImGui::PopStyleVar(2);
         }
         ImGui::EndMainMenuBar();
     }

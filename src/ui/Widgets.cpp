@@ -90,7 +90,7 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dock, ImGui::GetMainViewport()->WorkSize);
     const int w = g_workspace;
-    const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7, sim = w == 6, stage = w == 0;
+    const bool animate = w == 2, model = w == 1, texture = w == 3, rig = w == 7, sim = w == 6, stage = w == 0, render = w == 4, shade = w == 5;
     ImGuiID center = dock;
     // Stage: lots of room - the viewport, the Scene on the right (the other panels as tabs behind it)
     ImGuiID left = stage ? 0 : ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, (model || texture) ? 0.17f : 0.19f, nullptr, &center);
@@ -115,6 +115,7 @@ void buildDefaultLayout(ImGuiID dock) {
     if (model) { ImGui::DockBuilderDockWindow("###modeling", right); ImGui::DockBuilderDockWindow("###materials", right); }
     else if (rig) ImGui::DockBuilderDockWindow("###rigging", right);
     else if (sim) ImGui::DockBuilderDockWindow("###physics", right);
+    else if (render) ImGui::DockBuilderDockWindow("###render", right);
     else if (right) ImGui::DockBuilderDockWindow("###materials", right);
     for (const char* id : { "###lights", "###camera", "###render", "###physics", "###visuals" }) ImGui::DockBuilderDockWindow(id, right ? right : left);
     if (texture) {
@@ -134,7 +135,7 @@ void buildDefaultLayout(ImGuiID dock) {
     ImGui::DockBuilderDockWindow("###viewport", center);
     ImGui::DockBuilderFinish(dock);
     g_focusSceneTab = true;   // Scene is the tab that shows
-    g_focusTab = model ? "###modeling" : rig ? "###rigging" : sim ? "###physics" : stage ? "###outliner" : right ? "###materials" : nullptr;
+    g_focusTab = model ? "###modeling" : rig ? "###rigging" : sim ? "###physics" : render ? "###render" : shade ? "###materials" : stage ? "###outliner" : right ? "###materials" : nullptr;
     g_focusTabFrames = 4;   // and the job's panel on the right
 }
 
@@ -146,21 +147,23 @@ void setWorkspace(App& app, int w) {
 }
 
 void setWorkspacePanels(App& app, int w) {
-    if (w == 4 || w == 5) w = 0;
     g_workspace = w;
     const bool animated = !app.scene.clips.empty() || !app.curves.empty();
     app.showScene = true;
-    app.showTimeline = w == 2 || w == 0 || w == 7 || w == 6;   // Stage too (room to key); simulations play on it
+    app.showTimeline = w == 2 || w == 0 || w == 7 || w == 6 || w == 4;   // Stage too (room to key); simulations play on it; renders of a range
     (void)animated;
     g_layoutWantsTimeline = app.showTimeline;
-    app.showLook = app.showExport = app.showCamera = true;
+    // each step shows only its panels (the Window menu brings any back)
+    app.showLook = w == 0 || w == 5 || w == 4;          // Lighting: stage, shade, render
+    app.showCamera = w == 0 || w == 2 || w == 4;        // Camera: stage, animate, render
+    app.showExport = w == 4;                            // Render: the render step
     app.showPhysics = w == 2 || w == 6;
     app.showVisuals = false;
     app.showSequencer = app.showGraph = w == 2;
     app.showModeling = w == 1;
     app.showRigging = w == 7;
     app.showUV = w == 3;
-    app.showMaterials = w == 0 || w == 1;
+    app.showMaterials = w == 0 || w == 1 || w == 5;
     if (w == 7) app.settings.showJoints = true;
 }
 
