@@ -1221,6 +1221,31 @@ static void rbBuild(App& app) {
         }
         if (m.type == RBHand && node.count("hand" + s)) {
             static const char* fn[5] = { "thumb", "index", "middle", "ring", "pinky" };
+            // one bend axis for the whole hand, like the Jigsaw / Maya rig: every finger joint's Z runs across the
+            // palm (pinky -> index), so every knuckle curls about its own Z alike (each joint used to take world up
+            // on its own, and fingers hanging down in an A-pose flipped to a fallback axis, joint by joint)
+            Vec3 across(0, 0, 0);
+            {
+                const RBGuide* gi = G("index_01" + s); const RBGuide* gp = G("pinky_01" + s);
+                if (!gi) gi = G("index_meta" + s);
+                if (!gp) gp = G("pinky_meta" + s);
+                if (gi && gp) across = gi->pos - gp->pos;
+            }
+            auto fingerUp = [&](const Vec3& from, const Vec3& to, Vec3& signRef) -> Vec3 {
+                Vec3 x = to - from;
+                if (length(x) < 1e-6f || length(across) < 1e-6f) return UP;
+                x = normalize(x);
+                Vec3 b = normalize(across);
+                // keep the old sign (Z toward cross(bone, up)) so the curls still bend the same way
+                if (length(signRef) < 0.5f) {
+                    Vec3 old = cross(x, UP);
+                    signRef = (length(old) > 0.2f && dot(old, b) < 0) ? Vec3(-1, -1, -1) : Vec3(1, 1, 1);
+                }
+                b = b * signRef.x;
+                if (std::fabs(dot(b, x)) > 0.98f) return UP;
+                return cross(b, x);   // rbAim makes Z = cross(X, up) = the across axis, square to the bone
+            };
+            Vec3 signRef(0, 0, 0);
             for (int f = 0; f < 5; f++) {
                 if (!m.fingers[f]) continue;
                 // the Jigsaw hand: hand > index_meta > index_01 > 02 > 03 (no tip joint: the tip guide only aims 03);
@@ -1229,7 +1254,8 @@ static void rbBuild(App& app) {
                 std::string prevG = "hand" + s;
                 if (const RBGuide* mg = G(std::string(fn[f]) + "_meta" + s)) {
                     const RBGuide* k1 = G(std::string(fn[f]) + "_01" + s);
-                    mk(std::string(fn[f]) + "_meta" + s, prev, mg->pos, k1 ? k1->pos : mg->pos + (mg->pos - G(prev)->pos), UP);
+                    const Vec3 to = k1 ? k1->pos : mg->pos + (mg->pos - G(prev)->pos);
+                    mk(std::string(fn[f]) + "_meta" + s, prev, mg->pos, to, f == 0 ? UP : fingerUp(mg->pos, to, signRef));
                     prev = prevG = std::string(fn[f]) + "_meta" + s;
                 }
                 const int last = 3;   // guides 01..03 make joints; a finger's 04 guide is its tip
@@ -1240,7 +1266,21 @@ static void rbBuild(App& app) {
                     Vec3 aim = nx ? nx->pos : g->pos + (g->pos - G(prevG)->pos);
                     // the thumb's joints are named one down: its first guide is its meta
                     const std::string nm = f == 0 ? (k == 1 ? std::string("thumb_meta") + s : std::string("thumb_0") + std::to_string(k - 1) + s) : gn;
-                    mk(nm, prev, g->pos, aim, UP);
+                    // the thumb keeps its own plane (it bends across the palm, not with the fingers)
+                    Vec3 up = UP;
+                    if (f == 0) {
+                        const RBGuide* t1 = G("thumb_01" + s); const RBGuide* t2 = G("thumb_02" + s); const RBGuide* t3 = G("thumb_03" + s);
+                        if (t1 && t2 && t3) {
+                            Vec3 n = cross(t2->pos - t1->pos, t3->pos - t2->pos);
+                            if (length(n) > 1e-8f) {
+                                Vec3 x = normalize(aim - g->pos);
+                                n = normalize(n);
+                                if (dot(n, cross(x, UP)) < 0) n = n * -1.0f;
+                                up = cross(n, x);
+                            }
+                        }
+                    } else up = fingerUp(g->pos, aim, signRef);
+                    mk(nm, prev, g->pos, aim, up);
                     prev = nm; prevG = gn;
                 }
             }

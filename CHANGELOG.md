@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Rig builder: finger joints all share one bend axis (Z across the palm, pinky to index), like the Jigsaw / Maya hand - every knuckle curls about its own Z; the right hand mirrors the left. The thumb keeps its own plane. (Each joint used to take world up on its own, and A-pose fingers flipped axes joint by joint.)
+
 - Rig controls hide behind the meshes in the ray traced view too (they were all drawn through the body there); poles, feet and picked controls still show through.
 - Several controls picked (Maya's Channel Box): attributes change on all of them and are keyed on each - hand Fist / Cup / Spread / Relax / finger curls, IK / FK switch and blend, stretch and lengths, foot roll and the rest; look settings (shape, size, colour, opacity, thickness) too. Zero and Key act on every picked control.
 
