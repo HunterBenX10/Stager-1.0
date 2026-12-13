@@ -1505,7 +1505,7 @@ void outlinerWindow(App& app) {
     ImGui::PopStyleColor();
 
     // Properties of the selection
-    if (app.selKind != App::SelNone && beginSection("Properties")) {
+    if ((app.selKind != App::SelNone || g_skyPicked) && beginSection("Properties")) {
         detailsPanel(app);
         endSection();
     } else if (app.selKind == App::SelNone && g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size() && beginSection("Properties")) {

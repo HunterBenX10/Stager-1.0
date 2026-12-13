@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Clicking the Sky shows its settings in Properties (the panel used to stay hidden). The HDRI's background options (Show as background, Background blur) moved into the Sky light settings, next to its file, strength and rotation, as in Marmoset.
+
 - Glass / transmission: Reflectivity > Specular now sets how strongly glass reflects (1 = what its IOR gives, 2 = 4x), in real time and ray traced, as on a Marmoset cornea - before, glass reflected by its IOR only and Specular did nothing. The eye cornea and wet layer presets use 1.6 (wet and glossy) and no dispersion.
 
 - Normals (As imported / Soft / Auto) for many meshes at once: on the character (all its meshes), on a group, and on every picked mesh - shading only, no subdivision.

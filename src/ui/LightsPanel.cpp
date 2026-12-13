@@ -26,6 +26,9 @@ void skyLightFields(App& app) {
         helpMarker("An equirectangular .hdr photo (free ones at polyhaven.com).");
         lSliderFloat("Strength##hdri", &s.hdriIntensity, 0.0f, 5.0f);
         lSliderFloat("Rotation##hdri", &s.hdriRotation, -180.0f, 180.0f, "%.0f deg");
+        // the sky as the backdrop too (Marmoset keeps these on its Sky)
+        lCheckbox("Show as background", &s.hdriBackground);
+        if (s.hdriBackground) lSliderFloat("Background blur", &s.hdriBlur, 0.0f, 1.0f);
     }
     {
         int b = s.bounce > 200 ? 100 : s.bounce;
@@ -139,10 +142,7 @@ void lightsPanel(App& app) {
         const char* names[] = { "Studio (backdrop)", "Dark", "Off-white", "Navy (reel)", "Custom" };
         const int toPreset[] = { 5, 0, 2, 3, 4 };
         int preset = s.bgPreset == 5 ? 0 : s.bgPreset == 0 ? 1 : s.bgPreset == 2 ? 2 : s.bgPreset == 3 ? 3 : 4;
-        if (s.hdri) {
-            lCheckbox("HDRI as background", &s.hdriBackground);
-            if (s.hdriBackground) lSliderFloat("Background blur", &s.hdriBlur, 0.0f, 1.0f);
-        }
+        if (s.hdri && s.hdriBackground) ImGui::TextDisabled("The HDRI is the background (Sky light > Show as background)");
         if (!(s.hdri && s.hdriBackground)) {
             if (lCombo("Background", &preset, names, 5)) setBackground(s, toPreset[preset]);
             helpMarker("Studio: a seamless paper backdrop mesh that curves up behind the character, and a mirror ball, in a dark room.\nThe backdrop is a locked prop in the Scene panel - give it any material in the Materials panel.\nDark: the plain dark gradient.");
