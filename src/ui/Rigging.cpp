@@ -3086,14 +3086,11 @@ void riggingWindow(App& app) {
         }
         endSection();
     }
-    rigControlsPanel(app);
-    if (!g_rig.controls.empty() && beginSection("Animation", false)) {
-        subHeading("Mocap and clips");
-        rbAnimationButtons(app);
-        subHeading("Inbetweening");
-        inbetweenPanel(app);
-        subHeading("Bake the clip onto the rig");
-        bakeToRigPanel(app);
+    // Animate: the rig's switches, then mocap / clips (folded), inbetweening and baking
+    if (!g_rig.controls.empty() && beginSection("Animate")) {
+        rigControlsPanel(app);
+        if (subFold("Mocap and clips", false)) { rbAnimationButtons(app); bakeToRigPanel(app); }
+        if (subFold("Inbetweening", false)) inbetweenPanel(app);
         endSection();
     }
     // everything else, folded away until you need it (exports are in File > Export)
@@ -3103,7 +3100,6 @@ void riggingWindow(App& app) {
         drivenKeysPanel(app);
         if (beginSection("Curves", false)) { curvesPanel(app); endSection(); }
         socketsPanel(app);
-        quickAutoRigPanel(app);
         riggingDisplay(app);
         endSection();
     }
@@ -3315,7 +3311,7 @@ static void setRotOrder(App& app, int i, int order) {
 }
 
 // Controls / auto-rig part of the toolkit (works without a mesh selected)
-static void quickAutoRigPanel(App& app) {
+[[maybe_unused]] static void quickAutoRigPanel(App& app) {
     if (beginSection("Quick auto-rig", false)) {
         lCheckbox("IK legs", &g_arIKLegs);
         lCheckbox("IK arms", &g_arIKArms);
@@ -3343,7 +3339,7 @@ static void bakeToRigPanel(App& app) {
 
 static void rigControlsPanel(App& app) {
     Scene& sc = app.scene;
-    if (beginSection("Controls")) {
+    {
         lCheckbox("Rig drives the skeleton", &g_rig.on);
         helpMarker("On: the controls pose the joints (the clip is ignored where a control drives a joint). Off: the animation plays as it was.");
         if (lCheckbox("Show controls", &g_rig.show) && !g_rig.show) { g_rig.sel = -1; g_rigMulti.clear(); }
@@ -3353,11 +3349,6 @@ static void rigControlsPanel(App& app) {
         ImGui::SameLine();
         if (ImGui::Button("Reset pose")) { rigResetPose(); app.timeJumped = true; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every control back to where the rig was built");
-        ImGui::SameLine();
-        if (ImGui::Button("Delete all rigs")) { g_rig.controls.clear(); rigExtrasClear(); g_rig.sel = -1; app.timeJumped = true; }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every character's controls go (the joints stay). For one character: Rig Builder > Remove rig.");
-        ImGui::TextDisabled("The controls are listed in the Scene panel (Rig controls); a picked one's settings show under it.");
-        endSection();
     }
     (void)sc;
 }
@@ -3439,7 +3430,8 @@ void rigControlProperties(App& app) {
             }
         } } lookSync{ app, i, c, lk, cBefore, lkBefore };
     if (!attrOthers(i).empty()) ImGui::TextDisabled("%d controls picked: changes apply to all of them", (int)attrOthers(i).size() + 1);
-    subHeading("Look");
+    // the look (shape, size, colour...) folded: the attributes you animate come first
+    if (subFold("Look", false)) {
     const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle", "Curve (drawn)", "Arrow", "Custom (CVs)" };
     {
         int sh = c.shape;
@@ -3467,11 +3459,12 @@ void rigControlProperties(App& app) {
         if (g_editShape) ImGui::PopStyleColor();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Move / rotate / scale the control's drawing with the gizmo (W E R).\nIts pivot, orientation and the joint don't move.");
     }
-    {
+    if (ImGui::TreeNodeEx("Shape transform", ImGuiTreeNodeFlags_SpanAvailWidth)) {
         static const float z3[3] = { 0, 0, 0 }, o3[3] = { 1, 1, 1 };
         lDragFloat3R("Shape turn", lk.rot, z3, 0.5f, -360.0f, 360.0f, "%.0f");
         lDragFloat3R("Shape scale", lk.scl, o3, 0.01f, 0.05f, 20.0f, "%.2f");
         lDragFloat3R("Shape offset", lk.off, z3, std::max(0.0005f, c.size * 0.01f), -10.0f, 10.0f, "%.3f");
+        ImGui::TreePop();
     }
     {
         int top = lk.xray + 1;
@@ -3487,6 +3480,7 @@ void rigControlProperties(App& app) {
             if (sideOf(g_rig.controls[k].color) == sd) { std::memcpy(g_rig.controls[k].color, c.color, sizeof(c.color)); rigLook(k) = lk; }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Colour, opacity and thickness onto every control of this side");
+    }
     // attributes
     int ik = (x.kind == 1 || x.kind == 8) ? i : -1;
     if (ik < 0) for (int k = 0; k < (int)g_rig.controls.size() && ik < 0; k++) { const RigControlX& o = rx(k); if ((o.kind == 1 || o.kind == 8) && (o.fk[0] == i || o.fk[1] == i || o.fk[2] == i || g_rig.controls[k].pole == i)) ik = k; }

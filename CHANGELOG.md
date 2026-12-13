@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Leaner rigging UI. Rig builder: Character, Rig, guide buttons, Edit guides / Symmetry, Modules (with Bendy limbs inside), then Build / Remove side by side; guide extras fold under "Guide options", and skin / controls / templates settings under "Build options". The Controls and Animation sections are one "Animate" section (mocap and inbetweening folded); Quick auto-rig and Delete all rigs are gone (the Rig builder's Controls option and Remove cover them). A picked control shows its attributes first, its Look folded (shape transform folded inside). Outliner rows drop the grey type tags (the icon says it), keeping Viewing / Cloth / Reference.
+
 - Rig builder: finger joints all share one bend axis (Z across the palm, pinky to index), like the Jigsaw / Maya hand - every knuckle curls about its own Z; the right hand mirrors the left. The thumb keeps its own plane. (Each joint used to take world up on its own, and A-pose fingers flipped axes joint by joint.)
 
 - Rig controls hide behind the meshes in the ray traced view too (they were all drawn through the body there); poles, feet and picked controls still show through.

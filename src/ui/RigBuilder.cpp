@@ -2154,22 +2154,9 @@ void rigBuilderPanel(App& app) {
     if (ImGui::Button("Front view", ImVec2(w3, 0))) rbView(app, 0);
     ImGui::SameLine();
     if (ImGui::Button("Side view", ImVec2(w3, 0))) rbView(app, 1);
-    if (!fileMode) {
-        // templates: guides, modules, corrective ranges and skin weights from a rig made before
-        const float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
-        if (ImGui::Button("Load template...", ImVec2(w2, 0))) rbLoadTemplate(app);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Places the guides as a saved rig had them (scaled to this character) and sets its modules.\nThe next Build rig also takes its corrective ranges and skin weights (by joint name, nearest point).");
-        ImGui::SameLine();
-        ImGui::BeginDisabled(g_rb.g.empty());
-        if (ImGui::Button("Save template...", ImVec2(w2, 0))) rbSaveTemplate(app);
-        ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Saves these guides, modules, corrective ranges and the skin weights you painted, to reuse on a similar character.");
-        if (!g_tplSkin.empty() || !g_tplCor.empty()) ImGui::TextDisabled("Template weights go on at the next Build rig.");
-    }
     if (fileMode) ImGui::EndDisabled();
     if (!g_rb.g.empty() && !fileMode) {
         lCheckbox("Edit guides", &g_rb.editing);
-        lCheckbox("Guide names", &g_rbShowNames);
         helpMarker("Drag a circle to move it (mirrored to the other side). Shift-drag moves it and everything below it.\nAlt + mouse still orbits / pans. Blue = left, red = right, yellow = centre.");
         if (lCheckbox("Symmetry", &g_rb.symmetry) && g_rb.symmetry) {
             // back on: centre guides onto the centre line, right side mirrored from the left
@@ -2178,6 +2165,9 @@ void rigBuilderPanel(App& app) {
             for (RBGuide& gg : g_rb.g) if (gg.side == 2 && gg.mirror >= 0) { const Vec3& o = g_rb.g[gg.mirror].pos; gg.pos = Vec3(2 * g_rb.origin.x - o.x, o.y, o.z); }
         }
         helpMarker("Left and right mirror across the character's centre line, and the spine, neck, head and face-centre\nguides stay on it (they only move up / down and forward / back).");
+        if (subFold("Guide options", false)) {
+        lCheckbox("Guide names", &g_rbShowNames);
+        lSliderFloat("Guide size", &g_rb.guideSize, 0.5f, 2.5f, "%.1fx");
         if (ImGui::SmallButton("Snap centre to world X = 0")) {
             const float d = -g_rb.origin.x;
             g_rb.origin.x = 0.0f;
@@ -2190,7 +2180,7 @@ void rigBuilderPanel(App& app) {
         ImGui::SameLine();
         if (ImGui::SmallButton("Remove guides")) { g_rb.g.clear(); g_rb.editing = false; g_rb.drag = g_rb.hover = g_rb.sel = -1; }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the guides off (the mesh is left as it is). Start guides puts them back.");
-        lSliderFloat("Guide size", &g_rb.guideSize, 0.5f, 2.5f, "%.1fx");
+        }
     }
     // modules (Auto-Rig Pro style): each part on / off with its options
     // open while setting up; folded once the character is rigged (the list is long)
@@ -2248,6 +2238,17 @@ void rigBuilderPanel(App& app) {
             ImGui::PopID();
         }
         if (remove >= 0) { g_rb.mods.erase(g_rb.mods.begin() + remove); changed = true; }
+    {
+            // bendy limbs for every arm and leg at once (each module has its own box too)
+            bool anyB = false, allB = true, anyLimb = false;
+            for (const RBModule& m : g_rb.mods) if (m.type == RBArm || m.type == RBLeg) { anyLimb = true; anyB |= m.bendy; allB &= m.bendy; }
+            if (anyLimb) {
+                bool b = allB;
+                if (lCheckbox(anyB && !allB ? "Bendy arms and legs (some)" : "Bendy arms and legs", &b))
+                    for (RBModule& m : g_rb.mods) if (m.type == RBArm || m.type == RBLeg) m.bendy = b;
+                helpMarker("A mid control on each upper / lower arm and leg that bows the limb (cartoony arcs, fixing elbows and knees). Rebuild the rig to add or remove them.");
+            }
+        }
         if (ImGui::Button("+ Chain (tail, hair, cape, ears...)")) {
             RBModule m; m.type = RBChain; m.count = 4; m.name = "chain_" + std::to_string(g_rb.mods.size());
             m.parentGuide = g_rb.g.empty() ? std::string("pelvis") : g_rb.g[0].name;
@@ -2257,18 +2258,8 @@ void rigBuilderPanel(App& app) {
         ImGui::PopStyleVar();
         if (changed && !g_rb.g.empty()) rbRegenerate();
     }
-    {
-        // bendy limbs for every arm and leg at once (each module has its own box too)
-        bool anyB = false, allB = true, anyLimb = false;
-        for (const RBModule& m : g_rb.mods) if (m.type == RBArm || m.type == RBLeg) { anyLimb = true; anyB |= m.bendy; allB &= m.bendy; }
-        if (anyLimb) {
-            bool b = allB;
-            if (lCheckbox(anyB && !allB ? "Bendy arms and legs (some)" : "Bendy arms and legs", &b))
-                for (RBModule& m : g_rb.mods) if (m.type == RBArm || m.type == RBLeg) m.bendy = b;
-            helpMarker("A mid control on each upper / lower arm and leg that bows the limb (cartoony arcs, fixing elbows and knees). Rebuild the rig to add or remove them.");
-        }
-    }
-    ImGui::Separator();
+    // what the build does: sensible defaults, folded away
+    if (subFold("Build options", false)) {
     if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);
     if (fileMode) { lCheckbox("Rebind skin", &g_rbRebindFile); helpMarker("On: Rebuild rig binds the body to this skeleton with the heat map, then the clothes, hair and eyes copy the body.\nOff: the file's own skin is kept (and any weights you painted on it)."); }
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Keep painted weights", &g_rbKeepWeights); helpMarker("Rebuild rig gives each mesh its painted weights back, joint by joint name. New joints (new correctives) keep the share the fresh bind gives them."); }
@@ -2291,11 +2282,27 @@ void rigBuilderPanel(App& app) {
         if (g_rbCtrlStyle == 1 && g_rbOwner != 0) ImGui::TextDisabled("Quick auto-rig controls: main character only");
     }
     lSliderFloat("Control thickness", &g_ctrlThick, 0.5f, 3.0f, "%.1fx");
+    if (!fileMode) {
+        ImGui::Spacing();
+        // templates: guides, modules, corrective ranges and skin weights from a rig made before
+        const float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+        if (ImGui::Button("Load template...", ImVec2(w2, 0))) rbLoadTemplate(app);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Places the guides as a saved rig had them (scaled to this character) and sets its modules.\nThe next Build rig also takes its corrective ranges and skin weights (by joint name, nearest point).");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(g_rb.g.empty());
+        if (ImGui::Button("Save template...", ImVec2(w2, 0))) rbSaveTemplate(app);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Saves these guides, modules, corrective ranges and the skin weights you painted, to reuse on a similar character.");
+        if (!g_tplSkin.empty() || !g_tplCor.empty()) ImGui::TextDisabled("Template weights go on at the next Build rig.");
+    }
+    }
     const bool rigged = rbHasRig(g_rbOwner);
-    if (ImGui::Button(!rigged ? "Build rig" : fileMode ? "Rebuild rig" : "Rebuild rig from guides", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) rbBuild(app);
+    const float bwB = rigged ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.7f : -FLT_MIN;
+    if (ImGui::Button(!rigged ? "Build rig" : "Rebuild rig", ImVec2(bwB, ImGui::GetFrameHeight() * 1.3f))) rbBuild(app);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Joints (Unreal names) + skin + controls. A skinned character is set aside first (in its current pose),\nso build from the bind / T-pose frame.");
     if (rigged) {
-        if (ImGui::Button("Remove rig", ImVec2(-FLT_MIN, 0))) rbRemoveRig(app, g_rbOwner, true);
+        ImGui::SameLine();
+        if (ImGui::Button("Remove", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f))) rbRemoveRig(app, g_rbOwner, true);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes this character's rig off: controls, built joints and their keys.\nIts own skeleton and skin (from its file) come back; a mesh that had none is a plain mesh again.");
     }
     endSection();

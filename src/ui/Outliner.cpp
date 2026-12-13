@@ -1,3 +1,4 @@
+#include <cstring>
 #include <set>
 // Outliner and Details panels.
 #include "StagerApp.h"
@@ -308,8 +309,8 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
     else if (child) { ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.72f, 0.72f, 0.75f, 1.0f)); ImGui::TextUnformatted(label); ImGui::PopStyleColor(); }
     else ImGui::TextUnformatted(label);
     float x = p.x + right - togglesW;
-    if (tag) {
-        // what kind of thing it is, quietly on the right (Skinned, Cloth, Prop, Reference...)
+    if (tag && (std::strcmp(tag, "Viewing") == 0 || std::strcmp(tag, "Cloth") == 0 || std::strcmp(tag, "Reference") == 0)) {
+        // only the tags that say something the icon doesn't (the camera you look through, cloth, a reference)
         const ImVec2 ts = ImGui::CalcTextSize(tag);
         const float tx = x - ts.x - 6 * dpi;
         if (tx > ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 8 * dpi) {
