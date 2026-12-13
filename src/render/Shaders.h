@@ -568,9 +568,12 @@ float3 ScatterWrap(float3 N, float3 L, float3 rad, float3 albedo, float3 sssCol,
 // GGX microfacet specular
 float D_GGX(float NdotH, float a)
 {
+    // a floor on the width and no added epsilon: at roughness 0 the highlight is small and very bright
+    // (the epsilon used to swallow the peak, so the highlight vanished as the roughness went down)
+    a = max(a, 0.004);
     float a2 = a * a;
     float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
-    return a2 / (PI * d * d + 1e-6);
+    return a2 / max(PI * d * d, 1e-12);
 }
 float G_Smith(float NdotV, float NdotL, float rough)
 {
@@ -1929,7 +1932,9 @@ float3 BackgroundRadiance(float2 uv, float3 d)
 }
 
 // shading
-float D_GGX(float NdotH, float a) { float a2 = a * a; float d = NdotH * NdotH * (a2 - 1.0) + 1.0; return a2 / (PI * d * d + 1e-7); }
+// (a floor on the width, and no added epsilon: a near-mirror surface keeps a small, very bright highlight
+// instead of the epsilon swallowing its peak and the highlight vanishing as the roughness goes to 0)
+float D_GGX(float NdotH, float a) { a = max(a, 0.004); float a2 = a * a; float d = NdotH * NdotH * (a2 - 1.0) + 1.0; return a2 / max(PI * d * d, 1e-12); }
 float G1(float NdotX, float k) { return NdotX / (NdotX * (1.0 - k) + k); }
 float3 F_Schlick(float3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - c, 5.0); }
 
@@ -2022,7 +2027,7 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
     float NdotH = saturate(dot(s.N, H));
     float VdotH = saturate(dot(V, H));
     float3 f0 = SurfF0(s, NdotV);
-    float a = s.rough * s.rough;
+    float a = max(s.rough * s.rough, 0.004);   // (0 zeroed the light-size scaling below)
     float k = (s.rough + 1) * (s.rough + 1) / 8.0;
     float3 F = F_Schlick(f0, VdotH);
     float specScale = lerp(s.spec, 1.0, s.metal);
@@ -2068,7 +2073,7 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
     }
     if (s.coat > 0.001)
     {
-        float ca = s.coatRough * s.coatRough;
+        float ca = max(s.coatRough * s.coatRough, 0.004);
         float ck = (s.coatRough + 1) * (s.coatRough + 1) / 8.0;
         float Fc = F_Schlick(0.04, VdotH).x * s.coat;
         float cs = D_GGX(NdotH, ca) * G1(NdotV, ck) * G1(NdotL, ck) * Fc / (4.0 * NdotV * NdotL + 1e-4);

@@ -263,7 +263,7 @@ bool sceneIcons(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, 
     }
     if (hot >= 0) {
         ImGui::SetTooltip("%s", items[hot].kind == App::SelLight ? app.settings.lights[items[hot].index].name :
-                                items[hot].kind == App::SelStudioLight ? (items[hot].index == 0 ? "Key light" : items[hot].index == 1 ? "Fill light" : "Rim light") :
+                                items[hot].kind == App::SelStudioLight ? (items[hot].index >= 0 && items[hot].index < 3 && !app.studioLightNames[items[hot].index].empty() ? app.studioLightNames[items[hot].index].c_str() : items[hot].index == 0 ? "Key light" : items[hot].index == 1 ? "Fill light" : "Rim light") :
                                 items[hot].kind == App::SelCollider ? app.colliders[items[hot].index].name.c_str() :
                                 app.userCameras[items[hot].index].name.c_str());
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt) {

@@ -100,7 +100,9 @@ const char* selectionName(const App& app) {
     case App::SelSnapshot: n = app.snapshots[app.selIndex].name; return n.c_str();
     case App::SelCollider: n = app.colliders[app.selIndex].name; return n.c_str();
     case App::SelLight: n = app.settings.lights[app.selIndex].name; return n.c_str();
-    case App::SelStudioLight: return app.selIndex == 0 ? "Key light" : app.selIndex == 1 ? "Fill light" : "Rim light";
+    case App::SelStudioLight:
+        if (app.selIndex >= 0 && app.selIndex < 3 && !app.studioLightNames[app.selIndex].empty()) return app.studioLightNames[app.selIndex].c_str();
+        return app.selIndex == 0 ? "Key light" : app.selIndex == 1 ? "Fill light" : "Rim light";
     case App::SelCamera: n = app.userCameras[app.selIndex].name; return n.c_str();
     case App::SelClip: n = app.scene.clips[app.selIndex].name; return n.c_str();
     case App::SelGroup: n = app.groups[app.selIndex].name; return n.c_str();
@@ -743,6 +745,37 @@ static int groupOf(const App& app, int kind, int idx) {
 }
 
 // Click = select; Ctrl+click = add to / remove from the multi-selection (same kind only).
+// Renaming characters and lights in place, like meshes: double-click the row or F2
+static std::string g_renKey;
+static bool g_renFocus = false;
+static char g_renBuf[128] = "";
+static void startRename(const std::string& key, const std::string& cur) {
+    g_renKey = key; g_renFocus = true;
+    snprintf(g_renBuf, sizeof(g_renBuf), "%s", cur.c_str());
+}
+// draws the name box instead of the row while renaming this one (commit gets the new name)
+template <class F> static bool renameRow(const std::string& key, float indent, F commit) {
+    if (g_renKey.empty() || g_renKey != key) return false;
+    const float dpi = ImGui::GetStyle().FontScaleDpi;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent + 20 * dpi);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (g_renFocus) { ImGui::SetKeyboardFocusHere(); g_renFocus = false; }
+    ImGui::PushID(key.c_str());
+    const bool enter = ImGui::InputText("##rowname", g_renBuf, sizeof(g_renBuf), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    const bool done = enter || (ImGui::IsItemDeactivated() && !ImGui::IsKeyPressed(ImGuiKey_Escape));
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) g_renKey.clear();
+    else if (done) {
+        std::string nm = g_renBuf;
+        while (!nm.empty() && nm.back() == ' ') nm.pop_back();
+        if (!nm.empty()) commit(nm);
+        g_renKey.clear();
+    }
+    ImGui::PopID();
+    return true;
+}
+static std::string extraKey(int k) { return "xcr" + std::to_string(k); }
+static std::string lightKey(int i) { return "xl" + std::to_string(i); }
+
 // Renaming a mesh in place: double-click its row or press F2 (Enter keeps it, Esc cancels)
 static int g_renameMesh = -1;
 static bool g_renameFocus = false;
@@ -1068,7 +1101,16 @@ void outlinerWindow(App& app) {
     struct PopSV { ~PopSV() { ImGui::PopStyleVar(); } } popSV;
     Scene& sc = app.scene;
     const float dpi = ImGui::GetStyle().FontScaleDpi;
-    if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false) && app.selKind == App::SelMesh) startMeshRename(app, app.selIndex);
+    if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
+        if (app.selKind == App::SelMesh) startMeshRename(app, app.selIndex);
+        else if (app.selKind == App::SelCharacter) startRename("char", sc.displayName);
+        else if (app.selKind == App::SelExtra && app.selIndex >= 0 && app.selIndex < (int)sc.extras.size()) startRename(extraKey(app.selIndex), sc.extras[app.selIndex].name);
+        else if (app.selKind == App::SelStudioLight && app.selIndex >= 0 && app.selIndex < 3) {
+            static const char* dn[3] = { "Key light", "Fill light", "Rim light" };
+            startRename("sl" + std::to_string(app.selIndex), app.studioLightNames[app.selIndex].empty() ? dn[app.selIndex] : app.studioLightNames[app.selIndex]);
+        }
+        else if (app.selKind == App::SelLight && app.selIndex >= 0 && app.selIndex < app.settings.lightCount) startRename(lightKey(app.selIndex), app.settings.lights[app.selIndex].name);
+    }
     // a little smaller than the rest, like a tree list (Maya / Marmoset outliners)
     const int fontDepth = GImGui->FontStack.Size;
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.9f);
@@ -1131,12 +1173,16 @@ void outlinerWindow(App& app) {
             bool charRc = false;
             static bool charOpen = true;
             g_rowOpen = &charOpen; g_rowTag = "Character"; g_rowDropType = "STAGER_MESH";
-            if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together. Drop meshes on it to put them in this character. Right-click: delete", &charRc))
+            if (renameRow("char", 0, [&](const std::string& nm) { sc.displayName = nm; })) {}
+            else if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together. Drop meshes on it to put them in this character. Double-click or F2: rename. Right-click: rename / delete", &charRc)) {
                 selectItem(app, App::SelCharacter, -1);
+                if (ImGui::IsMouseDoubleClicked(0)) startRename("char", sc.displayName);
+            }
             if (droppedMesh() >= 0) moveMeshesTo(app, draggedMeshes(app, droppedMesh()), 0, false);
             if (charRc) { selectItem(app, App::SelCharacter, -1); ImGui::OpenPopup("##charctx"); }
             if (ImGui::BeginPopup("##charctx")) {
                 if (ImGui::MenuItem("Frame", "F")) frameSelected(app);
+                if (ImGui::MenuItem("Rename", "F2")) startRename("char", sc.displayName);
                 if (ImGui::MenuItem("Delete character", "Del")) deleteSelectedOne(app);
                 ImGui::EndPopup();
             }
@@ -1210,12 +1256,16 @@ void outlinerWindow(App& app) {
         static std::map<int, bool> xOpen;
         bool& xo = xOpen.emplace(k, true).first->second;
         g_rowOpen = &xo; g_rowTag = "Character"; g_rowDropType = "STAGER_MESH";
-        if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation. Drop meshes on it to put them in this character. Right-click: delete", &xrc))
+        if (renameRow(extraKey(k), 0, [&](const std::string& nm) { e.name = nm; })) {}
+        else if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation. Drop meshes on it to put them in this character. Double-click or F2: rename. Right-click: rename / delete", &xrc)) {
             selectItem(app, App::SelExtra, k);
+            if (ImGui::IsMouseDoubleClicked(0)) startRename(extraKey(k), e.name);
+        }
         if (droppedMesh() >= 0) moveMeshesTo(app, draggedMeshes(app, droppedMesh()), k + 1, false);
         if (xrc) { selectItem(app, App::SelExtra, k); ImGui::OpenPopup("##xcharctx"); }
         if (ImGui::BeginPopup("##xcharctx")) {
             if (ImGui::MenuItem("Frame", "F")) frameSelected(app);
+            if (ImGui::MenuItem("Rename", "F2")) startRename(extraKey(k), e.name);
             if (ImGui::MenuItem("Delete character", "Del")) deleteSelectedOne(app);
             ImGui::EndPopup();
         }
@@ -1344,9 +1394,15 @@ void outlinerWindow(App& app) {
             if (sl->removed) continue;
             bool rc = false;
             const bool ssel = (app.selKind == App::SelStudioLight && app.selIndex == i) || inMulti(app, App::GroupLights, -1 - i);
+            const std::string skey = "sl" + std::to_string(i);
+            const char* shown = app.studioLightNames[i].empty() ? names[i] : app.studioLightNames[i].c_str();
+            if (renameRow(skey, 0, [&](const std::string& nm) { app.studioLightNames[i] = nm; })) continue;
             g_rowTag = "Studio";
-            if (outlinerRow(id, Icon_sun, names[i], ssel, 0, &sl->enabled, nullptr,
-                            "Part of the look preset - edit it freely; the preset button puts it back", &rc)) lightClicked(app, -1 - i);
+            if (outlinerRow(id, Icon_sun, shown, ssel, 0, &sl->enabled, nullptr,
+                            "Part of the look preset - edit it freely; the preset button puts it back. Double-click or F2: rename", &rc)) {
+                lightClicked(app, -1 - i);
+                if (ImGui::IsMouseDoubleClicked(0) && !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyShift) startRename(skey, shown);
+            }
             if (rc) { g_ctxStudio = i; ImGui::OpenPopup("##studioctx"); }
         }
         kindList(app, App::GroupLights, app.settings.lightCount, [&](int i, float indent) {
@@ -1358,7 +1414,11 @@ void outlinerWindow(App& app) {
             bool sel = (app.selKind == App::SelLight && app.selIndex == i) || inMulti(app, App::GroupLights, i);
             static const char* lt[4] = { "Sun", "Spot", "Point", "Area" };
             g_rowTag = l.type >= 0 && l.type < 4 ? lt[l.type] : nullptr;
-            if (outlinerRow(id, icon, l.name, sel, indent, &l.enabled, nullptr, nullptr, &rc)) lightClicked(app, i);
+            if (renameRow(lightKey(i), indent, [&](const std::string& nm) { snprintf(l.name, sizeof(l.name), "%s", nm.c_str()); })) return false;
+            if (outlinerRow(id, icon, l.name, sel, indent, &l.enabled, nullptr, "Double-click or F2: rename", &rc)) {
+                lightClicked(app, i);
+                if (ImGui::IsMouseDoubleClicked(0) && !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyShift) startRename(lightKey(i), l.name);
+            }
             return rc;
         });
         std::string sky = app.settings.hdri ? std::string("Sky: ") + app.settings.hdriName : std::string("Sky (gradient)");

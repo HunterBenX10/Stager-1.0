@@ -221,6 +221,20 @@ static void visitState(App& app, Archive& ar) {
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
     {
+        uint32_t tag = ar.load ? 0u : 0x454D414Eu;   // character names (1.1)
+        ar.pod(tag);
+        if (!ar.load || tag == 0x454D414Eu) {
+            ar.str(app.scene.displayName);
+            uint32_t n = (uint32_t)app.scene.extras.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) {
+                std::string nm = i < app.scene.extras.size() ? app.scene.extras[i].name : std::string();
+                ar.str(nm);
+                if (ar.load && i < app.scene.extras.size() && !nm.empty()) app.scene.extras[i].name = nm;
+            }
+            for (int i = 0; i < 3; i++) ar.str(app.studioLightNames[i]);
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
+    {
         uint32_t tag = ar.load ? 0u : 0x48545044u;   // glass depth (1.1)
         ar.pod(tag);
         if (!ar.load || tag == 0x48545044u) {

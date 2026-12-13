@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Rename characters (main and added) and lights, including the Key / Fill / Rim studio lights, in the Outliner: double-click, F2, or right-click > Rename (characters). Names are saved with the scene.
+- Roughness at or near 0 now gives the shiniest, smallest highlight instead of the highlight fading away (real-time and ray traced).
+
 - Ray tracing: the floor's tile lines and checker fade out with distance, so far floor no longer aliases into horizontal stripes that the denoiser kept as white streaks.
 
 - Faster scene opening with ray tracing on: compiled shaders are now cached (`%LOCALAPPDATA%\Stager\ShaderCache`), so only the first launch after an update compiles them, and the ray tracer compiles in the background instead of freezing the app (the viewport shows the real-time render with "Preparing the ray tracer..." until it is ready).
