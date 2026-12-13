@@ -101,12 +101,22 @@ void graphEditorWindow(App& app) {
     ImGuiIO& io = ImGui::GetIO();
     const double fps = std::max(1.0, app.scene.fps);
     const std::string obj = selChanObject(app);
-    if (obj != g_gObj) { g_gObj = obj; g_gNeedFrame = true; }
+    // several rig controls picked (box select, Ctrl+A...): every one's curves, like Maya's Graph Editor
+    std::vector<std::string> objs;
+    if (obj.compare(0, 5, "ctrl:") == 0 && g_rigMulti.size() > 1) {
+        objs.push_back(obj);
+        for (int m : g_rigMulti) {
+            const std::string o = "ctrl:" + std::to_string(m);
+            if (std::find(objs.begin(), objs.end(), o) == objs.end()) objs.push_back(o);
+        }
+    } else objs.push_back(obj);
+    std::string objKey; for (const std::string& o : objs) objKey += o + ";";
+    if (objKey != g_gObj) { g_gObj = objKey; g_gNeedFrame = true; }
     bool changed = false;
     // which curves
     std::vector<std::string> ids;
     if (g_gAll) { for (auto& kv : app.curves) if (!kv.second.keys.empty()) ids.push_back(kv.first); }
-    else for (const ChanInfo& c : objectChannels(obj)) ids.push_back(c.id);
+    else for (const std::string& o : objs) for (const ChanInfo& c : objectChannels(o)) ids.push_back(c.id);
     // toolbar
     auto forSel = [&](auto fn) { for (auto& kv : app.curves) { bool any = false; for (Key& k : kv.second.keys) if (k.selected) { fn(k); any = true; } if (any) { kv.second.sort(); kv.second.update(); changed = true; } } };
     // toolbar: tangent icons | weighted | frame | all keyed | the selected key's frame and value
@@ -163,10 +173,20 @@ void graphEditorWindow(App& app) {
     ImGui::BeginChild("##chans", ImVec2(listW, 0), ImGuiChildFlags_Borders);
     {
         if (!g_gAll) {
-            ImGui::TextDisabled("%s", obj == "cam" ? "Camera" : obj.empty() ? "-" : selectionName(app));
+            if (objs.size() <= 1) ImGui::TextDisabled("%s", obj == "cam" ? "Camera" : obj.empty() ? "-" : selectionName(app));
             const double tk = keyFrameTime(app, app.time);
+            std::string lastObj;
             for (size_t i = 0; i < ids.size(); i++) {
                 const std::string& id = ids[i];
+                if (objs.size() > 1) {
+                    // a heading per control
+                    std::string o0, a0; splitChan(id, o0, a0);
+                    if (o0 != lastObj) {
+                        lastObj = o0;
+                        const int ci = std::atoi(o0.c_str() + 5);
+                        ImGui::TextDisabled("%s", ci >= 0 && ci < (int)g_rig.controls.size() ? g_rig.controls[ci].name : o0.c_str());
+                    }
+                }
                 ImGui::PushID(id.c_str());
                 auto it = app.curves.find(id);
                 const bool keyed = it != app.curves.end() && !it->second.keys.empty();
