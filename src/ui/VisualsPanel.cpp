@@ -33,7 +33,7 @@ void visualsPanel(App& app) {
                 int dn = r.rtDenoise;
                 const char* dns[] = { "Off", "GPU (fast)", "CPU (high detail)" };
                 if (lCombo("Denoiser", &dn, dns, 3)) { r.rtDenoise = dn; r.rtRedenoise(); }
-                helpMarker("Cleans the grain out of the ray-traced image (Intel Open Image Denoise, as in Blender).\nGPU: on an NVIDIA card, a fraction of a second. CPU: keeps the most fine detail and hair, slower.\nIt runs at 8, 32, 128... samples and when the samples are done; exports are denoised too.");
+                helpMarker("Cleans the grain out of the ray-traced image (Intel Open Image Denoise, as in Blender).\nGPU: on an NVIDIA card, a fraction of a second. CPU: keeps the most fine detail and hair, slower.\nIt runs at 16, 64, 256... samples and when the samples are done; exports are denoised too.");
                 if (r.rtDenoise > 0) {
                     int q = r.rtDenoiseQuality;
                     const char* qs[] = { "Fast", "Balanced", "High" };

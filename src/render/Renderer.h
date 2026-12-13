@@ -376,7 +376,7 @@ private:
     ID3D11ShaderResourceView* m_rtDenSRV = nullptr;
     ID3D11Buffer *m_rtStageA = nullptr, *m_rtStageB = nullptr;   // read-back copies
     bool m_rtDenValid = false;
-    int m_rtDenEpoch = 0, m_rtDenNext = 8, m_rtDenDoneAt = -1, m_rtDenPendingSamples = 0;
+    int m_rtDenEpoch = 0, m_rtDenNext = 16, m_rtDenDoneAt = -1, m_rtDenPendingSamples = 0;
     std::vector<float> m_rtDenNoisy;      // the noisy image the running job started from (for Strength)
     void rtDenoiseStep(bool sync);
     void rtReleaseDenoise();

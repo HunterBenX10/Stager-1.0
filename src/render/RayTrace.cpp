@@ -558,7 +558,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
     if (view != m_rtViewHash || extras.rtReset || geometryChanged) {
         m_rtSamples = 0; m_rtViewHash = view;
         // a new image: the old denoise is for another picture
-        m_rtDenValid = false; m_rtDenEpoch++; m_rtDenNext = 8; m_rtDenDoneAt = -1;
+        m_rtDenValid = false; m_rtDenEpoch++; m_rtDenNext = 16; m_rtDenDoneAt = -1;
     }
 
     // 5) Trace

@@ -28,7 +28,12 @@ void applyMaterialPreset(Material& m, int p) {
         m.shading = 2; m.roughness = 0.35f; m.doubleSided = true; m.fresnel = 0.12f; m.fresnelPower = 4.0f; m.shCut = 0.0f;
         m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f;
         break;
-    case 8: m.roughness = 0.05f; m.coat = 1.0f; m.coatRoughness = 0.02f; m.specular = 1.2f; break;
+    case 8:
+        // the tear film round the eye (a shell over the whole eyeball): clear, thin, water's IOR - it only adds the
+        // wet reflections and catch-lights; the eyeball under it shows straight through
+        m.transmission = 1.0f; m.ior = 1.333f; m.roughness = 0.0f; m.specular = 1.0f; m.thinGlass = true; m.glassDepth = 0.001f;
+        m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f; m.doubleSided = true; break;
+    case 16: m.roughness = 0.05f; m.coat = 1.0f; m.coatRoughness = 0.02f; m.specular = 1.2f; break;   // a glossy, wet-looking opaque eyeball
     case 9: m.roughness = 0.85f; m.specular = 0.2f; m.sheen = 1.0f; m.sheenRoughness = 0.3f; break;
     case 10: m.roughness = 0.08f; m.specular = 1.0f; m.thinFilm = 1.0f; m.thinFilmThickness = 450.0f; m.thinFilmIOR = 1.33f; break;
     case 11: m.metallic = 1.0f; m.roughness = 0.25f; m.thinFilm = 0.8f; m.thinFilmThickness = 300.0f; m.thinFilmIOR = 1.8f; break;

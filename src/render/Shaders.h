@@ -2416,6 +2416,10 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
                 // light from a bright sky focused through glass onto something matte (a caustic) is found by
                 // chance and comes out as bright specks; capped after a bounce, it averages out cleanly
                 if (bounce > 0 && glassSteps > 0) { float l = Luma(add); if (l > 2.0) add *= 2.0 / l; }
+                // bounced light from the sky is capped too (Blender's Clamp Indirect): a studio sky's small, very
+                // bright panels, found now and then by a bounce off the floor, otherwise outshine everything and
+                // wash the floor white once averaged / denoised
+                else if (bounce > 0) { float l = Luma(add); if (l > 3.0) add *= 3.0 / l; }
                 L += add;
             }
             break;
@@ -2446,7 +2450,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
                 float3 hl = thr * DirectLighting(sp, -rd, rng);
                 // seen after a bounce (the floor's light reaching it at random), a mirror-sharp highlight is a
                 // one-in-a-thousand bright speck: capped there, like the other bounced light
-                if (bounce > 0) { float l = Luma(hl); if (l > 2.0) hl *= 2.0 / l; }
+                if (bounce > 0) { float l = Luma(hl); if (l > 1.0) hl *= 1.0 / l; }
                 L += hl;
             }
             // thin glass (a shell): in and straight back out again - it reflects but doesn't bend the light
@@ -2514,7 +2518,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
         L += thr * s.emissive;
         if (bounce == 0 && s.fresAmt > 0) L += thr * s.fres * s.fresAmt * pow(1.0 - saturate(dot(s.N, V)), max(s.fresPow, 0.5));
         float3 direct = DirectLighting(s, V, rng);
-        if (bounce > 0) { float l = Luma(direct * thr); if (l > 8.0) direct *= 8.0 / l; }
+        if (bounce > 0) { float l = Luma(direct * thr); if (l > 3.0) direct *= 3.0 / l; }
         L += thr * direct;
         if (bounce == bounces) break;
 
