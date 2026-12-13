@@ -1,5 +1,6 @@
 // Render panel: output, resolution, frames and quality.
 #include "StagerApp.h"
+#include "VisualsPanel.h"
 
 // Render
 // The page's contents: in its own window, or in the Properties when its Stage row is selected
@@ -99,6 +100,19 @@ void renderPanel(App& app) {
         }
         endSection();
     }
+    if (beginSection("Ray tracing")) {
+        // path traced renders (as Marmoset keeps them with its render settings): on/off, bounces, samples, denoiser
+        RenderSettings& rs = app.settings;
+        bool rt = rs.mode == 0 && rs.rayTraced;
+        if (lCheckbox("Ray traced", &rt)) { if (rt) { rs.mode = 0; setRayTraced(app, true); } else rs.rayTraced = false; }
+        helpMarker("Path traced lighting: soft shadows from every light's size, real reflections and bounce light.\nThe viewport refines while nothing moves; renders and exports use the samples below.");
+        if (rt) {
+            rayTracingFields(app);
+            lSliderInt("Render samples", &rs.rtRenderSamples, 4, 2048);
+            helpMarker("Samples per rendered frame. 32-64 for previews, 256+ for clean finals. Time grows with the count.");
+        }
+        endSection();
+    }
     if (beginSection("Quality")) {
         int q = app.exportHQ ? 1 : 0;
         leftLabel("Mode");
@@ -114,8 +128,6 @@ void renderPanel(App& app) {
         }
         helpMarker("Playblast uses your viewport settings (fast).\nHigh quality renders at 2x size with 8x AA and 4K shadows, then scales down: slower, much cleaner.");
         if (app.settings.rayTraced && app.settings.mode == 0) {
-            lSliderInt("Ray traced samples", &app.settings.rtRenderSamples, 4, 2048);
-            helpMarker("Samples per rendered frame. 32-64 for previews, 256+ for clean finals. Time grows with the count.");
             double ms = app.renderer.rtLastSampleMs * app.settings.rtRenderSamples * ((double)app.exportW * app.exportH) /
                         std::max(1.0, (double)app.viewportW * app.viewportH * app.settings.rtScale * app.settings.rtScale);
             int frames = std::abs(app.exportEnd - app.exportStart) + 1;

@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Render panel > Ray tracing: ray tracing on/off, bounces, viewport samples, resolution scale, the Denoiser (Off / GPU / CPU, quality, strength) and render samples - all in one place (moved from the Viewport panel).
+
 - Viewport toolbar: the Ray traced menu has the Denoiser (Off / GPU / CPU).
 
 - Outliner (Maya-style): no Character / Objects / Cameras / Lights headings - each character, prop, camera and light is its own row at the top with its type icon, its parts indented under it (Rig controls and Animations keep their heading). The skeleton opens into a real joint hierarchy: indented by parent, each joint folds, double-click frames it.

@@ -19,35 +19,7 @@ void visualsPanel(App& app) {
         ImGui::SameLine();
         if (ImGui::RadioButton("Stylized##style", s.mode == 1)) { s.mode = 1; s.rayTraced = false; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Toon shading: flat tones, rim light and outlines.");
-        if (s.rayTraced) {
-            if (s.mode == 1) ImGui::TextColored(ImVec4(1, 0.75f, 0.3f, 1), "Ray tracing works with the Real-time materials only.");
-            lSliderInt("Bounces", &s.rtBounces, 1, 8);
-            helpMarker("How many times light bounces. 2-3 is plenty for characters; more is slower.");
-            lSliderInt("Viewport samples", &s.rtMaxSamples, 16, 4096);
-            helpMarker("The viewport stops refining here (and your GPU gets to rest).");
-            lSliderFloat("Resolution scale", &s.rtScale, 0.25f, 1.0f, "%.2fx");
-            helpMarker("Traces fewer pixels in the viewport and scales up. 0.5 is 4x faster.");
-            {
-                // the denoiser (Open Image Denoise, like Blender's): GPU on NVIDIA cards, CPU for the most detail
-                Renderer& r = app.renderer;
-                int dn = r.rtDenoise;
-                const char* dns[] = { "Off", "GPU (fast)", "CPU (high detail)" };
-                if (lCombo("Denoiser", &dn, dns, 3)) { r.rtDenoise = dn; r.rtRedenoise(); }
-                helpMarker("Cleans the grain out of the ray-traced image (Intel Open Image Denoise, as in Blender).\nGPU: on an NVIDIA card, a fraction of a second. CPU: keeps the most fine detail and hair, slower.\nIt runs at 16, 64, 256... samples and when the samples are done; exports are denoised too.");
-                if (r.rtDenoise > 0) {
-                    int q = r.rtDenoiseQuality;
-                    const char* qs[] = { "Fast", "Balanced", "High" };
-                    if (lCombo("Quality", &q, qs, 3)) { r.rtDenoiseQuality = q; r.rtRedenoise(); }
-                    lSliderFloat("Strength", &r.rtDenoiseStrength, 0.0f, 1.0f, "%.2f");
-                    if (ImGui::IsItemDeactivatedAfterEdit()) r.rtRedenoise();
-                    helpMarker("How much of the denoised image shows over the samples. Lower it at high sample counts\nif textures look too smooth (as in Marmoset).");
-                    if (!r.rtDenoiseStatus.empty()) ImGui::TextDisabled("%s", r.rtDenoiseStatus.c_str());
-                }
-            }
-            leftLabel("Status");
-            if (!app.renderer.rtError().empty()) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Unavailable");
-            else ImGui::Text("%d / %d samples, %.0f ms each, %d tris", app.renderer.rtSampleCount(), s.rtMaxSamples, app.renderer.rtLastSampleMs, app.renderer.rtTriangles);
-        }
+        if (s.rayTraced && s.mode == 0) ImGui::TextDisabled("Ray tracing settings: the Render panel");
         lCheckbox("Textures", &s.textures);
         helpMarker("Show texture maps. Off = plain material colours (cut-out hair still works).");
         lCheckbox("Clay override", &s.clay);
@@ -168,6 +140,39 @@ void visualsPanel(App& app) {
         lSliderFloat("Thinner far away", &s.outlineDepthThin, 0.0f, 1.0f);
         endSection();
     }
+}
+
+// Ray tracing settings (the Render panel): bounces, samples, the denoiser, status
+void rayTracingFields(App& app) {
+    RenderSettings& s = app.settings;
+        if (s.mode == 1) ImGui::TextColored(ImVec4(1, 0.75f, 0.3f, 1), "Ray tracing works with the Real-time materials only.");
+        lSliderInt("Bounces", &s.rtBounces, 1, 8);
+        helpMarker("How many times light bounces. 2-3 is plenty for characters; more is slower.");
+        lSliderInt("Viewport samples", &s.rtMaxSamples, 16, 4096);
+        helpMarker("The viewport stops refining here (and your GPU gets to rest).");
+        lSliderFloat("Resolution scale", &s.rtScale, 0.25f, 1.0f, "%.2fx");
+        helpMarker("Traces fewer pixels in the viewport and scales up. 0.5 is 4x faster.");
+        {
+            // the denoiser (Open Image Denoise, like Blender's): GPU on NVIDIA cards, CPU for the most detail
+            Renderer& r = app.renderer;
+            int dn = r.rtDenoise;
+            const char* dns[] = { "Off", "GPU (fast)", "CPU (high detail)" };
+            if (lCombo("Denoiser", &dn, dns, 3)) { r.rtDenoise = dn; r.rtRedenoise(); }
+            helpMarker("Cleans the grain out of the ray-traced image (Intel Open Image Denoise, as in Blender).\nGPU: on an NVIDIA card, a fraction of a second. CPU: keeps the most fine detail and hair, slower.\nIt runs at 16, 64, 256... samples and when the samples are done; exports are denoised too.");
+            if (r.rtDenoise > 0) {
+                int q = r.rtDenoiseQuality;
+                const char* qs[] = { "Fast", "Balanced", "High" };
+                if (lCombo("Quality", &q, qs, 3)) { r.rtDenoiseQuality = q; r.rtRedenoise(); }
+                lSliderFloat("Strength", &r.rtDenoiseStrength, 0.0f, 1.0f, "%.2f");
+                if (ImGui::IsItemDeactivatedAfterEdit()) r.rtRedenoise();
+                helpMarker("How much of the denoised image shows over the samples. Lower it at high sample counts\nif textures look too smooth (as in Marmoset).");
+                if (!r.rtDenoiseStatus.empty()) ImGui::TextDisabled("%s", r.rtDenoiseStatus.c_str());
+            }
+        }
+        leftLabel("Status");
+        if (!app.renderer.rtError().empty()) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Unavailable");
+        else ImGui::Text("%d / %d samples, %.0f ms each, %d tris", app.renderer.rtSampleCount(), s.rtMaxSamples, app.renderer.rtLastSampleMs, app.renderer.rtTriangles);
+    
 }
 
 void visualsWindow(App& app) {
