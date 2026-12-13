@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Rig builder: with "Clothes copy the body", Keep painted weights gives only the body its painted weights back; the clothes then copy the body (their old weights used to come back over the copy).
+
 - Skinning: heat map binding (Blender's automatic weights / bone heat) - each joint's weight spreads over the surface from the bone it's nearest, so it follows the shape and doesn't jump across gaps. On by default (Skin weights > Bind > Heat map); runs on all CPU cores.
 - Skinning: the pelvis no longer takes the waist - the belly and lower back go to spine_01; the pelvis keeps the hips and seat.
 - Skinning: Copy weights from the body (Maya: Copy Skin Weights, closest point on surface) - clothes, hair and eyes take the weights of the body under them. Rig builder > "Clothes copy the body" (on): the body (a mesh called Body, else the biggest) is bound first, then every other mesh copies it. Also a button in Skin weights > Bind for any unskinned mesh.

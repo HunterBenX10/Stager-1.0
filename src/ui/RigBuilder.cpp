@@ -1456,15 +1456,21 @@ static void rbBuild(App& app) {
         }
         const int body = g_rbClothCopy ? characterBodyMesh(app, owner) : -1;
         const bool bodyTodo = body >= 0 && std::find(todo.begin(), todo.end(), body) != todo.end();
-        if (bodyTodo) bindSkin(app, body);
+        if (bodyTodo) {
+            bindSkin(app, body);
+            // the body's painted weights come back before the clothes copy it (the clothes' own old weights
+            // don't: they follow the body)
+            auto ks = keptSkin.find(body);
+            if (ks != keptSkin.end()) skinRestoreByName(app, body, owner, ks->second);
+        }
         for (int mi : todo) {
             if (mi == body) continue;
             if (bodyTodo && sc.meshes[body].skinned) copySkinFromMesh(app, mi, body);
-            else bindSkin(app, mi);
-        }
-        for (int mi : todo) {
-            auto ks = keptSkin.find(mi);
-            if (ks != keptSkin.end()) skinRestoreByName(app, mi, owner, ks->second);
+            else {
+                bindSkin(app, mi);
+                auto ks = keptSkin.find(mi);
+                if (ks != keptSkin.end()) skinRestoreByName(app, mi, owner, ks->second);
+            }
         }
     }
     // 4. Controls
