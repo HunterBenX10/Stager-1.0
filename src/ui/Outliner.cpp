@@ -1,3 +1,4 @@
+#include <set>
 // Outliner and Details panels.
 #include "StagerApp.h"
 #include "LightsPanel.h"
@@ -247,7 +248,8 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
     const float iconSz = h - 4 * dpi;
     // everything sits one step in from its heading (the headings start at the very left)
     const bool child = indent > 0.5f;
-    indent += kOutlinerStep * dpi;
+    // top-level rows from the left edge; what's inside them a step in
+    indent += child ? kOutlinerStep * dpi : 2 * dpi;
     ImGui::PushID(id);
     ImVec2 p = ImGui::GetCursorPos();
     float right = ImGui::GetContentRegionAvail().x;
@@ -336,6 +338,9 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
 static int g_catDropMesh = -1;
 static std::string g_catDropName;
 static bool outlinerCategory(const char* name, int icon, int count) {
+    // no headings for the things themselves: each character, prop, light, camera is its own row at the top
+    // with its type's icon (only Rig controls and Animations keep a heading)
+    if (std::strncmp(name, "Rig controls", 12) != 0 && std::strncmp(name, "Animations", 10) != 0) { (void)icon; (void)count; return true; }
     static std::map<std::string, bool> open;
     auto it = open.find(name);
     if (it == open.end()) it = open.emplace(name, true).first;
@@ -1231,33 +1236,29 @@ void outlinerWindow(App& app) {
                 g_rowOpen = &showJoints; g_rowTag = "Joints";
                 if (outlinerRow("skel", Icon_skeleton, label, false, 18 * dpi, &app.settings.showJoints, nullptr, "Click to list the joints (the eye shows them in the viewport)"))
                     showJoints = !showJoints;
-                // searching opens the joint list to what matches
-                std::vector<int> jl;
-                for (int j = 0; j < (int)sc.joints.size(); j++) if (!sceneFilterHides(sc.joints[j].name.c_str())) jl.push_back(j);
-                if ((showJoints || !g_sceneFilter.empty()) && !jl.empty()) {
-                    float h = std::min((float)jl.size(), 12.0f) * ImGui::GetTextLineHeightWithSpacing() + 4;
-                    ImGui::BeginChild("##joints", ImVec2(0, h), ImGuiChildFlags_None);
-                    ImGui::PushStyleColor(ImGuiCol_Header, kOutlinerSel);
-                    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kOutlinerSelHover);
-                    ImGuiListClipper clip;
-                    clip.Begin((int)jl.size());
-                    while (clip.Step())
-                        for (int jr = clip.DisplayStart; jr < clip.DisplayEnd; jr++) {
-                            const int j = jl[jr];
-                            const Joint& jt = sc.joints[j];
-                            ImGui::PushID(j);
-                            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 20 * dpi + std::min(jt.depth, 10) * 5.0f * dpi);
-                            static const ImVec4 sideCol[3] = { ImVec4(0.95f, 0.80f, 0.25f, 1), ImVec4(0.35f, 0.60f, 1.0f, 1), ImVec4(1.0f, 0.38f, 0.35f, 1) };
-                            ImGui::PushStyleColor(ImGuiCol_Text, sideCol[std::clamp(jt.side, 0, 2)]);
-                            if (ImGui::Selectable(jt.name.c_str(), g_selJoint == j, ImGuiSelectableFlags_AllowDoubleClick)) {
-                                g_selJoint = j;
-                                if (ImGui::IsMouseDoubleClicked(0)) frameJoint(app, j);
-                            }
-                            ImGui::PopStyleColor();
-                            ImGui::PopID();
+                // the joints as a hierarchy (Maya's Outliner): indented under their parents, each folds;
+                // searching opens the list to what matches
+                if (showJoints || !g_sceneFilter.empty()) {
+                    static std::set<int> folded;
+                    int skipBelow = -1;   // folded joint's depth: deeper joints after it are hidden
+                    for (int j = 0; j < (int)sc.joints.size(); j++) {
+                        const Joint& jt = sc.joints[j];
+                        if (jt.owner != 0) continue;
+                        if (skipBelow >= 0 && g_sceneFilter.empty()) { if (jt.depth > skipBelow) continue; skipBelow = -1; }
+                        bool hasKids = false;
+                        for (int k = j + 1; k < (int)sc.joints.size(); k++) { if (sc.joints[k].owner != 0) continue; hasKids = sc.joints[k].depth > jt.depth; break; }
+                        static std::map<int, bool> openOf;
+                        bool& op = openOf.emplace(j, true).first->second;
+                        if (hasKids && g_sceneFilter.empty()) g_rowOpen = &op;
+                        char jid[24]; snprintf(jid, sizeof(jid), "jt%d", j);
+                        const float ind = 18 * dpi + kOutlinerStep * dpi * (1 + std::min(jt.depth, 14));
+                        if (outlinerRow(jid, Icon_joints, jt.name.c_str(), g_selJoint == j, ind)) {
+                            g_selJoint = j;
+                            if (ImGui::IsMouseDoubleClicked(0)) frameJoint(app, j);
                         }
-                    ImGui::PopStyleColor(2);
-                    ImGui::EndChild();
+                        if (hasKids && !op && g_sceneFilter.empty()) skipBelow = jt.depth;
+                        (void)folded;
+                    }
                 }
             }
         }

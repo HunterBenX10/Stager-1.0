@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Outliner (Maya-style): no Character / Objects / Cameras / Lights headings - each character, prop, camera and light is its own row at the top with its type icon, its parts indented under it (Rig controls and Animations keep their heading). The skeleton opens into a real joint hierarchy: indented by parent, each joint folds, double-click frames it.
+
 - Rig builder: with "Clothes copy the body", Keep painted weights gives only the body its painted weights back; the clothes then copy the body (their old weights used to come back over the copy).
 
 - Skinning: heat map binding (Blender's automatic weights / bone heat) - each joint's weight spreads over the surface from the bone it's nearest, so it follows the shape and doesn't jump across gaps. On by default (Skin weights > Bind > Heat map); runs on all CPU cores.
