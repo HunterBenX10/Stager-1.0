@@ -614,6 +614,30 @@ int characterBodyMesh(const App& app, int owner, int exclude) {
     return best;
 }
 
+// Rebind a whole character (its own skeleton too, e.g. an FBX's): every mesh is unbound where it is, the body is
+// bound with the heat map, then the clothes, hair and eyes copy the body. Meant for the bind pose.
+static void rigResetPose();
+void rebindCharacter(App& app, int owner) {
+    Scene& sc = app.scene;
+    rigResetPose();
+    computePose(app, app.time, 0.0f);
+    std::vector<int> ms;
+    for (int i = 0; i < (int)sc.meshes.size(); i++) {
+        const Mesh& m = sc.meshes[i];
+        if (m.deleted || m.prop || m.role != 0 || !m.visible || std::max(0, m.owner) != owner) continue;
+        ms.push_back(i);
+    }
+    if (ms.empty()) { app.message = "That character has no meshes to bind."; return; }
+    for (int i : ms) if (sc.meshes[i].skinned) unbindSkin(app, i);
+    const int body = characterBodyMesh(app, owner);
+    if (body < 0 || !bindSkin(app, body)) return;
+    int copied = 0;
+    for (int i : ms) if (i != body && copySkinFromMesh(app, i, body)) copied++;
+    char b[256];
+    snprintf(b, sizeof(b), "%s bound with the heat map; %d other mesh(es) copied its weights.", sc.meshes[body].name.c_str(), copied);
+    showToast(app, b);
+}
+
 // A whole mesh on one joint, rigidly (props, gun parts)
 bool bindSkinToJoint(App& app, int mi, int joint) {
     g_bindOneJoint = joint;
@@ -2974,6 +2998,12 @@ void riggingWindow(App& app) {
                 ImGui::PopID();
             }
             ImGui::EndChild();
+        }
+        {
+            // the whole character at once: the body by heat map, everything else copies the body
+            const int owner = (mi >= 0 && mi < (int)sc.meshes.size()) ? std::max(0, sc.meshes[mi].owner) : 0;
+            if (ImGui::Button("Rebind character (heat map + clothes copy the body)", ImVec2(-FLT_MIN, 0))) rebindCharacter(app, owner);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Unbinds every mesh of the character, binds the body with the heat map,\nthen the clothes, hair and eyes take the body's weights. Works on a file's own skeleton too.\nDo it in the bind pose: the rig is reset first (painted weights are replaced - Ctrl+Z undoes per mesh).");
         }
         mirrorWeightsRow(app, mi);
         if (mi < 0 || mi >= (int)sc.meshes.size()) {

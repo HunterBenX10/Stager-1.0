@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Ray tracing: fixed the floor's white specks / blotches. The floor (and meshes) left some surface fields unset, so now and then a floor point became a sparkly, stretched mirror with a near-infinite highlight; the denoiser spread those into big white blotches, more the longer it ran. Every surface now starts from zero, and no single sample can be absurdly bright.
+- Rigging: Rebind character (heat map + clothes copy the body) - in Skin weights, and in the Rig builder for a file's own skeleton. Unbinds the character's meshes at the bind pose, binds the body with the heat map, then everything else copies the body.
+
 - Render panel > Ray tracing: ray tracing on/off, bounces, viewport samples, resolution scale, the Denoiser (Off / GPU / CPU, quality, strength) and render samples - all in one place (moved from the Viewport panel).
 
 - Viewport toolbar: the Ray traced menu has the Denoiser (Off / GPU / CPU).

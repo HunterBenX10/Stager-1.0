@@ -31,6 +31,7 @@ int addControl(App& app, int node, int con, int shape, float size, const char* s
 int addLocator(const char* name, const Vec3& pos, int shape, float size, const float* col, int parent);
 void quickAutoRigOnBuilt(App& app);
 bool copySkinFromMesh(App& app, int dst, int src);   // Maya Copy Skin Weights (closest point on surface)
+void rebindCharacter(App& app, int owner);   // heat map the body, clothes copy it
 int characterBodyMesh(const App& app, int owner, int exclude = -1);
 int addIK(App& app, int upper, int lower, int end, float size, int parent, int bend = 0);   // bend: 1 knee (pole in front), -1 elbow (behind), 0 guess
 bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, bool hovered);

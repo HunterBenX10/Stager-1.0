@@ -2242,6 +2242,10 @@ void rigBuilderPanel(App& app) {
         if (g_rbCtrlStyle == 1 && g_rbOwner != 0) ImGui::TextDisabled("Quick auto-rig controls: main character only");
     }
     lSliderFloat("Control thickness", &g_ctrlThick, 0.5f, 3.0f, "%.1fx");
+    if (fileMode) {
+        if (ImGui::Button("Rebind skin (heat map + clothes copy the body)", ImVec2(-FLT_MIN, 0))) rebindCharacter(app, g_rbOwner);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Replaces the file's skin: the body is bound to this skeleton with the heat map,\nthen the clothes, hair and eyes take the body's weights. The rig is reset to the bind pose first.");
+    }
     const bool rigged = rbHasRig(g_rbOwner);
     if (ImGui::Button(!rigged ? "Build rig" : fileMode ? "Rebuild rig" : "Rebuild rig from guides", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) rbBuild(app);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Joints (Unreal names) + skin + controls. A skinned character is set aside first (in its current pose),\nso build from the bind / T-pose frame.");

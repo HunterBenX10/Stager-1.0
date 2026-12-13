@@ -2086,7 +2086,7 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
 
 Surface GetSurface(Hit h, float3 d, float lod)
 {
-    Surface s;
+    Surface s = (Surface)0;   // (nothing left as GPU garbage)
     Tri tr = gTris[h.tri];
     Attr at = gAttr[h.tri];
     Mat m = gMats[tr.mat];
@@ -2234,7 +2234,10 @@ Surface GetSurface(Hit h, float3 d, float lod)
 // Floor (rendered): matte, with the same tile lines as the real-time floor.
 Surface FloorSurface(float3 P)
 {
-    Surface s;
+    // every field starts at 0: the floor used to leave its glass, anisotropy and glint fields unset - GPU garbage
+    // that now and then made a floor point a sparkly, stretched mirror with a near-infinite highlight (white
+    // specks on the floor that the denoiser spread into big white blotches, more of them the longer it ran)
+    Surface s = (Surface)0;
     s.thinGlass = false; s.part = 0; s.lw = 0;
     s.P = P; s.N = float3(0, 1, 0); s.Ng = s.N; s.T = float3(1, 0, 0);
     float2 uv = P.xz / max(gFloor.z, 1e-3);
@@ -2603,6 +2606,9 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
     }
     L = lerp(L, bg, saturate(haze));
     if (any(isnan(L)) || any(isinf(L))) L = 0;
+    // a safety net: no one sample may be absurdly bright (a speck like that never averages out, and the
+    // denoiser spreads it into a blotch); far above anything a light or a highlight really gives
+    { float l = Luma(L); if (l > 500.0) L *= 500.0 / l; }
 
     uint idx = id.y * W + id.x;
     float4 prev = gRt.x > 0.5 ? gAccum[idx] : float4(0, 0, 0, 0);
