@@ -1,5 +1,6 @@
 // Outliner and Details panels.
 #include "StagerApp.h"
+#include "LightsPanel.h"
 #include "imgui_internal.h"
 
 // Details > Follow a joint: parent a prop to a joint over time, with keys
@@ -91,8 +92,10 @@ static void attachPanel(App& app, int mi) {
     }
 }
 
+static bool g_skyPicked = false;   // the Sky row is picked (Properties shows the sky light)
 const char* selectionName(const App& app) {
     static std::string n;
+    if (app.selKind == App::SelNone && g_skyPicked) return "Sky light";
     switch (app.selKind) {
     case App::SelCharacter: n = app.scene.displayName.empty() ? std::string("Character") : app.scene.displayName; return n.c_str();
     case App::SelExtra: n = app.scene.extras[app.selIndex].name; return n.c_str();
@@ -438,7 +441,8 @@ static void detailsPanel(App& app) {
     if (multiLightDetails(app)) return;
     switch (app.selKind) {
     case App::SelNone:
-        ImGui::TextDisabled("Nothing selected");
+        if (g_skyPicked) skyLightFields(app);
+        else ImGui::TextDisabled("Nothing selected");
         break;
     case App::SelCharacter: {
         transformFields(app);
@@ -1437,7 +1441,10 @@ void outlinerWindow(App& app) {
             return rc;
         });
         std::string sky = app.settings.hdri ? std::string("Sky: ") + app.settings.hdriName : std::string("Sky (gradient)");
-        if (outlinerRow("sky", Icon_sky, sky.c_str(), g_stagePage == 1 && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, "Sky light and background")) openStagePage(app, 1);
+        if (app.selKind != App::SelNone) g_skyPicked = false;
+        if (outlinerRow("sky", Icon_sky, sky.c_str(), g_skyPicked && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, "Sky light: its settings show in Properties below (and in the Lighting panel)")) {
+            selectItem(app, App::SelNone, -1); app.multi.clear(); g_skyPicked = true;
+        }
     }
     if (!app.colliders.empty() && outlinerCategory("Colliders", Icon_collider, (int)app.colliders.size())) {
         kindList(app, App::GroupColliders, (int)app.colliders.size(), [&](int i, float indent) {

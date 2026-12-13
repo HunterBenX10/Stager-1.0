@@ -2,6 +2,11 @@
 
 ## 1.1 - 2026-12-06
 
+- Skinning: heat map binding (Blender's automatic weights / bone heat) - each joint's weight spreads over the surface from the bone it's nearest, so it follows the shape and doesn't jump across gaps. On by default (Skin weights > Bind > Heat map); runs on all CPU cores.
+- Skinning: the pelvis no longer takes the waist - the belly and lower back go to spine_01; the pelvis keeps the hips and seat.
+- Skinning: Copy weights from the body (Maya: Copy Skin Weights, closest point on surface) - clothes, hair and eyes take the weights of the body under them. Rig builder > "Clothes copy the body" (on): the body (a mesh called Body, else the biggest) is bound first, then every other mesh copies it. Also a button in Skin weights > Bind for any unskinned mesh.
+- Outliner: clicking Sky selects it and shows its light settings (None / Studio / HDRI, colours, strength, rotation, bounce, reflections) in Properties.
+
 - Rig builder > Controls: Rig builder / Quick auto-rig. Quick auto-rig builds the joints and skin from your guides, then puts Quick auto-rig's controls on them (FK/IK spine on the COG, reverse feet), keeping the correctives and twist joints. Main character only.
 
 - Rig builder / Quick auto-rig: elbow poles always go behind the arm (an A-pose arm hanging down steeply was taken for a leg and got its pole in front, like a knee).

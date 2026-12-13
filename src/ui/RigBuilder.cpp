@@ -7,7 +7,8 @@ static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "H
 static RigBuilder g_rb;
 static bool g_rbCorrectives = true;
 static bool g_rbKeepWeights = true;
-static int g_rbCtrlStyle = 0;   // controls: 0 the Rig builder's, 1 Quick auto-rig's (on the joints built from the guides)   // Rebuild rig keeps painted weights (by joint name)
+static int g_rbCtrlStyle = 0;
+static bool g_rbClothCopy = true;   // clothes / hair / eyes copy the body's weights   // controls: 0 the Rig builder's, 1 Quick auto-rig's (on the joints built from the guides)   // Rebuild rig keeps painted weights (by joint name)
 static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, chest, back) to a new skeleton
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
@@ -1443,15 +1444,29 @@ static void rbBuild(App& app) {
     app.physics.setup(sc);
     computePose(app, app.time, 0.0f);
     // 3. Skin (the file's skeleton keeps the file's skin)
-    if (g_rb.bindSkin && !fileSkel)
+    if (g_rb.bindSkin && !fileSkel) {
+        // the body first (heat map); then clothes, hair and eyes copy the body's weights (they move exactly with
+        // the skin under them), unless switched off
+        std::vector<int> todo;
         for (int mi = 0; mi < (int)sc.meshes.size(); mi++) {
             Mesh& m = sc.meshes[mi];
             if (!rbCharMesh(m, owner) || !m.visible || m.role != 0 || m.skinned) continue;
             m.owner = owner;
-            bindSkin(app, mi);
+            todo.push_back(mi);
+        }
+        const int body = g_rbClothCopy ? characterBodyMesh(app, owner) : -1;
+        const bool bodyTodo = body >= 0 && std::find(todo.begin(), todo.end(), body) != todo.end();
+        if (bodyTodo) bindSkin(app, body);
+        for (int mi : todo) {
+            if (mi == body) continue;
+            if (bodyTodo && sc.meshes[body].skinned) copySkinFromMesh(app, mi, body);
+            else bindSkin(app, mi);
+        }
+        for (int mi : todo) {
             auto ks = keptSkin.find(mi);
             if (ks != keptSkin.end()) skinRestoreByName(app, mi, owner, ks->second);
         }
+    }
     // 4. Controls
     computePose(app, app.time, 0.0f);
     if (fileSkel) app.nodeWorld = restW;   // made at the bind pose
@@ -2202,6 +2217,7 @@ void rigBuilderPanel(App& app) {
     ImGui::Separator();
     if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Keep painted weights", &g_rbKeepWeights); helpMarker("Rebuild rig gives each mesh its painted weights back, joint by joint name. New joints (new correctives) keep the share the fresh bind gives them."); }
+    if (!fileMode && g_rb.bindSkin) { lCheckbox("Clothes copy the body", &g_rbClothCopy); helpMarker("The body (a mesh called Body, else the biggest) is bound with the heat map; clothes, hair and eyes then take the weights of the body under them, so they move exactly with the skin (Maya: Copy Skin Weights)."); }
     if (!fileMode) lCheckbox("Corrective joints", &g_rbCorrectives);
     helpMarker("Binds the character's meshes to the new joints by distance (Maya: closest distance).\nTidy it up with Paint Skin Weights below.");
     {

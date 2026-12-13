@@ -1,4 +1,9 @@
 #include <unordered_map>
+#include <atomic>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 // Rig controls, constraints, IK and skin binding.
 #include "StagerApp.h"
 
@@ -20,6 +25,7 @@ static float g_bindFalloff = 4.0f;
 static int g_bindMaxInf = 4;
 static int continuingChild(const Scene& sc, const std::vector<Mat4>& W, int node);
 static int g_bindSmooth = 8;      // passes of smoothing over the surface
+static bool g_bindHeat = true;    // heat map (Blender's automatic weights / bone heat): weights spread over the surface
 static int g_bindOneJoint = -1;
 static std::vector<char> g_bindMask;   // Bind to: these joints only (by joint index; empty = all)
 static bool g_bindChecked = false;   // a prop / accessory: every point on this one joint (a joint index), -1 = closest bones
@@ -33,6 +39,75 @@ static float segDist(const Vec3& p, const Vec3& a, const Vec3& b) {
     Vec3 ab = b - a; float l2 = dot(ab, ab);
     float t = l2 > 1e-12f ? std::clamp(dot(p - a, ab) / l2, 0.0f, 1.0f) : 0.0f;
     return length(p - (a + ab * t));
+}
+
+// Heat map weights (Baran & Popovic's bone heat, Blender's automatic weights): each joint's weight is heat
+// spreading over the surface from where that joint is the nearest bone, so it follows the shape (it doesn't jump
+// across a gap from one thigh to the other, or from the arm into the ribs). Solves (L + A H) w = A H p per joint:
+// L the cotangent Laplacian of the welded surface, A the area around each point, H = 1 / (distance to the nearest
+// bone)^2, p = 1 where this joint is the nearest. Conjugate gradients, joints spread over the CPU's cores.
+namespace {
+struct HeatSys {
+    int n = 0;
+    std::vector<int> rs, col;      // CSR off-diagonals
+    std::vector<float> val, diag;  // matrix = diag + off-diagonals
+    std::vector<float> ah;         // A * H per point
+    std::vector<int> nearestJ;     // the nearest joint per point
+    std::vector<int> joints;       // joints to solve
+    std::vector<std::vector<float>> result;   // per joint (same order), per point
+    std::atomic<int> next{ 0 };
+};
+void heatSolveOne(HeatSys& S, int k) {
+    const int n = S.n, J = S.joints[k];
+    std::vector<float> b(n, 0.0f), x(n, 0.0f), r(n), z(n), pd(n), Ap(n);
+    double bn = 0;
+    for (int i = 0; i < n; i++) if (S.nearestJ[i] == J) { b[i] = S.ah[i]; x[i] = 1.0f; bn += (double)b[i] * b[i]; }
+    if (bn <= 0) { S.result[k].assign(n, 0.0f); return; }
+    auto mul = [&](const std::vector<float>& v, std::vector<float>& out) {
+        for (int i = 0; i < n; i++) {
+            float acc = S.diag[i] * v[i];
+            for (int e = S.rs[i]; e < S.rs[i + 1]; e++) acc += S.val[e] * v[S.col[e]];
+            out[i] = acc;
+        }
+    };
+    mul(x, Ap);
+    double rz = 0;
+    for (int i = 0; i < n; i++) { r[i] = b[i] - Ap[i]; z[i] = r[i] / S.diag[i]; pd[i] = z[i]; rz += (double)r[i] * z[i]; }
+    const double tol2 = 1e-10 * bn;
+    for (int it = 0; it < 800; it++) {
+        double rr = 0;
+        for (int i = 0; i < n; i++) rr += (double)r[i] * r[i];
+        if (rr < tol2) break;
+        mul(pd, Ap);
+        double pAp = 0;
+        for (int i = 0; i < n; i++) pAp += (double)pd[i] * Ap[i];
+        if (pAp <= 0) break;
+        const float a = (float)(rz / pAp);
+        for (int i = 0; i < n; i++) { x[i] += a * pd[i]; r[i] -= a * Ap[i]; }
+        double rz2 = 0;
+        for (int i = 0; i < n; i++) { z[i] = r[i] / S.diag[i]; rz2 += (double)r[i] * z[i]; }
+        const float beta = (float)(rz2 / std::max(rz, 1e-300));
+        rz = rz2;
+        for (int i = 0; i < n; i++) pd[i] = z[i] + beta * pd[i];
+    }
+    for (float& v : x) v = std::clamp(v, 0.0f, 1.0f);
+    S.result[k] = std::move(x);
+}
+DWORD WINAPI heatWorker(LPVOID p) {
+    HeatSys& S = *(HeatSys*)p;
+    for (int k; (k = S.next.fetch_add(1)) < (int)S.joints.size();) heatSolveOne(S, k);
+    return 0;
+}
+void heatSolveAll(HeatSys& S) {
+    S.result.assign(S.joints.size(), {});
+    SYSTEM_INFO si; GetSystemInfo(&si);
+    const int nt = std::clamp((int)si.dwNumberOfProcessors, 1, 16);
+    std::vector<HANDLE> th;
+    for (int t = 1; t < nt; t++) { HANDLE h = CreateThread(nullptr, 0, heatWorker, &S, 0, nullptr); if (h) th.push_back(h); }
+    heatWorker(&S);
+    if (!th.empty()) WaitForMultipleObjects((DWORD)th.size(), th.data(), TRUE, INFINITE);
+    for (HANDLE h : th) CloseHandle(h);
+}
 }
 
 // Bind Skin (Maya: Bind Skin, closest distance): each point takes its nearest bones, by distance to the
@@ -71,6 +146,16 @@ bool bindSkin(App& app, int mi) {
         const Vec3 a = jointWorld(app, sc.joints[j].node);
         std::vector<int> mains, twists;
         for (int c : js) if (sc.joints[c].parent == j && !corJ.count(c) && !has(c, "_end")) (has(c, "twist") ? twists : mains).push_back(c);
+        // the pelvis owns the hips and seat, not the waist: its bone to the spine is left out, so the belly and
+        // lower back go to spine_01 (it keeps its bones out to the thighs)
+        {
+            std::string lj = nameOf(j); for (char& ch : lj) ch = (char)std::tolower((unsigned char)ch);
+            if ((lj.find("pelvis") != std::string::npos || lj.find("hips") != std::string::npos) && lj.find("twist") == std::string::npos) {
+                std::vector<int> keep;
+                for (int c : mains) { std::string lc = nameOf(c); for (char& ch : lc) ch = (char)std::tolower((unsigned char)ch); if (lc.find("spine") == std::string::npos) keep.push_back(c); }
+                if (!keep.empty()) mains.swap(keep);
+            }
+        }
         // end joints still end the bone (head_end, toe_end, finger tips)
         std::vector<int> ends;
         for (int c : js) if (sc.joints[c].parent == j && has(c, "_end")) ends.push_back(c);
@@ -154,10 +239,109 @@ bool bindSkin(App& app, int mi) {
         std::sort(w.begin(), w.end(), [](auto& x, auto& y) { return x.second > y.second; });
         if ((int)w.size() > k) w.resize(k);
     };
-    // 1. seed by distance
-    const float power = std::max(2.0f, g_bindFalloff * 2.0f);
-    std::vector<Wts> W0(nV);
+    // points shared across UV seams are one point (welded)
+    std::vector<int> weld(nV);
+    int nW = 0;
     {
+        std::map<std::array<int64_t, 3>, int> cell;
+        Vec3 lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
+        for (const Vec3& p : wp) { lo = Vec3(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)); hi = Vec3(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)); }
+        const float q = std::max(1e-6f, length(hi - lo) * 1e-6f);
+        for (int v = 0; v < nV; v++) {
+            std::array<int64_t, 3> k = { (int64_t)std::llround(wp[v].x / q), (int64_t)std::llround(wp[v].y / q), (int64_t)std::llround(wp[v].z / q) };
+            auto it = cell.find(k);
+            if (it == cell.end()) it = cell.emplace(k, nW++).first;
+            weld[v] = it->second;
+        }
+    }
+    std::vector<int> firstV(nW, -1);
+    for (int v = 0; v < nV; v++) if (firstV[weld[v]] < 0) firstV[weld[v]] = v;
+    std::vector<std::vector<int>> adj(nW);
+    for (size_t t = 0; t + 2 < m.indices.size(); t += 3)
+        for (int e = 0; e < 3; e++) {
+            const int a = weld[m.indices[t + e]], b2 = weld[m.indices[t + (e + 1) % 3]];
+            if (a != b2) { adj[a].push_back(b2); adj[b2].push_back(a); }
+        }
+    for (auto& l : adj) { std::sort(l.begin(), l.end()); l.erase(std::unique(l.begin(), l.end()), l.end()); }
+    auto normalizeW = [](Wts& w) { float s = 0; for (auto& p : w) s += p.second; if (s > 0) for (auto& p : w) p.second /= s; };
+    std::vector<Wts> Wd(nW);
+    const bool heat = g_bindHeat && g_bindOneJoint < 0 && segs.size() > 1;
+    if (heat) {
+        HeatSys S;
+        S.n = nW;
+        std::vector<Vec3> P(nW);
+        for (int v = 0; v < nW; v++) P[v] = wp[firstV[v]];
+        // the nearest bone per point (never one across the middle) and its distance
+        std::vector<float> dmin(nW, 1e30f);
+        S.nearestJ.assign(nW, -1);
+        for (int v = 0; v < nW; v++) {
+            for (const Seg& sg : segs) {
+                if (acrossMid(P[v], sg.joint)) continue;
+                const float d = segDist(P[v], sg.a, sg.b);
+                if (d < dmin[v]) { dmin[v] = d; S.nearestJ[v] = sg.joint; }
+            }
+            if (S.nearestJ[v] < 0) for (const Seg& sg : segs) { const float d = segDist(P[v], sg.a, sg.b); if (d < dmin[v]) { dmin[v] = d; S.nearestJ[v] = sg.joint; } }
+        }
+        // cotangent weights and areas (negative cotangents - obtuse triangles - clamped to 0)
+        std::vector<float> area(nW, 0.0f);
+        std::unordered_map<uint64_t, float> ew;
+        for (size_t t = 0; t + 2 < m.indices.size(); t += 3) {
+            const int id[3] = { weld[m.indices[t]], weld[m.indices[t + 1]], weld[m.indices[t + 2]] };
+            if (id[0] == id[1] || id[1] == id[2] || id[0] == id[2]) continue;
+            const Vec3 cr = cross(P[id[1]] - P[id[0]], P[id[2]] - P[id[0]]);
+            const float a2 = length(cr);
+            if (a2 < 1e-14f) continue;
+            for (int k = 0; k < 3; k++) area[id[k]] += a2 / 6.0f;
+            for (int k = 0; k < 3; k++) {
+                const int o = id[k], i = id[(k + 1) % 3], j = id[(k + 2) % 3];
+                const Vec3 e1 = P[i] - P[o], e2 = P[j] - P[o];
+                const float cot = dot(e1, e2) / std::max(length(cross(e1, e2)), 1e-12f);
+                const uint64_t key = i < j ? ((uint64_t)i << 32 | (uint32_t)j) : ((uint64_t)j << 32 | (uint32_t)i);
+                ew[key] += 0.5f * std::max(cot, 0.0f);
+            }
+        }
+        float meanA = 0; int na = 0;
+        for (float a : area) if (a > 0) { meanA += a; na++; }
+        meanA = na ? meanA / na : 1e-6f;
+        std::vector<std::vector<std::pair<int, float>>> rows(nW);
+        S.diag.assign(nW, 0.0f);
+        for (auto& [key, w] : ew) {
+            if (w <= 0) continue;
+            const int i = (int)(key >> 32), j = (int)(key & 0xffffffffu);
+            rows[i].push_back({ j, -w }); rows[j].push_back({ i, -w });
+            S.diag[i] += w; S.diag[j] += w;
+        }
+        S.ah.resize(nW);
+        for (int v = 0; v < nW; v++) {
+            const float A = area[v] > 0 ? area[v] : meanA;
+            const float d = std::max(dmin[v], 1e-3f * Hc);
+            S.ah[v] = A / (d * d);
+            S.diag[v] += S.ah[v];
+        }
+        S.rs.assign(nW + 1, 0);
+        for (int v = 0; v < nW; v++) S.rs[v + 1] = S.rs[v] + (int)rows[v].size();
+        S.col.resize(S.rs[nW]); S.val.resize(S.rs[nW]);
+        for (int v = 0; v < nW; v++) for (size_t e = 0; e < rows[v].size(); e++) { S.col[S.rs[v] + e] = rows[v][e].first; S.val[S.rs[v] + e] = rows[v][e].second; }
+        std::set<int> js2;
+        for (int v = 0; v < nW; v++) if (S.nearestJ[v] >= 0) js2.insert(S.nearestJ[v]);
+        S.joints.assign(js2.begin(), js2.end());
+        heatSolveAll(S);
+        for (int v = 0; v < nW; v++) {
+            Wts w;
+            for (size_t k = 0; k < S.joints.size(); k++) {
+                const float x = S.result[k].empty() ? 0.0f : S.result[k][v];
+                if (x > 0.004f && !acrossMid(P[v], S.joints[k])) w.push_back({ S.joints[k], x });
+            }
+            if (w.empty() && S.nearestJ[v] >= 0) w.push_back({ S.nearestJ[v], 1.0f });
+            topK(w, 6);
+            normalizeW(w);
+            Wd[v] = std::move(w);
+        }
+    }
+    // 1. seed by distance (the heat map replaces this and the smoothing)
+    const float power = std::max(2.0f, g_bindFalloff * 2.0f);
+    std::vector<Wts> W0(heat ? 0 : nV);
+    if (!heat) {
         std::vector<float> dj;
         std::vector<int> jIdx;
         std::map<int, int> slotOf;
@@ -182,31 +366,8 @@ bool bindSkin(App& app, int mi) {
         }
     }
     // 2. smooth over the surface (welded across UV seams)
-    std::vector<int> weld(nV);
-    int nW = 0;
-    {
-        std::map<std::array<int64_t, 3>, int> cell;
-        Vec3 lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
-        for (const Vec3& p : wp) { lo = Vec3(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)); hi = Vec3(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)); }
-        const float q = std::max(1e-6f, length(hi - lo) * 1e-6f);
-        for (int v = 0; v < nV; v++) {
-            std::array<int64_t, 3> k = { (int64_t)std::llround(wp[v].x / q), (int64_t)std::llround(wp[v].y / q), (int64_t)std::llround(wp[v].z / q) };
-            auto it = cell.find(k);
-            if (it == cell.end()) it = cell.emplace(k, nW++).first;
-            weld[v] = it->second;
-        }
-    }
-    std::vector<Wts> Wd(nW);
-    std::vector<int> firstV(nW, -1);
-    for (int v = 0; v < nV; v++) if (firstV[weld[v]] < 0) { firstV[weld[v]] = v; Wd[weld[v]] = W0[v]; }
-    std::vector<std::vector<int>> adj(nW);
-    for (size_t t = 0; t + 2 < m.indices.size(); t += 3)
-        for (int e = 0; e < 3; e++) {
-            const int a = weld[m.indices[t + e]], b2 = weld[m.indices[t + (e + 1) % 3]];
-            if (a != b2) { adj[a].push_back(b2); adj[b2].push_back(a); }
-        }
-    for (auto& l : adj) { std::sort(l.begin(), l.end()); l.erase(std::unique(l.begin(), l.end()), l.end()); }
-    auto normalizeW = [](Wts& w) { float s = 0; for (auto& p : w) s += p.second; if (s > 0) for (auto& p : w) p.second /= s; };
+    if (!heat) {
+    for (int v = 0; v < nW; v++) Wd[v] = W0[firstV[v]];
     for (Wts& w : Wd) normalizeW(w);
     for (int it = 0; it < g_bindSmooth; it++) {
         std::vector<Wts> nx(nW);
@@ -224,6 +385,7 @@ bool bindSkin(App& app, int mi) {
             nx[v] = std::move(w);
         }
         Wd.swap(nx);
+    }
     }
     // 2b. the hips: where the thighs meet the pelvis, a plain distance bind gives a hard line between the pelvis
     // and the thigh (and the buttocks pinch). A second, local pass blends it wider there, on top of the first.
@@ -311,6 +473,145 @@ bool bindSkin(App& app, int mi) {
     if (g_ms.mesh == mi) g_ms.em = mdl::fromMesh(m);
     showToast(app, "Bound to " + std::to_string(boneNodes.size()) + " joints");
     return true;
+}
+
+// Copy skin weights from another mesh (Maya: Copy Skin Weights, closest point on surface): each point of this
+// mesh takes the weights of the nearest point on the source's surface, blended across that triangle - clothes,
+// hair and eyes move exactly with the body under them.
+namespace {
+Vec3 closestOnTri(const Vec3& p, const Vec3& a, const Vec3& b, const Vec3& c, float& u, float& v, float& w) {
+    const Vec3 ab = b - a, ac = c - a, ap = p - a;
+    const float d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) { u = 1; v = w = 0; return a; }
+    const Vec3 bp = p - b; const float d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) { v = 1; u = w = 0; return b; }
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) { const float t = d1 / (d1 - d3); u = 1 - t; v = t; w = 0; return a + ab * t; }
+    const Vec3 cp = p - c; const float d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) { w = 1; u = v = 0; return c; }
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) { const float t = d2 / (d2 - d6); u = 1 - t; w = t; v = 0; return a + ac * t; }
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) { const float t = (d4 - d3) / ((d4 - d3) + (d5 - d6)); v = 1 - t; w = t; u = 0; return b + (c - b) * t; }
+    const float den = 1.0f / (va + vb + vc);
+    v = vb * den; w = vc * den; u = 1 - v - w;
+    return a + ab * v + ac * w;
+}
+}
+
+bool copySkinFromMesh(App& app, int dst, int src) {
+    Scene& sc = app.scene;
+    if (dst < 0 || src < 0 || dst >= (int)sc.meshes.size() || src >= (int)sc.meshes.size() || dst == src) return false;
+    Mesh& m = sc.meshes[dst];
+    const Mesh& sm = sc.meshes[src];
+    if (!sm.skinned || sm.indices.size() < 3) { app.message = "The mesh to copy from isn't skinned."; return false; }
+    if (m.skinned) unbindSkin(app, dst);
+    pushGeoUndo(app, dst, "Copy skin weights");
+    if (m.subdivLevel > 0 || !m.baseVertices.empty()) {
+        m.subdivLevel = 0; sc.applySubdivision(dst);
+        m.baseVertices.clear(); m.baseIndices.clear(); m.baseParts.clear(); m.baseColors.clear(); m.baseControlPoint.clear(); m.subdivApplied = 0;
+    }
+    std::vector<Vec3> wp, sp;
+    restPositions(app, dst, wp);
+    restPositions(app, src, sp);
+    // source weights by joint index
+    std::map<int, int> jointOfNode;
+    for (int j = 0; j < (int)sc.joints.size(); j++) if (sc.joints[j].node >= 0) jointOfNode[sc.joints[j].node] = j;
+    typedef std::vector<std::pair<int, float>> Wts;
+    // a grid over the source's triangles
+    Vec3 lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
+    for (const Vec3& p : sp) { lo = Vec3(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)); hi = Vec3(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)); }
+    const size_t T = sm.indices.size() / 3;
+    const float cs = std::max(1e-4f, length(hi - lo) / std::max(8.0f, std::cbrt((float)T) * 1.5f));
+    auto cellOf = [&](float x, float lo0) { return (int)std::floor((x - lo0) / cs); };
+    const int gx = cellOf(hi.x, lo.x) + 1, gy = cellOf(hi.y, lo.y) + 1, gz = cellOf(hi.z, lo.z) + 1;
+    std::unordered_map<int64_t, std::vector<int>> grid;
+    auto key = [&](int x, int y, int z) { return ((int64_t)x * gy + y) * gz + z; };
+    for (size_t t = 0; t < T; t++) {
+        const Vec3 &a = sp[sm.indices[t * 3]], &b = sp[sm.indices[t * 3 + 1]], &c = sp[sm.indices[t * 3 + 2]];
+        const int x0 = cellOf(std::min({ a.x, b.x, c.x }), lo.x), x1 = cellOf(std::max({ a.x, b.x, c.x }), lo.x);
+        const int y0 = cellOf(std::min({ a.y, b.y, c.y }), lo.y), y1 = cellOf(std::max({ a.y, b.y, c.y }), lo.y);
+        const int z0 = cellOf(std::min({ a.z, b.z, c.z }), lo.z), z1 = cellOf(std::max({ a.z, b.z, c.z }), lo.z);
+        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) grid[key(x, y, z)].push_back((int)t);
+    }
+    auto srcW = [&](uint32_t v, float f, std::map<int, float>& acc) {
+        const Vertex& vx = sm.vertices[v];
+        for (int k = 0; k < 4; k++) {
+            if (vx.weights[k] <= 0 || vx.bones[k] >= sm.boneNodes.size()) continue;
+            auto it = jointOfNode.find(sm.boneNodes[vx.bones[k]]);
+            if (it != jointOfNode.end()) acc[it->second] += vx.weights[k] * f;
+        }
+    };
+    const int maxInf = std::clamp(g_bindMaxInf, 1, 4);
+    std::map<int, int> slot;
+    std::vector<int> boneNodes;
+    const int maxRing = std::max({ gx, gy, gz });
+    for (size_t v = 0; v < m.vertices.size(); v++) {
+        const Vec3 p = wp[v];
+        const int cx = std::clamp(cellOf(p.x, lo.x), -1, gx), cy = std::clamp(cellOf(p.y, lo.y), -1, gy), cz = std::clamp(cellOf(p.z, lo.z), -1, gz);
+        float best = 1e30f; int bt = -1; float bu = 1, bv = 0, bw = 0;
+        // grow the search a ring of cells at a time, until no nearer triangle can be in the next ring
+        for (int r = 0; r <= maxRing + 1; r++) {
+            for (int x = cx - r; x <= cx + r; x++) for (int y = cy - r; y <= cy + r; y++) for (int z = cz - r; z <= cz + r; z++) {
+                if (std::max({ std::abs(x - cx), std::abs(y - cy), std::abs(z - cz) }) != r) continue;
+                auto it = grid.find(key(x, y, z));
+                if (it == grid.end()) continue;
+                for (int t : it->second) {
+                    float u, vv, w;
+                    const Vec3 q = closestOnTri(p, sp[sm.indices[t * 3]], sp[sm.indices[t * 3 + 1]], sp[sm.indices[t * 3 + 2]], u, vv, w);
+                    const float d = length(q - p);
+                    if (d < best) { best = d; bt = t; bu = u; bv = vv; bw = w; }
+                }
+            }
+            if (bt >= 0 && best < r * cs) break;
+        }
+        std::map<int, float> acc;
+        if (bt >= 0) { srcW(sm.indices[bt * 3], bu, acc); srcW(sm.indices[bt * 3 + 1], bv, acc); srcW(sm.indices[bt * 3 + 2], bw, acc); }
+        Wts w(acc.begin(), acc.end());
+        std::sort(w.begin(), w.end(), [](auto& x, auto& y) { return x.second > y.second; });
+        if ((int)w.size() > maxInf) w.resize(maxInf);
+        for (size_t k = 1; k < w.size();) { if (w[k].second < 0.01f) w.erase(w.begin() + k); else k++; }
+        float sum = 0; for (auto& q : w) sum += q.second;
+        if (sum > 0) for (auto& q : w) q.second /= sum;
+        Vertex& vx = m.vertices[v];
+        for (int k = 0; k < 4; k++) { vx.bones[k] = 0; vx.weights[k] = 0; }
+        if (w.empty() && !sm.boneNodes.empty()) { auto it = jointOfNode.find(sm.boneNodes[0]); if (it != jointOfNode.end()) w.push_back({ it->second, 1.0f }); }
+        for (size_t k = 0; k < w.size(); k++) {
+            const int j = w[k].first;
+            if (!slot.count(j)) { slot[j] = (int)boneNodes.size(); boneNodes.push_back(sc.joints[j].node); }
+            vx.bones[k] = (uint16_t)slot[j]; vx.weights[k] = w[k].second;
+        }
+    }
+    if (boneNodes.empty()) { app.message = "Nothing to copy."; return false; }
+    const Mat4 g = m.instanceNodes.empty() ? Mat4::identity() : instanceWorld(app.nodeWorld, m, 0);
+    m.boneNodes = boneNodes;
+    m.geometryToBone.resize(boneNodes.size());
+    for (size_t b = 0; b < boneNodes.size(); b++) m.geometryToBone[b] = inverse(app.nodeWorld[boneNodes[b]]) * g;
+    m.instanceNodes.clear(); m.geometryToNode.clear();
+    m.skinned = true;
+    m.owner = sm.owner;
+    m.edited = true;
+    m.boneBoxMin.clear(); m.boneBoxMax.clear();
+    app.renderer.uploadMesh(sc, dst);
+    app.renderer.invalidateRayTracing();
+    app.physics.markDirty();
+    if (g_ms.mesh == dst) g_ms.em = mdl::fromMesh(m);
+    showToast(app, "Copied " + sm.name + "'s weights to " + m.name);
+    return true;
+}
+
+// The body of a character (its weights are the ones the clothes copy): a mesh called body, else the biggest
+int characterBodyMesh(const App& app, int owner, int exclude) {
+    const Scene& sc = app.scene;
+    int best = -1; size_t bestN = 0;
+    for (int i = 0; i < (int)sc.meshes.size(); i++) {
+        const Mesh& m = sc.meshes[i];
+        if (i == exclude || m.deleted || m.prop || std::max(0, m.owner) != owner || m.role != 0) continue;
+        std::string n = m.name; for (char& c : n) c = (char)std::tolower((unsigned char)c);
+        if (n.find("body") != std::string::npos) return i;
+        if (m.vertices.size() > bestN) { bestN = m.vertices.size(); best = i; }
+    }
+    return best;
 }
 
 // A whole mesh on one joint, rigidly (props, gun parts)
@@ -2686,9 +2987,22 @@ void riggingWindow(App& app) {
             if (!m.skinned) {
               if (subFold("Bind", true)) {
                 lSliderInt("Max influences", &g_bindMaxInf, 1, 4);
-                lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
-                lSliderInt("Smoothing", &g_bindSmooth, 0, 30);
-                helpMarker("Falloff: how quickly a joint's pull fades. Smoothing: passes over the surface so weights blend.");
+                lCheckbox("Heat map", &g_bindHeat);
+                helpMarker("Heat map (Blender's automatic weights): each joint's weight spreads over the surface from the bone it's nearest, so it follows the shape and doesn't jump across gaps (thigh to thigh, arm to ribs). Off: by distance, then smoothed.");
+                if (!g_bindHeat) {
+                    lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
+                    lSliderInt("Smoothing", &g_bindSmooth, 0, 30);
+                    helpMarker("Falloff: how quickly a joint's pull fades. Smoothing: passes over the surface so weights blend.");
+                }
+                {
+                    // clothes / hair / eyes: the body's weights (Maya: Copy Skin Weights)
+                    const int body = characterBodyMesh(app, std::max(0, m.owner), mi);
+                    if (body >= 0 && sc.meshes[body].skinned) {
+                        const std::string lbl = "Copy weights from " + sc.meshes[body].name;
+                        if (ImGui::Button(lbl.c_str(), ImVec2(-FLT_MIN, 0))) copySkinFromMesh(app, mi, body);
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Clothes, hair, eyes: each point takes the weights of the nearest point on the body,\nso it moves exactly with the skin under it (Maya: Copy Skin Weights).");
+                    }
+                }
                 {
                     // Bind to (Maya): every joint, or only the ones ticked in the tree (a branch ticks with its parent)
                     const int owner = std::max(0, m.owner);

@@ -4,6 +4,37 @@
 // Lights panel
 // Lighting, in one place: the setup, every light, what the sky does, the background and floor.
 // The page's contents: in its own window, or in the Properties when its Stage row is selected
+// The sky light's settings (the Lighting panel, and the Scene panel's Properties when the sky is picked)
+void skyLightFields(App& app) {
+    RenderSettings& s = app.settings;
+    int mode = s.hdri ? 2 : s.skyLighting ? 1 : 0;
+    leftLabel("Sky");
+    if (ImGui::RadioButton("None##sky", mode == 0)) { s.hdri = false; s.skyLighting = false; }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Studio##sky", mode == 1)) { s.hdri = false; s.skyLighting = true; }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("HDRI##sky", mode == 2)) { s.skyLighting = true; if (app.envPath.empty()) hdriDialog(app); else s.hdri = true; }
+    helpMarker("None: only your lights light the model.\nStudio: a soft gradient from above and a bounce from the floor.\nHDRI: a 360 photo of a real place lights the model and shows in reflections.");
+    if (mode == 1) {
+        lColor3("Sky colour", s.skyColor);
+        lColor3("Floor bounce", s.groundColor);
+        helpMarker("A soft, fixed colour from below (ambient). The live bounce from your lights is 'Bounce light' below.");
+        lSliderFloat("Strength##sky", &s.ambient, 0.0f, 2.0f);
+    } else if (mode == 2) {
+        leftLabel("Image");
+        if (ImGui::Button(app.envPath.empty() ? "Load .hdr..." : s.hdriName, ImVec2(-FLT_MIN, 0))) hdriDialog(app);
+        helpMarker("An equirectangular .hdr photo (free ones at polyhaven.com).");
+        lSliderFloat("Strength##hdri", &s.hdriIntensity, 0.0f, 5.0f);
+        lSliderFloat("Rotation##hdri", &s.hdriRotation, -180.0f, 180.0f, "%.0f deg");
+    }
+    {
+        int b = s.bounce > 200 ? 100 : s.bounce;
+        if (lSliderInt("Bounce light", &b, 0, 200, "%d%%")) s.bounce = (uint8_t)std::clamp(b, 0, 200);
+        helpMarker("Live bounce: your lights hit the floor (or the studio backdrop) and that light comes back up onto the model,\nin the floor's colour, darker where the model's own shadow lies. It follows the lights as you move them.\nReal-time only (ray tracing bounces light for real). Needs 'Sky lights the model'.");
+    }
+    lSliderFloat("Reflections", &s.reflections, 0.0f, 2.0f);
+}
+
 void lightsPanel(App& app) {
     RenderSettings& s = app.settings;
     const float dpi = ImGui::GetStyle().FontScaleDpi;
@@ -99,32 +130,7 @@ void lightsPanel(App& app) {
 
     // 3. Sky: soft light from all around (none, the studio gradient, or an HDRI photo)
     if (beginSection("Sky light")) {
-        int mode = s.hdri ? 2 : s.skyLighting ? 1 : 0;
-        leftLabel("Sky");
-        if (ImGui::RadioButton("None##sky", mode == 0)) { s.hdri = false; s.skyLighting = false; }
-        ImGui::SameLine();
-        if (ImGui::RadioButton("Studio##sky", mode == 1)) { s.hdri = false; s.skyLighting = true; }
-        ImGui::SameLine();
-        if (ImGui::RadioButton("HDRI##sky", mode == 2)) { s.skyLighting = true; if (app.envPath.empty()) hdriDialog(app); else s.hdri = true; }
-        helpMarker("None: only your lights light the model.\nStudio: a soft gradient from above and a bounce from the floor.\nHDRI: a 360 photo of a real place lights the model and shows in reflections.");
-        if (mode == 1) {
-            lColor3("Sky colour", s.skyColor);
-            lColor3("Floor bounce", s.groundColor);
-            helpMarker("A soft, fixed colour from below (ambient). The live bounce from your lights is 'Bounce light' below.");
-            lSliderFloat("Strength##sky", &s.ambient, 0.0f, 2.0f);
-        } else if (mode == 2) {
-            leftLabel("Image");
-            if (ImGui::Button(app.envPath.empty() ? "Load .hdr..." : s.hdriName, ImVec2(-FLT_MIN, 0))) hdriDialog(app);
-            helpMarker("An equirectangular .hdr photo (free ones at polyhaven.com).");
-            lSliderFloat("Strength##hdri", &s.hdriIntensity, 0.0f, 5.0f);
-            lSliderFloat("Rotation##hdri", &s.hdriRotation, -180.0f, 180.0f, "%.0f deg");
-        }
-        {
-            int b = s.bounce > 200 ? 100 : s.bounce;
-            if (lSliderInt("Bounce light", &b, 0, 200, "%d%%")) s.bounce = (uint8_t)std::clamp(b, 0, 200);
-            helpMarker("Live bounce: your lights hit the floor (or the studio backdrop) and that light comes back up onto the model,\nin the floor's colour, darker where the model's own shadow lies. It follows the lights as you move them.\nReal-time only (ray tracing bounces light for real). Needs 'Sky lights the model'.");
-        }
-        lSliderFloat("Reflections", &s.reflections, 0.0f, 2.0f);
+        skyLightFields(app);
         endSection();
     }
 
