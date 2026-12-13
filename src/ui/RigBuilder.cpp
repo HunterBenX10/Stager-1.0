@@ -2154,17 +2154,22 @@ void rigBuilderPanel(App& app) {
     }
     // modules (Auto-Rig Pro style): each part on / off with its options
     // open while setting up; folded once the character is rigged (the list is long)
-    ImGui::SetNextItemOpen(!rbHasRig(g_rbOwner), ImGuiCond_Appearing);
-    if (ImGui::TreeNodeEx("Modules", 0)) {
+    if (subFold("Modules", !rbHasRig(g_rbOwner))) {
         bool changed = false;
         int remove = -1;
+        // easy to read: boxes with a visible edge, modules that are off greyed out
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.55f, 0.55f, 0.60f, 0.9f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.26f, 0.26f, 0.28f, 1.0f));
         for (int mi = 0; mi < (int)g_rb.mods.size(); mi++) {
             RBModule& m = g_rb.mods[mi];
             ImGui::PushID(mi);
             std::string label = std::string(kRBModNames[m.type]) + (m.side == 1 ? " (left)" : m.side == 2 ? " (right)" : "") + (m.type == RBChain ? " - " + m.name : "");
             changed |= ImGui::Checkbox("##on", &m.on);
             ImGui::SameLine();
+            if (!m.on) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
             bool open = ImGui::TreeNode(label.c_str());
+            if (!m.on) ImGui::PopStyleColor();
             if (m.type == RBChain) { ImGui::SameLine(); if (ImGui::SmallButton("x")) remove = mi; }
             if (open) {
                 if (m.type == RBSpine) {
@@ -2208,8 +2213,9 @@ void rigBuilderPanel(App& app) {
             m.parentGuide = g_rb.g.empty() ? std::string("pelvis") : g_rb.g[0].name;
             g_rb.mods.push_back(m); changed = true;
         }
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar();
         if (changed && !g_rb.g.empty()) rbRegenerate();
-        ImGui::TreePop();
     }
     {
         // bendy limbs for every arm and leg at once (each module has its own box too)
