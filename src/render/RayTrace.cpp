@@ -6,6 +6,8 @@
 // cleaner. Anything that changes the picture (camera, look, materials, pose) restarts it.
 #include "Renderer.h"
 #include "Denoise.h"
+#include "ShaderCache.h"
+#include <atomic>
 #include <windows.h>
 #include "Shaders.h"
 #include "Bvh.h"
@@ -57,26 +59,55 @@ float srgbToLinear(float c) { return std::pow(std::max(c, 0.0f), 2.2f); }
 
 }
 
+// The path tracer is a big shader: compiling it took seconds and froze the app the first time ray tracing
+// came on. It now compiles on a worker thread at startup (or loads from the shader cache).
+namespace {
+struct RtCompileJob {
+    std::atomic<int> state{ 0 };   // 0 not started, 1 compiling, 2 done
+    std::vector<char> bytes;
+    std::string error;
+};
+RtCompileJob g_rtCompile;
+DWORD WINAPI rtCompileWorker(LPVOID) {
+    std::vector<char> bytes;
+    std::string err;
+    shadercache::compile(kPathTraceSource, "CSTrace", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL1, bytes, err);
+    g_rtCompile.bytes.swap(bytes);
+    g_rtCompile.error = err;
+    g_rtCompile.state.store(2);
+    return 0;
+}
+}
+
+void Renderer::startRtCompile() {
+    int expect = 0;
+    if (!g_rtCompile.state.compare_exchange_strong(expect, 1)) return;
+    HANDLE t = CreateThread(nullptr, 0, rtCompileWorker, nullptr, 0, nullptr);
+    if (t) CloseHandle(t);
+    else rtCompileWorker(nullptr);
+}
+
+bool Renderer::rtPreparing() const { return !m_rtTried && g_rtCompile.state.load() != 2; }
+
+void Renderer::rtWaitReady() {
+    startRtCompile();
+    while (g_rtCompile.state.load() != 2) Sleep(5);
+}
+
 bool Renderer::initRayTracing() {
     if (m_rtTried) return m_rtOk;
+    startRtCompile();
+    if (g_rtCompile.state.load() != 2) return false;   // still compiling: try again next frame
     m_rtTried = true;
-    ID3DBlob* blob = nullptr;
-    ID3DBlob* errors = nullptr;
-    HRESULT hr = D3DCompile(kPathTraceSource, strlen(kPathTraceSource), "PathTrace", nullptr, nullptr, "CSTrace", "cs_5_0",
-                            D3DCOMPILE_OPTIMIZATION_LEVEL1, 0, &blob, &errors);
-    if (FAILED(hr)) {
-        m_rtError = "The ray tracer failed to compile:\n";
-        if (errors) m_rtError += (const char*)errors->GetBufferPointer();
-        safeRelease(errors);
+    if (g_rtCompile.bytes.empty()) {
+        m_rtError = "The ray tracer failed to compile:\n" + g_rtCompile.error;
         return false;
     }
-    safeRelease(errors);
-    if (FAILED(m_device->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &m_csTrace))) {
-        blob->Release();
+    if (FAILED(m_device->CreateComputeShader(g_rtCompile.bytes.data(), g_rtCompile.bytes.size(), nullptr, &m_csTrace))) {
         m_rtError = "This GPU can't run the ray tracer (needs DirectX 11 compute shaders).";
         return false;
     }
-    blob->Release();
+    std::vector<char>().swap(g_rtCompile.bytes);
     D3D11_BUFFER_DESC bd = {};
     bd.Usage = D3D11_USAGE_DYNAMIC;
     bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;

@@ -1,6 +1,9 @@
 # Changelog (Stager)
 
 ## 1.1 - 2026-12-06
+
+- Faster scene opening with ray tracing on: compiled shaders are now cached (`%LOCALAPPDATA%\Stager\ShaderCache`), so only the first launch after an update compiles them, and the ray tracer compiles in the background instead of freezing the app (the viewport shows the real-time render with "Preparing the ray tracer..." until it is ready).
+- Ray tracing: cleaner floors and backgrounds. Once light has bounced off something matte, shiny surfaces it meets are treated as a little rough and glass lets it straight through (path regularization, as Marmoset/Blender do), removing the specks and blotches from chance highlights and caustics (e.g. through an eye's cornea).
 - **Ray tracing: bounced light is capped** (Blender's Clamp Indirect), so a studio sky's small bright panels, found now and then by a bounce off the floor, no longer wash the floor out white once averaged and denoised. The first denoise waits for 16 samples (then 64, 256...).
 - **Eye wet layer (clear)** (was Eye / wet) is now the see-through tear film round the eye: thin, IOR 1.333, glossy. The old glossy, opaque look is **Eye sclera (glossy, opaque)**.
 - **Denoiser for ray tracing** (Intel Open Image Denoise, the one Blender uses): *Denoiser* GPU (fast, on NVIDIA cards) or CPU (keeps the most detail), *Quality* and *Strength* (as in Marmoset), in the ray tracing settings. It runs at 16, 64, 256... samples and when the samples are done, without holding up the viewport, guided by each pixel's surface colour and normal; exported images are denoised too. Its DLLs ship next to Stager.exe (licence in licenses/OpenImageDenoise).

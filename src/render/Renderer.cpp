@@ -1,5 +1,6 @@
 // Renderer.cpp - Direct3D 11 implementation.
 #include "Renderer.h"
+#include "ShaderCache.h"
 #include "Shaders.h"
 #include <d3dcompiler.h>
 #include <dxgi.h>
@@ -69,18 +70,15 @@ void RenderTarget::release() {
 
 bool Renderer::compileShaders(std::string& error) {
     auto compile = [&](const char* entry, const char* target, ID3DBlob** out) -> bool {
-        ID3DBlob* errors = nullptr;
         UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_ENABLE_STRICTNESS;
-        HRESULT hr = D3DCompile(kShaderSource, strlen(kShaderSource), "Shaders.h", nullptr, nullptr,
-                                entry, target, flags, 0, out, &errors);
-        if (FAILED(hr)) {
-            error = std::string("Shader compile failed (") + entry + "):\n";
-            if (errors) error += (const char*)errors->GetBufferPointer();
-            else error += "D3DCompile error (is d3dcompiler_47.dll missing?)";
-            safeRelease(errors);
+        std::vector<char> bytes;
+        std::string err;
+        if (!shadercache::compile(kShaderSource, entry, target, flags, bytes, err)) {
+            error = std::string("Shader compile failed (") + entry + "):\n" + err;
             return false;
         }
-        safeRelease(errors);
+        if (FAILED(D3DCreateBlob(bytes.size(), out)) || !*out) { error = "Out of memory loading shaders"; return false; }
+        std::memcpy((*out)->GetBufferPointer(), bytes.data(), bytes.size());
         return true;
     };
     auto vs = [&](const char* entry, ID3D11VertexShader** vsOut, ID3DBlob** keep) -> bool {
@@ -167,6 +165,7 @@ bool Renderer::init(ID3D11Device* device, ID3D11DeviceContext* context, std::str
     }
 
     if (!compileShaders(error)) return false;
+    startRtCompile();   // the ray tracer compiles in the background, so it is ready before it is needed
 
     D3D11_BUFFER_DESC bd = {};
     bd.Usage = D3D11_USAGE_DYNAMIC;
@@ -1178,7 +1177,8 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
     m_ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
 
     // Ray traced (realistic style only): the path tracer draws the image, overlays go on top.
-    const bool rayTraced = s.rayTraced && s.mode == 0;
+    // (while the ray tracer is still being prepared the real-time render shows instead)
+    const bool rayTraced = s.rayTraced && s.mode == 0 && initRayTracing();
     if (rayTraced) {
         renderRayTraced(rt, scene, instances, s, cam, bmin, bmax, extras, scene.groundHeight);
         // restore raster state for the overlays

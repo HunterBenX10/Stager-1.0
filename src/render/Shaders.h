@@ -2380,6 +2380,11 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
     // the denoiser's guides: the colour and normal of the first thing seen (through clear glass)
     float3 aovAlb = 0, aovN = 0;
     bool aovSet = false;
+    // path regularization (as Marmoset, Blender's Filter Glossy, Arnold...): once light has bounced off
+    // something matte, shiny things it meets later are treated as at least this rough, and glass lets it
+    // straight through - sharp highlights and caustics found by chance otherwise come out as specks and
+    // blotches that the denoiser smears over the floor
+    float minRough = 0;
     [loop] for (int bounce = 0; bounce <= bounces; bounce++)
     {
         Hit h;
@@ -2425,6 +2430,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             break;
         }
         else s = GetSurface(h, rd, bounce == 0 ? 0.0 : 2.5);
+        if (minRough > 0) { s.rough = max(s.rough, minRough); s.coatRough = max(s.coatRough, minRough); }
         if (!aovSet && (hitFloor || s.glass <= 0.5)) {
             aovAlb = saturate(lerp(s.albedo, float3(1, 1, 1) * 0.8, s.metal * 0.5));
             aovN = s.N; aovSet = true;
@@ -2433,6 +2439,15 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
         // Glass: reflect or refract (Fresnel), rough glass blurs; dispersion bends each colour differently
         if (!hitFloor && s.glass > 0.001 && Rand(rng) < s.glass)
         {
+            if (minRough > 0) {
+                // bounced light: straight through, tinted (no caustics)
+                const float side = dot(rd, s.Ng) > 0 ? 1.0 : -1.0;
+                if (side < 0) thr *= s.glassCol;
+                ro = s.P + s.Ng * 1e-3 * side;
+                if (glassSteps < 8) { glassSteps++; bounce--; }
+                else if (bounce == bounces) { L += thr * Sky(rd); break; }
+                continue;
+            }
             const bool entering = dot(rd, s.Ng) < 0;
             float3 n = entering ? s.N : -s.N;
             float3 ng = entering ? s.Ng : -s.Ng;
@@ -2559,12 +2574,14 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             float3 F = F_Schlick(f0, VdotH);
             float3 wgt = F * G1(NdotV, k) * G1(NdotL, k) * VdotH / (NdotH * NdotV + 1e-5) * lerp(s.spec, 1.0, s.metal) * gOpts.x;
             thr *= wgt / pSpec;
+            minRough = max(minRough, s.rough);
         }
         else
         {
             nd = CosineSample(s.N, Rand(rng), Rand(rng));
             if (dot(nd, s.Ng) <= 0) break;
             thr *= s.albedo * (1.0 - s.metal) * (1.0 - Fv * 0.5) / (1.0 - pSpec);
+            minRough = max(minRough, 0.5);
         }
         if (bounce >= 2)
         {

@@ -765,6 +765,7 @@ void viewportWindow(App& app) {
         else if (app.settings.rayTraced && app.settings.mode == 0) {
             char buf[160];
             if (!app.renderer.rtError().empty()) snprintf(buf, sizeof(buf), "Ray tracing unavailable");
+            else if (app.renderer.rtPreparing()) snprintf(buf, sizeof(buf), "Preparing the ray tracer (first launch only)...");
             else snprintf(buf, sizeof(buf), "Ray traced  %d / %d samples%s", app.renderer.rtSampleCount(), app.settings.rtMaxSamples,
                           app.renderer.rtSampleCount() >= app.settings.rtMaxSamples ? "  (done)" : "");
             status = buf;

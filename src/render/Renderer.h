@@ -260,6 +260,9 @@ public:
     int rtSampleCount() const { return m_rtSamples; }
     bool rtAvailable() const { return m_rtOk; }
     const std::string& rtError() const { return m_rtError; }
+    bool rtPreparing() const;   // the ray tracer is still compiling (first launch after an update)
+    void rtWaitReady();         // exports: wait for it
+    void startRtCompile();
     double rtLastBuildMs = 0, rtLastSampleMs = 0;
     // Denoiser (Open Image Denoise): 0 off, 1 GPU (NVIDIA, else CPU), 2 CPU (high detail); quality 0 fast,
     // 1 balanced, 2 high; strength 0..1 (how much of the denoised image is shown over the noisy one)
