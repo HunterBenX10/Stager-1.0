@@ -493,7 +493,7 @@ static void detailsPanel(App& app) {
             const std::string none = "None (a prop or set piece)";
             const std::string cur = m.prop ? none : charName(std::max(0, m.owner));
             std::vector<int> targets = { app.selIndex };
-            if (app.multiKind == App::SelMesh) for (int k : app.multi) if (k != app.selIndex && k >= 0 && k < (int)sc.meshes.size()) targets.push_back(k);
+            if (app.multiKind == App::GroupMeshes) for (int k : app.multi) if (k != app.selIndex && k >= 0 && k < (int)sc.meshes.size()) targets.push_back(k);
             auto assign = [&](int o, bool prop) {
                 int skipped = 0;
                 for (int k : targets) {
@@ -522,6 +522,21 @@ static void detailsPanel(App& app) {
             helpMarker("Pick several meshes (Ctrl+click in the Scene list) to put them all in one character: clothes, hair, eyes, armour. The Rig builder fits its guides to them and binds them with the body.");
         }
         subHeading("Mesh settings");
+        {
+            // shading normals: smooth-looking without adding geometry (Maya Soften Edge / Blender Shade Smooth)
+            const int cur = m.normalAngle < 0 ? 0 : m.normalAngle >= 179.5f ? 1 : 2;
+            ImGui::TextUnformatted("Normals");
+            const char* nb[3] = { "As imported", "Soft", "Auto" };
+            for (int b = 0; b < 3; b++) {
+                if (b) ImGui::SameLine();
+                const bool on = cur == b;
+                if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+                if (ImGui::Button(nb[b])) m.normalAngle = b == 0 ? -1.0f : b == 1 ? 180.0f : 30.0f;
+                if (on) ImGui::PopStyleColor();
+            }
+            helpMarker("As imported: the file's own normals. Soft: smooth shading everywhere, like Maya's Soften Edge or Blender's Shade Smooth - no new geometry. Auto: smooth, but edges sharper than the angle stay hard.");
+            if (cur == 2) lSliderFloat("Hard above", &m.normalAngle, 1.0f, 179.0f, "%.0f deg");
+        }
         lSliderInt("Subdivision", &m.subdivLevel, 0, 2);
         {
             const char* modes[] = { "Catmull-Clark", "PN triangles", "Flat" };

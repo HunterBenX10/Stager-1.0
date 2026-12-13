@@ -246,6 +246,9 @@ struct Mesh {
     bool locked = false;                       // can't be selected in the viewport
 
     // Subdivision preview (Loop). The original mesh is kept so the level can change any time.
+    float normalAngle = -1;                    // shading normals: <0 as imported, 180 soft (Maya Soften Edge), else auto smooth up to this angle
+    float normalAngleApplied = -1;
+    std::vector<float> importNormals;          // the file's own normals (to go back to "as imported")
     int subdivLevel = 0;                       // wanted
     int subdivApplied = 0;                     // currently in vertices / indices
     int subdivMode = 0;                        // 0 Catmull-Clark (smooth), 1 PN triangles, 2 flat
@@ -385,6 +388,7 @@ public:
     int addTextureFromFile(const std::string& path, bool srgb, std::string& error);
     // Rebuilds a mesh at its subdivLevel (0-3). Returns false if it can't be subdivided (cloth).
     bool applySubdivision(int meshIndex);
+    void applyNormals(int meshIndex);          // normalAngle -> the shading normals (no new geometry)
     void clear();
 
     // Animation ------------------------------------------------------------

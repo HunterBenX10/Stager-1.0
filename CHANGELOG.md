@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Mesh settings > Normals: As imported / Soft / Auto. Soft shades the mesh smooth without subdividing it (Maya's Soften Edge, Blender's Shade Smooth); Auto keeps edges sharper than an angle hard (auto smooth). Saved with the scene; subdivision uses the new normals.
+- Character > "Part of" now applies to every picked mesh (Ctrl+click several), not just the last one clicked.
+
 - Rename characters (main and added) and lights, including the Key / Fill / Rim studio lights, in the Outliner: double-click, F2, or right-click > Rename (characters). Names are saved with the scene.
 - Roughness at or near 0 now gives the shiniest, smallest highlight instead of the highlight fading away (real-time and ray traced).
 

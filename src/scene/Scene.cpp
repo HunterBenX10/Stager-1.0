@@ -2461,6 +2461,67 @@ static void smoothNormals(std::vector<Vertex>& NV, const std::vector<uint32_t>& 
     }
 }
 
+// Shading normals without subdividing: averaged over the faces around each point (Maya's Soften Edge /
+// Blender's Shade Smooth), or only across edges flatter than an angle (auto smooth). Faces are weighted by
+// their corner angle, so long thin triangles don't pull the normal.
+void Scene::applyNormals(int meshIndex) {
+    if (meshIndex < 0 || meshIndex >= (int)meshes.size()) return;
+    Mesh& m = meshes[meshIndex];
+    std::vector<Vertex>& V = m.baseVertices.empty() ? m.vertices : m.baseVertices;
+    const std::vector<uint32_t>& I = m.baseVertices.empty() ? m.indices : m.baseIndices;
+    if (m.importNormals.size() != V.size() * 3) {
+        m.importNormals.resize(V.size() * 3);
+        for (size_t i = 0; i < V.size(); i++) for (int k = 0; k < 3; k++) m.importNormals[i * 3 + k] = V[i].nrm[k];
+    }
+    if (m.normalAngle < 0) {
+        for (size_t i = 0; i < V.size(); i++) for (int k = 0; k < 3; k++) V[i].nrm[k] = m.importNormals[i * 3 + k];
+    } else {
+        // points that share a position are one point (UV seams split vertices)
+        std::vector<uint32_t> pid(V.size());
+        std::unordered_map<uint64_t, uint32_t> map;
+        uint32_t next = 0;
+        for (size_t i = 0; i < V.size(); i++) {
+            int32_t q[3];
+            for (int k = 0; k < 3; k++) q[k] = (int32_t)std::lround(V[i].pos[k] * 1e5f);
+            uint64_t key = ((uint64_t)(uint32_t)q[0] * 73856093ull) ^ ((uint64_t)(uint32_t)q[1] * 19349663ull << 1) ^ ((uint64_t)(uint32_t)q[2] * 83492791ull << 2);
+            auto it = map.find(key);
+            if (it != map.end()) pid[i] = it->second; else { pid[i] = next; map[key] = next++; }
+        }
+        const size_t T = I.size() / 3;
+        std::vector<Vec3> fN(T);
+        std::vector<std::vector<std::pair<uint32_t, float>>> around(next);   // (face, corner weight) per point
+        for (size_t t = 0; t < T; t++) {
+            Vec3 p[3];
+            for (int k = 0; k < 3; k++) { const Vertex& v = V[I[t * 3 + k]]; p[k] = Vec3(v.pos[0], v.pos[1], v.pos[2]); }
+            Vec3 n = cross(p[1] - p[0], p[2] - p[0]);
+            const float l = length(n);
+            fN[t] = l > 1e-20f ? n * (1.0f / l) : Vec3(0, 0, 0);
+            for (int k = 0; k < 3; k++) {
+                Vec3 e1 = p[(k + 1) % 3] - p[k], e2 = p[(k + 2) % 3] - p[k];
+                const float l1 = length(e1), l2 = length(e2);
+                float ang = (l1 > 1e-20f && l2 > 1e-20f) ? std::acos(std::clamp(dot(e1, e2) / (l1 * l2), -1.0f, 1.0f)) : 0.0f;
+                around[pid[I[t * 3 + k]]].push_back({ (uint32_t)t, ang });
+            }
+        }
+        // each vertex's own faces (a split vertex on a hard edge belongs to one side)
+        std::vector<Vec3> own(V.size(), Vec3(0, 0, 0));
+        for (size_t t = 0; t < T; t++) for (int k = 0; k < 3; k++) own[I[t * 3 + k]] += fN[t];
+        const bool soft = m.normalAngle >= 179.5f;
+        const float cosLim = std::cos(std::clamp(m.normalAngle, 0.0f, 180.0f) * 3.14159265f / 180.0f);
+        for (size_t i = 0; i < V.size(); i++) {
+            Vec3 ref = length(own[i]) > 1e-20f ? normalize(own[i]) : Vec3(0, 1, 0);
+            Vec3 acc(0, 0, 0);
+            for (const auto& fw : around[pid[i]]) {
+                const Vec3& n = fN[fw.first];
+                if (soft || dot(n, ref) >= cosLim) acc += n * fw.second;
+            }
+            if (length(acc) > 1e-20f) { acc = normalize(acc); V[i].nrm[0] = acc.x; V[i].nrm[1] = acc.y; V[i].nrm[2] = acc.z; }
+        }
+    }
+    m.normalAngleApplied = m.normalAngle;
+    if (!m.baseVertices.empty()) m.subdivApplied = -1;   // rebuild the shown mesh from the new normals
+}
+
 bool Scene::applySubdivision(int meshIndex) {
     if (meshIndex < 0 || meshIndex >= (int)meshes.size()) return false;
     Mesh& m = meshes[meshIndex];

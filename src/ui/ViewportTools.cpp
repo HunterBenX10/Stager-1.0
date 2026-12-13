@@ -57,6 +57,10 @@ void syncSubdivision(App& app) {
     bool changed = false;
     for (int i = 0; i < (int)app.scene.meshes.size(); i++) {
         Mesh& m = app.scene.meshes[i];
+        if (m.normalAngle != m.normalAngleApplied) {
+            app.scene.applyNormals(i);
+            if (m.subdivApplied >= 0) { app.renderer.uploadMesh(app.scene, i); changed = true; }
+        }
         if (m.subdivLevel == m.subdivApplied && (m.subdivLevel == 0 || m.subdivMode == m.subdivModeApplied)) continue;
         app.scene.applySubdivision(i);
         app.renderer.uploadMesh(app.scene, i);
