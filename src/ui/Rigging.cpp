@@ -3397,6 +3397,21 @@ static void addControlPanel(App& app) {
 }
 
 // ---- The selected control: its look, then its attributes (IK / FK, foot roll, space, rotate order)
+// The IK control whose attributes a control shows (its own, its FK set's, its pole's, its hand switch's)
+static int attrIKOwner(int i) {
+    const RigControlX& x = rx(i);
+    if (x.kind == 1 || x.kind == 8) return i;
+    for (int k = 0; k < (int)g_rig.controls.size(); k++) { const RigControlX& o = rx(k); if ((o.kind == 1 || o.kind == 8) && (o.fk[0] == i || o.fk[1] == i || o.fk[2] == i || g_rig.controls[k].pole == i)) return k; }
+    if (x.kind == 9) return handSwitchIK(i);
+    return -1;
+}
+// Maya's Channel Box: an attribute changed with several controls picked changes on all of them (keyed too)
+static std::vector<int> attrOthers(int i) {
+    std::vector<int> o;
+    for (int m : g_rigMulti) if (m != i && m >= 0 && m < (int)g_rig.controls.size() && std::find(o.begin(), o.end(), m) == o.end()) o.push_back(m);
+    return o;
+}
+
 void rigControlProperties(App& app) {
     Scene& sc = app.scene;
     if (g_rig.sel < 0 || g_rig.sel >= (int)g_rig.controls.size()) return;
@@ -3405,6 +3420,25 @@ void rigControlProperties(App& app) {
     RigControlX& x = rx(i);
     RigLook& lk = rigLook(i);
     lInputText("Name", c.name, sizeof(c.name));
+    // the look: what changes here changes on every picked control
+    const RigControl cBefore = c;
+    const RigLook lkBefore = lk;
+    struct LookSync { App& a; int i; RigControl& c; RigLook& lk; const RigControl& cb; const RigLook& lb;
+        ~LookSync() {
+            for (int m : attrOthers(i)) {
+                RigControl& o = g_rig.controls[m]; RigLook& ol = rigLook(m);
+                if (c.shape != cb.shape && c.shape != 11) o.shape = c.shape;
+                if (c.axis != cb.axis) o.axis = c.axis;
+                if (c.size != cb.size && cb.size > 0) o.size *= c.size / cb.size;   // each keeps its own size, scaled alike
+                if (std::memcmp(c.color, cb.color, sizeof(c.color)) != 0) std::memcpy(o.color, c.color, sizeof(c.color));
+                if (c.visible != cb.visible) o.visible = c.visible;
+                if (lk.opacity != lb.opacity) ol.opacity = lk.opacity;
+                if (lk.width != lb.width) ol.width = lk.width;
+                if (lk.xray != lb.xray) ol.xray = lk.xray;
+                for (int k = 0; k < 3; k++) { if (lk.rot[k] != lb.rot[k]) ol.rot[k] = lk.rot[k]; if (lk.scl[k] != lb.scl[k]) ol.scl[k] = lk.scl[k]; }
+            }
+        } } lookSync{ app, i, c, lk, cBefore, lkBefore };
+    if (!attrOthers(i).empty()) ImGui::TextDisabled("%d controls picked: changes apply to all of them", (int)attrOthers(i).size() + 1);
     subHeading("Look");
     const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle", "Curve (drawn)", "Arrow", "Custom (CVs)" };
     {
@@ -3463,7 +3497,17 @@ void rigControlProperties(App& app) {
     subHeading("Attributes");
     if (x.kind == 9) {
         auto handAttr = [&](const char* label, const char* chan, float* v) {
-            if (lSliderFloatR(label, v, 0.0f, -10.0f, 10.0f, "%.1f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(i) + "." + chan, app.time); }
+            if (lSliderFloatR(label, v, 0.0f, -10.0f, 10.0f, "%.1f")) {
+                app.timeJumped = true;
+                if (app.autoKey) setKey(app, "ctrl:" + std::to_string(i) + "." + chan, app.time);
+                // both hands (every picked hand control) at once
+                const size_t off = (size_t)((char*)v - (char*)&lk);
+                for (int m : attrOthers(i)) {
+                    if (rx(m).kind != 9) continue;
+                    *(float*)((char*)&rigLook(m) + off) = *v;
+                    if (app.autoKey) setKey(app, "ctrl:" + std::to_string(m) + "." + chan, app.time);
+                }
+            }
         };
         handAttr("Fist", "fist", &lk.fist);
         handAttr("Cup", "cup", &lk.cup);
@@ -3478,8 +3522,11 @@ void rigControlProperties(App& app) {
             ImGui::TreePop();
         }
         bool flip = lk.flipCurl != 0;
-        if (lCheckbox("Curl the other way", &flip)) { lk.flipCurl = flip ? 1 : 0; app.timeJumped = true; }
+        if (lCheckbox("Curl the other way", &flip)) { lk.flipCurl = flip ? 1 : 0; app.timeJumped = true; for (int m : attrOthers(i)) if (rx(m).kind == 9) rigLook(m).flipCurl = lk.flipCurl; }
     }
+    std::vector<int> ikOthers;
+    for (int m : attrOthers(i)) { const int o = attrIKOwner(m); if (o >= 0 && o != ik && std::find(ikOthers.begin(), ikOthers.end(), o) == ikOthers.end()) ikOthers.push_back(o); }
+    auto keyIK = [&](int k, const char* chan) { if (app.autoKey) setKey(app, "ctrl:" + std::to_string(k) + "." + chan, app.time); };
     if (ik >= 0) {
         RigControlX& kx = rx(ik);
         // a switch, like the IK/FK attribute on a Maya rig's settings control
@@ -3495,29 +3542,35 @@ void rigControlProperties(App& app) {
         // the set not in use hides, so the selection moves to the matching control of the other set
         if (modeBtn("FK", !isIK) && isIK) {
             rbMatchFKtoIK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time);
+            for (int o : ikOthers) if (rx(o).ikfk >= 0.5f) { rbMatchFKtoIK(app, o); keyIK(o, "ikfk"); }
             if ((i == ik || i == g_rig.controls[ik].pole) && kx.fk[2] >= 0) g_rig.sel = kx.fk[2];
         }
         ImGui::SameLine();
         if (modeBtn("IK", isIK) && !isIK) {
             rbMatchIKtoFK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time);
+            for (int o : ikOthers) if (rx(o).ikfk < 0.5f) { rbMatchIKtoFK(app, o); keyIK(o, "ikfk"); }
             if (i != ik && x.kind != 9) g_rig.sel = ik;
         }
         g_labelPending = false;
         helpMarker("Switching keeps the pose; the other set's controls hide.");
-        if (lSliderFloat("IK / FK blend", &kx.ikfk, 0.0f, 1.0f, kx.ikfk >= 0.999f ? "IK" : kx.ikfk <= 0.001f ? "FK" : "%.2f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); }
+        if (lSliderFloat("IK / FK blend", &kx.ikfk, 0.0f, 1.0f, kx.ikfk >= 0.999f ? "IK" : kx.ikfk <= 0.001f ? "FK" : "%.2f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); for (int o : ikOthers) { rx(o).ikfk = kx.ikfk; keyIK(o, "ikfk"); } }
         {
             RigLook& il = rigLook(ik);
             bool st = il.stretch != 0;
-            if (lCheckbox("Stretchy", &st)) { il.stretch = st ? 1 : 0; app.timeJumped = true; }
-            if (lSliderFloatR("Upper length", &il.upperLen, 1.0f, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".upperLen", app.time); }
-            if (lSliderFloatR("Lower length", &il.lowerLen, 1.0f, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".lowerLen", app.time); }
+            if (lCheckbox("Stretchy", &st)) { il.stretch = st ? 1 : 0; app.timeJumped = true; for (int o : ikOthers) rigLook(o).stretch = il.stretch; }
+            if (lSliderFloatR("Upper length", &il.upperLen, 1.0f, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".upperLen", app.time); for (int o : ikOthers) { rigLook(o).upperLen = il.upperLen; keyIK(o, "upperLen"); } }
+            if (lSliderFloatR("Lower length", &il.lowerLen, 1.0f, 0.5f, 2.0f, "%.2fx")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".lowerLen", app.time); for (int o : ikOthers) { rigLook(o).lowerLen = il.lowerLen; keyIK(o, "lowerLen"); } }
         }
         if (kx.kind == 8) {
-            if (lSliderFloatR("Foot roll", &kx.roll, 0.0f, -60.0f, 90.0f, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".roll", app.time); }
+            if (lSliderFloatR("Foot roll", &kx.roll, 0.0f, -60.0f, 90.0f, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".roll", app.time); for (int o : ikOthers) if (rx(o).kind == 8) { rx(o).roll = kx.roll; keyIK(o, "roll"); } }
             helpMarker("Like a Maya reverse foot: 0-30 rolls onto the ball (heel up, toes planted - a foot peel), 30-60 hands over to the tip of the toes, past 60 up on the tip; negative rocks back on the heel. Ball / Toe / Heel roll add on top.");
             RigLook& fl = rigLook(ik);
             auto footAttr = [&](const char* label, const char* chan, float* v, float lo, float hi) {
-                if (lSliderFloatR(label, v, 0.0f, lo, hi, "%.0f deg")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + "." + chan, app.time); }
+                if (lSliderFloatR(label, v, 0.0f, lo, hi, "%.0f deg")) {
+                    app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + "." + chan, app.time);
+                    const size_t off = (size_t)((char*)v - (char*)&fl);
+                    for (int o : ikOthers) if (rx(o).kind == 8) { *(float*)((char*)&rigLook(o) + off) = *v; keyIK(o, chan); }
+                }
             };
             footAttr("Ball roll", "ballRoll", &fl.spare2[0], -30.0f, 90.0f);
             footAttr("Toe roll", "toeRoll", &fl.spare2[1], 0.0f, 90.0f);
@@ -3581,10 +3634,16 @@ void rigControlProperties(App& app) {
         lCombo("Constraint", &c.con, cons, 4);
     }
     if (c.joint >= 0 && c.joint < (int)sc.nodeNames.size()) { leftLabel("Joint"); ImGui::TextDisabled("%s", sc.nodeNames[c.joint].c_str()); g_labelPending = false; }
-    if (ImGui::Button("Zero")) { c.local = c.bindLocal; rigControlWorlds(); app.timeJumped = true; }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Back to where it was built (Maya: zero out)");
+    if (ImGui::Button("Zero")) {
+        // every picked control back to where it was built (and keyed there with Auto key)
+        std::vector<int> all = attrOthers(i); all.push_back(i);
+        for (int m : all) g_rig.controls[m].local = g_rig.controls[m].bindLocal;
+        rigControlWorlds(); app.timeJumped = true;
+        if (app.autoKey) for (int m : all) keyObject(app, "ctrl:" + std::to_string(m), -1);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Every picked control back to where it was built (Maya: zero out)");
     ImGui::SameLine();
-    if (ImGui::Button("Key (S)")) keyObject(app, "ctrl:" + std::to_string(i), -1);
+    if (ImGui::Button("Key (S)")) { keyObject(app, "ctrl:" + std::to_string(i), -1); for (int m : attrOthers(i)) keyObject(app, "ctrl:" + std::to_string(m), -1); }
     ImGui::SameLine();
     if (ImGui::Button("Delete")) { deleteControl(i); app.timeJumped = true; }
 }

@@ -1241,7 +1241,10 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         m_ctx->PSSetShaderResources(11, 1, &nullSRV);
         // Ink lines over the ray-traced image: a depth-only pass of the meshes, then the same
         // inverted-hull outlines as real time, hidden where something is in front.
-        if (s.outline && s.outlineEverywhere && s.outlineWidth > 0.0f && s.wireframe != 2) {
+        // (the depth pass also hides the rig controls behind the meshes, as in real time)
+        const bool rtInk = s.outline && s.outlineEverywhere && s.outlineWidth > 0.0f && s.wireframe != 2;
+        const bool rtCtrlDepth = extras.overlay && !extras.overlay->empty() && s.wireframe != 2;
+        if (rtInk || rtCtrlDepth) {
             if (!rt.depth1) {
                 D3D11_TEXTURE2D_DESC td = {};
                 td.Width = rt.width; td.Height = rt.height; td.MipLevels = td.ArraySize = 1;
@@ -1260,10 +1263,12 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
                 m_ctx->PSSetShader(nullptr, nullptr, 0);
                 drawMeshes(scene, s, Pass::Depth);
                 m_ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
-                m_ctx->RSSetState(m_rsFront);
-                m_ctx->VSSetShader(m_vsOutline, nullptr, 0);
-                m_ctx->PSSetShader(m_psOutline, nullptr, 0);
-                drawMeshes(scene, s, Pass::Outline);
+                if (rtInk) {
+                    m_ctx->RSSetState(m_rsFront);
+                    m_ctx->VSSetShader(m_vsOutline, nullptr, 0);
+                    m_ctx->PSSetShader(m_psOutline, nullptr, 0);
+                    drawMeshes(scene, s, Pass::Outline);
+                }
                 m_ctx->OMSetRenderTargets(1, &rtv, nullptr);
                 m_ctx->OMSetDepthStencilState(m_dsOff, 0);
                 m_ctx->RSSetState(m_rsNone);
@@ -1426,7 +1431,14 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
                 m_ctx->RSSetState(m_rsNone);
                 m_ctx->VSSetShader(m_vsGrid, nullptr, 0);
                 m_ctx->PSSetShader(m_psLines, nullptr, 0);
-                if (nA) { m_ctx->OMSetDepthStencilState(rayTraced ? m_dsOff : m_dsRead, 0); m_ctx->Draw((UINT)nA, 0); }
+                if (nA) {
+                    // ray traced: tested against the depth-only pass of the meshes
+                    const bool rtDepth = rayTraced && rt.depth1DSV && s.wireframe != 2;
+                    if (rtDepth) { ID3D11RenderTargetView* crt = rt.colorRTV; m_ctx->OMSetRenderTargets(1, &crt, rt.depth1DSV); }
+                    m_ctx->OMSetDepthStencilState(rayTraced && !rtDepth ? m_dsOff : m_dsRead, 0);
+                    m_ctx->Draw((UINT)nA, 0);
+                    if (rtDepth) { ID3D11RenderTargetView* crt = rt.colorRTV; m_ctx->OMSetRenderTargets(1, &crt, nullptr); }
+                }
                 if (nB) { m_ctx->OMSetDepthStencilState(m_dsOff, 0); m_ctx->Draw((UINT)nB, (UINT)nA); }
             }
         }

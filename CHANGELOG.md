@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Rig controls hide behind the meshes in the ray traced view too (they were all drawn through the body there); poles, feet and picked controls still show through.
+- Several controls picked (Maya's Channel Box): attributes change on all of them and are keyed on each - hand Fist / Cup / Spread / Relax / finger curls, IK / FK switch and blend, stretch and lengths, foot roll and the rest; look settings (shape, size, colour, opacity, thickness) too. Zero and Key act on every picked control.
+
 - Rig builder: Modules is a bold section like the others; module boxes have a visible edge and modules that are off are greyed out.
 
 - Rig builder, its own skeleton: "Rebind skin" (on) - Rebuild rig rebinds the skin itself (heat map, clothes copy the body) instead of a separate button; off keeps the file's skin and your painted weights.
