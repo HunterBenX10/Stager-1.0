@@ -32,7 +32,7 @@ void applyMaterialPreset(Material& m, int p) {
     case 8:
         // the tear film round the eye (a shell over the whole eyeball): clear, thin, water's IOR - it only adds the
         // wet reflections and catch-lights; the eyeball under it shows straight through
-        m.transmission = 1.0f; m.ior = 1.333f; m.roughness = 0.0f; m.specular = 1.0f; m.thinGlass = true; m.glassDepth = 0.001f;
+        m.transmission = 1.0f; m.ior = 1.333f; m.roughness = 0.0f; m.specular = 1.6f; m.dispersion = 0.0f; m.thinGlass = true; m.glassDepth = 0.001f;
         m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f; m.doubleSided = true; break;
     case 16: m.roughness = 0.05f; m.coat = 1.0f; m.coatRoughness = 0.02f; m.specular = 1.2f; break;   // a glossy, wet-looking opaque eyeball
     case 9: m.roughness = 0.85f; m.specular = 0.2f; m.sheen = 1.0f; m.sheenRoughness = 0.3f; break;
@@ -43,7 +43,7 @@ void applyMaterialPreset(Material& m, int p) {
     case 15:
         // the clear dome over the iris: thin glass at the cornea's IOR, glossy, so the iris shows and the
         // lights make crisp catch-lights
-        m.transmission = 1.0f; m.ior = 1.376f; m.roughness = 0.0f; m.specular = 1.0f; m.thinGlass = true; m.glassDepth = 0.003f;
+        m.transmission = 1.0f; m.ior = 1.376f; m.roughness = 0.0f; m.specular = 1.6f; m.dispersion = 0.0f; m.thinGlass = true; m.glassDepth = 0.003f;
         m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f; m.doubleSided = true; break;
     case 14: m.transmission = 1.0f; m.ior = 1.33f; m.roughness = 0.05f; m.glassTint[0] = 0.85f; m.glassTint[1] = 0.95f; m.glassTint[2] = 1.0f; m.doubleSided = true; break;
     default: break;
@@ -340,6 +340,7 @@ static void materialEditor(App& app, Material& m) {
                 textureSlot(app, m, "Metalness Map", TexMetallic, false, "Greyscale metal mask (white = metal)");
                 lSliderFloat("Metalness", &m.metallic, 0.0f, 1.0f);
                 lSliderFloat("Specular", &m.specular, 0.0f, 2.0f);
+                if (m.transmission > 0.001f) helpMarker("On glass (Transmission): how strongly it reflects. 1 = what its IOR gives; 1.5-2 for a wet, glossy cornea.");
             } else {
                 if (lSliderFloat("Index", &m.reflectiveIndex, 1.0f, 3.0f, "%.3f")) applyReflectiveIndex(m);
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Water 1.33  Skin 1.4  Glass 1.5  Diamond 2.42");

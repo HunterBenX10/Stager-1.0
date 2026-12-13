@@ -1089,7 +1089,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             b.b += gBehind.SampleLevel(gLinear, suv - bend * (1.0 + d) + j, 0).b;
         }
         b *= 0.25 * gGlassCol.rgb;
-        float f0 = pow((gGlass.y - 1.0) / (gGlass.y + 1.0), 2.0);
+        float f0 = saturate(pow((gGlass.y - 1.0) / (gGlass.y + 1.0), 2.0) * specAmt * specAmt);   // Specular: glass reflection strength
         float F = f0 + (1.0 - f0) * pow(1.0 - saturate(abs(dot(N, V))), 5.0);
         if (gGlassCol.w <= 1e-5) F = 2 * F / (1 + F);   // a thin shell reflects from both faces
         // what's behind, through the glass, plus the glass's own reflections and highlights on top (outC)
@@ -2472,7 +2472,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             // refract path below, which never sees a light on its own
             if (entering) {
                 Surface sp = s;
-                sp.albedo = 0; sp.metal = 0; sp.spec = 1; sp.sss = 0; sp.trans = 0; sp.sheen = 0; sp.coat = 0; sp.film = 0; sp.aniso = 0; sp.glint = 0;
+                sp.albedo = 0; sp.metal = 0; sp.spec = s.spec; sp.sss = 0; sp.trans = 0; sp.sheen = 0; sp.coat = 0; sp.film = 0; sp.aniso = 0; sp.glint = 0;
                 sp.ior = ior;
                 float3 hl = thr * DirectLighting(sp, -rd, rng);
                 // seen after a bounce (the floor's light reaching it at random), a mirror-sharp highlight is a
@@ -2492,6 +2492,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
                 }
                 float ci = saturate(dot(-rd, Ht));
                 float r0 = (ior - 1) / (ior + 1); r0 *= r0;
+                r0 = saturate(r0 * s.spec * s.spec);   // Reflectivity > Specular: how strongly the glass reflects (Marmoset-style)
                 float Fs = r0 + (1 - r0) * pow(1 - ci, 5);
                 Fs = 2 * Fs / (1 + Fs);   // both faces of the shell
                 float3 nd;
@@ -2524,6 +2525,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
                 float cosT = sqrt(1 - sin2T);
                 float rs = (eta * cosI - cosT) / (eta * cosI + cosT), rp = (cosI - eta * cosT) / (cosI + eta * cosT);
                 F = saturate(0.5 * (rs * rs + rp * rp));
+                F = saturate(F * s.spec * s.spec);   // Specular: stronger / weaker reflection (1 = as the IOR gives)
             }
             float3 nd;
             if (Rand(rng) < F) { nd = reflect(rd, H); if (dot(nd, ng) <= 0) nd = reflect(rd, ng); }

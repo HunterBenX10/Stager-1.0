@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Glass / transmission: Reflectivity > Specular now sets how strongly glass reflects (1 = what its IOR gives, 2 = 4x), in real time and ray traced, as on a Marmoset cornea - before, glass reflected by its IOR only and Specular did nothing. The eye cornea and wet layer presets use 1.6 (wet and glossy) and no dispersion.
+
 - Normals (As imported / Soft / Auto) for many meshes at once: on the character (all its meshes), on a group, and on every picked mesh - shading only, no subdivision.
 - Pivot: Insert toggles pivot editing (as in Maya; holding D still works); Center pivot puts it in the middle of the mesh (Reset puts it back on the mesh's origin).
 - UV Editor: Layout > Arrange: Pack / Along U (one row) / Along V (one column). Pin / Unpin / Unpin all / Invert pins (also on the right-click menu): Unfold and Optimize leave pinned UVs where they are; pins show blue. Optimize keeps borders (on: borders stay, off: they relax too).
