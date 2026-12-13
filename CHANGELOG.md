@@ -2,6 +2,10 @@
 
 ## 1.1 - 2026-12-06
 
+- Normals (As imported / Soft / Auto) for many meshes at once: on the character (all its meshes), on a group, and on every picked mesh - shading only, no subdivision.
+- Pivot: Insert toggles pivot editing (as in Maya; holding D still works); Center pivot puts it in the middle of the mesh (Reset puts it back on the mesh's origin).
+- UV Editor: Layout > Arrange: Pack / Along U (one row) / Along V (one column). Pin / Unpin / Unpin all / Invert pins (also on the right-click menu): Unfold and Optimize leave pinned UVs where they are; pins show blue. Optimize keeps borders (on: borders stay, off: they relax too).
+
 - Graph Editor: with several rig controls picked (box select, Ctrl+A), every one's curves are listed and drawn, under a heading per control - not just the last one clicked.
 
 - Leaner rigging UI. Rig builder: Character, Rig, guide buttons, Edit guides / Symmetry, Modules (with Bendy limbs inside), then Build / Remove side by side; guide extras fold under "Guide options", and skin / controls / templates settings under "Build options". The Controls and Animation sections are one "Animate" section (mocap and inbetweening folded); Quick auto-rig and Delete all rigs are gone (the Rig builder's Controls option and Remove cover them). A picked control shows its attributes first, its Look folded (shape transform folded inside). Outliner rows drop the grey type tags (the icon says it), keeping Viewing / Cloth / Reference.

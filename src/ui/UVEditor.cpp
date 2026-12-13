@@ -28,6 +28,9 @@ static float g_uvTexel = 512.0f;
  static int g_uvMapSize = 2048;
 
 static int g_uvRelaxIters = 20;
+static bool g_uvFixBorders = true;      // Optimize keeps shell borders where they are
+static std::set<mdl::UVPin> g_uvPins;   // pinned UVs: Unfold and Optimize don't move them (Maya: Pin UVs)
+static int g_uvPinMesh = -1;
 
 // the faces a UV command works on: what's selected in the UV editor (or the whole mesh)
 static std::set<int> uvOpFaces() {
@@ -105,9 +108,31 @@ void uvShelfOp(App& app, int op) {
     mdl::EditMesh& em = g_ms.em;
     static const char* names[] = { "", "Planar X", "Planar Y", "Planar Z", "Cylindrical", "Spherical", "Automatic", "Unfold", "Layout", "Normalize",
                                    "Rotate 90", "Flip U", "Flip V", "Cut UVs", "Sew UVs", "Texel density", "Orient shells", "Relax UVs", "Rotate -90",
-                                   "Align min U", "Align max U", "Align min V", "Align max V", "Straighten U", "Straighten V" };
+                                   "Align min U", "Align max U", "Align min V", "Align max V", "Straighten U", "Straighten V",
+                                   "Pin UVs", "Unpin UVs", "Unpin all", "Invert pins" };
     if (op <= 0 || op >= (int)(sizeof(names) / sizeof(names[0]))) return;
     const std::set<int> faces = uvOpFaces();
+    if (g_uvPinMesh != g_ms.mesh) { g_uvPins.clear(); g_uvPinMesh = g_ms.mesh; }
+    if (op >= 25 && op <= 28) {
+        // pins: the picked UVs (or every UV of the picked faces)
+        std::set<std::pair<int, int>> sel = uvDragCorners();
+        if (sel.empty()) for (int f : faces) for (int k = 0; k < (int)em.F[f].c.size(); k++) sel.insert({ f, k });
+        auto keyOf = [&](const std::pair<int, int>& s) { const mdl::Corner& c = em.F[s.first].c[s.second]; return mdl::uvPinKey(c.p, c.uv); };
+        if (op == 25) for (auto& q : sel) g_uvPins.insert(keyOf(q));
+        else if (op == 26) for (auto& q : sel) g_uvPins.erase(keyOf(q));
+        else if (op == 27) g_uvPins.clear();
+        else {
+            std::set<mdl::UVPin> all;
+            for (int f : faces) for (const mdl::Corner& c : em.F[f].c) all.insert(mdl::uvPinKey(c.p, c.uv));
+            std::set<mdl::UVPin> inv;
+            for (const auto& k : all) if (!g_uvPins.count(k)) inv.insert(k);
+            for (const auto& k : g_uvPins) if (!all.count(k)) inv.insert(k);
+            g_uvPins.swap(inv);
+        }
+        char b[64]; snprintf(b, sizeof(b), "%s (%d pinned)", names[op], (int)g_uvPins.size());
+        showToast(app, b);
+        return;
+    }
     pushGeoUndo(app, g_ms.mesh, names[op]);
     auto xform = [&](const std::function<void(float&, float&, float, float)>& fn) {
         std::set<std::pair<int, int>> sel = uvDragCorners();
@@ -122,9 +147,9 @@ void uvShelfOp(App& app, int op) {
     case 1: case 2: case 3: mdl::planarUV(em, faces, op - 1); break;
     case 4: mdl::cylindricalUV(em, faces); break;
     case 5: mdl::sphericalUV(em, faces); break;
-    case 6: mdl::automaticUV(em, faces); mdl::layoutUVEx(em, faces, g_uvLayout.shellPad, g_uvLayout.tilePad, g_uvLayout.rotate, g_uvLayout.tileU, g_uvLayout.tileV, !g_uvLayout.equalDensity); break;
-    case 7: mdl::relaxUV(em, uvShellFaces(faces), 120); break;
-    case 8: mdl::layoutUVEx(em, uvShellFaces(faces), g_uvLayout.shellPad, g_uvLayout.tilePad, g_uvLayout.rotate, g_uvLayout.tileU, g_uvLayout.tileV, !g_uvLayout.equalDensity); break;
+    case 6: mdl::automaticUV(em, faces); mdl::layoutUVEx(em, faces, g_uvLayout.shellPad, g_uvLayout.tilePad, g_uvLayout.rotate, g_uvLayout.tileU, g_uvLayout.tileV, !g_uvLayout.equalDensity, g_uvLayout.arrange); break;
+    case 7: mdl::relaxUV(em, uvShellFaces(faces), 120, &g_uvPins); break;
+    case 8: mdl::layoutUVEx(em, uvShellFaces(faces), g_uvLayout.shellPad, g_uvLayout.tilePad, g_uvLayout.rotate, g_uvLayout.tileU, g_uvLayout.tileV, !g_uvLayout.equalDensity, g_uvLayout.arrange); g_uvPins.clear(); break;
     case 9: {
         float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
         for (int i : faces) for (auto& c : em.F[i].c) { x0 = std::min(x0, c.uv[0]); y0 = std::min(y0, c.uv[1]); x1 = std::max(x1, c.uv[0]); y1 = std::max(y1, c.uv[1]); }
@@ -140,7 +165,7 @@ void uvShelfOp(App& app, int op) {
     case 14: { int n = mdl::sewUVEdges(em, uvOpEdges()); msg = n ? "Sewn" : "Select border edges between two shells"; break; }
     case 15: mdl::setTexelDensity(em, uvShellFaces(faces), g_uvTexel, uvMapSizeFor(app)); break;
     case 16: mdl::orientShells(em, uvShellFaces(faces)); break;
-    case 17: mdl::relaxUV(em, faces, g_uvRelaxIters); break;
+    case 17: mdl::relaxUV(em, faces, g_uvRelaxIters, &g_uvPins, g_uvFixBorders); break;
     case 19: case 20: case 21: case 22: case 23: case 24: {
         std::set<std::pair<int, int>> sel = uvDragCorners();
         if (sel.empty()) { msg = "Select UVs to align"; break; }
@@ -173,6 +198,8 @@ static void uvContextMenu(App& app) {
     ImGui::Separator();
     if (ImGui::MenuItem("Unfold")) uvShelfOp(app, 7);
     if (ImGui::MenuItem("Optimize (relax)")) uvShelfOp(app, 17);
+    if (ImGui::MenuItem("Pin UVs")) uvShelfOp(app, 25);
+    if (ImGui::MenuItem("Unpin UVs")) uvShelfOp(app, 26);
     if (ImGui::MenuItem("Layout")) uvShelfOp(app, 8);
     if (ImGui::MenuItem("Orient shells")) uvShelfOp(app, 16);
     if (ImGui::MenuItem("Normalize")) uvShelfOp(app, 9);
@@ -242,6 +269,16 @@ static void uvToolkit(App& app) {
         TileRow r;
         tile(r, 7, TI_Unfold, "Unfold", "Unfold the shells (relax inside their borders)"); tile(r, 17, TI_Relax, "Optimize", "Relax the selection a little");
         ImGui::SetNextItemWidth(-1); ImGui::SliderInt("##relaxit", &g_uvRelaxIters, 1, 200, "optimize: %d passes");
+        ImGui::Checkbox("Optimize keeps borders", &g_uvFixBorders);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: shell borders stay put, the inside evens out. Off: the borders relax too (the shell can shrink).");
+        // pins (Maya: Pin / Unpin UVs): Unfold and Optimize leave them where they are
+        const float w4 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3) / 4;
+        if (ImGui::Button("Pin", ImVec2(w4, 0))) uvShelfOp(app, 25);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pin the picked UVs (or the picked faces' UVs): Unfold and Optimize won't move them. Shown blue.");
+        ImGui::SameLine(); if (ImGui::Button("Unpin", ImVec2(w4, 0))) uvShelfOp(app, 26);
+        ImGui::SameLine(); if (ImGui::Button("Unpin all", ImVec2(w4, 0))) uvShelfOp(app, 27);
+        ImGui::SameLine(); if (ImGui::Button("Invert", ImVec2(w4, 0))) uvShelfOp(app, 28);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pinned <-> unpinned, over the picked faces");
         endSection();
     }
     if (beginSection("Align and rotate")) {
@@ -259,6 +296,20 @@ static void uvToolkit(App& app) {
         tile(r, 9, TI_Normalize, "Normalize", "Scale the selection to fill 0-1");
         lSliderFloat("Shell padding", &g_uvLayout.shellPad, 0.0f, 0.1f, "%.3f");
         lSliderFloat("Tile padding", &g_uvLayout.tilePad, 0.0f, 0.1f, "%.3f");
+        {
+            leftLabel("Arrange");
+            const char* ar[3] = { "Pack", "Along U", "Along V" };
+            const float w3 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+            for (int b = 0; b < 3; b++) {
+                if (b) ImGui::SameLine();
+                const bool on = g_uvLayout.arrange == b;
+                if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+                if (ImGui::Button(ar[b], ImVec2(w3, 0))) g_uvLayout.arrange = b;
+                if (on) ImGui::PopStyleColor();
+            }
+            g_labelPending = false;
+            helpMarker("Pack: shells fill the tile both ways. Along U: one row, side by side. Along V: one column, stacked.");
+        }
         lCheckbox("Rotate shells", &g_uvLayout.rotate);
         lCheckbox("Equal texel density", &g_uvLayout.equalDensity);
         helpMarker("On: shells are sized by their real (3D) size first, so every part gets the same detail. Off: they keep the size they have.");
@@ -418,6 +469,10 @@ void uvEditorWindow(App& app) {
         ImVec2 q = toS(em.F[s.first].c[s.second].uv[0], em.F[s.first].c[s.second].uv[1]);
         dl->AddRectFilled(ImVec2(q.x - 3, q.y - 3), ImVec2(q.x + 3, q.y + 3), IM_COL32(255, 150, 30, 255));
     }
+    // pinned UVs: blue
+    if (!g_uvPins.empty() && g_uvPinMesh == g_ms.mesh)
+        for (int f = 0; f < nF; f++) for (const auto& c : em.F[f].c)
+            if (g_uvPins.count(mdl::uvPinKey(c.p, c.uv))) { ImVec2 q = toS(c.uv[0], c.uv[1]); dl->AddCircleFilled(q, 3.5f, IM_COL32(70, 150, 255, 255)); }
     const ImVec2 mp = io.MousePos;
     // keys
     if (hovered && !io.WantTextInput) {

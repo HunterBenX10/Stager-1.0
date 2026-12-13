@@ -417,10 +417,41 @@ static void transformFields(App& app) {
     }
 }
 
+// Shading normals for one or many meshes (Maya: Soften / Harden Edge; Blender: Shade Smooth / Auto Smooth) -
+// smooth-looking without adding geometry, unlike subdivision
+static void normalsButtons(App& app, const std::vector<int>& ms) {
+    Scene& sc = app.scene;
+    if (ms.empty()) return;
+    const Mesh& m0 = sc.meshes[ms[0]];
+    const int cur = m0.normalAngle < 0 ? 0 : m0.normalAngle >= 179.5f ? 1 : 2;
+    leftLabel(ms.size() > 1 ? "Normals (all)" : "Normals");
+    const char* nb[3] = { "As imported", "Soft", "Auto" };
+    const float w3 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+    for (int b = 0; b < 3; b++) {
+        if (b) ImGui::SameLine();
+        const bool on = cur == b;
+        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        if (ImGui::Button(nb[b], ImVec2(w3, 0))) for (int k : ms) sc.meshes[k].normalAngle = b == 0 ? -1.0f : b == 1 ? 180.0f : 30.0f;
+        if (on) ImGui::PopStyleColor();
+    }
+    g_labelPending = false;
+    helpMarker("Shading only - no new triangles (subdivision adds them).\nAs imported: the file's normals. Soft: smooth everywhere (Maya Soften Edge / Blender Shade Smooth).\nAuto: smooth, but edges sharper than the angle stay hard.");
+    if (cur == 2) { float a = m0.normalAngle; if (lSliderFloat("Hard above", &a, 1.0f, 179.0f, "%.0f deg")) for (int k : ms) sc.meshes[k].normalAngle = a; }
+}
+
 static void pivotFields(App& app) {
     if (app.selKind != App::SelMesh && app.selKind != App::SelCharacter && app.selKind != App::SelSnapshot) return;
     leftLabel("Pivot");
-    if (ImGui::Checkbox("Edit (hold D)", &app.pivotMode)) {}
+    if (ImGui::Checkbox("Edit (D / Insert)", &app.pivotMode)) {}
+    ImGui::SameLine();
+    if (app.selKind == App::SelMesh && ImGui::SmallButton("Center##pivot")) {
+        // Maya: Modify > Center Pivot - the middle of the mesh's bounds
+        const Mesh& m = app.scene.meshes[app.selIndex];
+        Vec3 lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
+        for (const Vertex& v : m.vertices) { lo = Vec3(std::min(lo.x, v.pos[0]), std::min(lo.y, v.pos[1]), std::min(lo.z, v.pos[2])); hi = Vec3(std::max(hi.x, v.pos[0]), std::max(hi.y, v.pos[1]), std::max(hi.z, v.pos[2])); }
+        if (!m.vertices.empty()) app.scene.meshes[app.selIndex].pivotOffset = (lo + hi) * 0.5f;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pivot to the middle of the mesh (Maya: Center Pivot)");
     ImGui::SameLine();
     if (ImGui::SmallButton("Reset##pivot")) {
         if (app.selKind == App::SelMesh) app.scene.meshes[app.selIndex].pivotOffset = Vec3(0, 0, 0);
@@ -453,6 +484,11 @@ static void detailsPanel(App& app) {
     case App::SelCharacter: {
         transformFields(app);
         pivotFields(app);
+        {
+            std::vector<int> ms;
+            for (int k = 0; k < (int)sc.meshes.size(); k++) if (!sc.meshes[k].deleted && std::max(0, sc.meshes[k].owner) == 0 && !sc.meshes[k].prop) ms.push_back(k);
+            normalsButtons(app, ms);
+        }
         int level = 0;
         for (const Mesh& m : sc.meshes) level = std::max(level, m.subdivLevel);
         if (lSliderInt("Subdivision (all)", &level, 0, 2)) for (Mesh& m : sc.meshes) m.subdivLevel = level;
@@ -533,19 +569,9 @@ static void detailsPanel(App& app) {
         }
         subHeading("Mesh settings");
         {
-            // shading normals: smooth-looking without adding geometry (Maya Soften Edge / Blender Shade Smooth)
-            const int cur = m.normalAngle < 0 ? 0 : m.normalAngle >= 179.5f ? 1 : 2;
-            ImGui::TextUnformatted("Normals");
-            const char* nb[3] = { "As imported", "Soft", "Auto" };
-            for (int b = 0; b < 3; b++) {
-                if (b) ImGui::SameLine();
-                const bool on = cur == b;
-                if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-                if (ImGui::Button(nb[b])) m.normalAngle = b == 0 ? -1.0f : b == 1 ? 180.0f : 30.0f;
-                if (on) ImGui::PopStyleColor();
-            }
-            helpMarker("As imported: the file's own normals. Soft: smooth shading everywhere, like Maya's Soften Edge or Blender's Shade Smooth - no new geometry. Auto: smooth, but edges sharper than the angle stay hard.");
-            if (cur == 2) lSliderFloat("Hard above", &m.normalAngle, 1.0f, 179.0f, "%.0f deg");
+            std::vector<int> ms = { app.selIndex };
+            if (app.multiKind == App::GroupMeshes) for (int k : app.multi) if (k != app.selIndex && k >= 0 && k < (int)sc.meshes.size()) ms.push_back(k);
+            normalsButtons(app, ms);
         }
         lSliderInt("Subdivision", &m.subdivLevel, 0, 2);
         {
@@ -694,6 +720,7 @@ static void detailsPanel(App& app) {
             int level = sc.meshes[first].subdivLevel;
             if (lCheckbox("Visible", &vis)) for (int m : g.members) sc.meshes[m].visible = vis;
             if (lCheckbox("Locked", &lock)) for (int m : g.members) sc.meshes[m].locked = lock;
+            normalsButtons(app, g.members);
             if (lSliderInt("Subdivision", &level, 0, 2)) for (int m : g.members) sc.meshes[m].subdivLevel = level;
             leftLabel("Material");
             if (ImGui::BeginCombo("##grpmat", "Set for all...")) {

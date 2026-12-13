@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 // Modeling: an editable polygon mesh (points + n-sided faces, quads stay quads) with Maya-style
 // operations - extrude, bridge, insert edge loop, delete, merge, fill hole, flip, relax - and UV
 // projections / layout. Stager's render Mesh is converted to it when you enter component mode and
@@ -587,7 +588,10 @@ inline void layoutUV(EditMesh& m, const std::set<int>& faces, float gap = 0.01f)
     }
 }
 // Relax UVs: interior UV points of each shell move toward their neighbours' average (borders stay)
-inline void relaxUV(EditMesh& m, const std::set<int>& faces, int iterations = 10) {
+// A pinned UV point (Maya: Pin UVs): its point index and UV, rounded like relaxUV's keys
+using UVPin = std::array<int, 3>;
+inline UVPin uvPinKey(int p, const float* uv) { return UVPin{ p, (int)std::lround(uv[0] * 1e5f), (int)std::lround(uv[1] * 1e5f) }; }
+inline void relaxUV(EditMesh& m, const std::set<int>& faces, int iterations = 10, const std::set<UVPin>* pins = nullptr, bool fixBorders = true) {
     // a UV point = (point, uv) shared by corners of joined faces
     struct Key2 { int p; int u, v; bool operator<(const Key2& o) const { return std::tie(p, u, v) < std::tie(o.p, o.u, o.v); } };
     auto key = [](const Corner& c) { return Key2{ c.p, (int)std::lround(c.uv[0] * 1e5f), (int)std::lround(c.uv[1] * 1e5f) }; };
@@ -600,6 +604,9 @@ inline void relaxUV(EditMesh& m, const std::set<int>& faces, int iterations = 10
     for (int f : faces) { auto& ci = cornerId[f]; for (size_t i = 0; i < ci.size(); i++) { int a = ci[i], b = ci[(i + 1) % ci.size()]; nb[a].insert(b); nb[b].insert(a); edgeUse[{ std::min(a, b), std::max(a, b) }]++; } }
     std::vector<bool> border(uv.size(), false);
     for (auto& kv : edgeUse) if (kv.second == 1) { border[kv.first.first] = border[kv.first.second] = true; }
+    if (!fixBorders) std::fill(border.begin(), border.end(), false);
+    // pinned UVs stay where they are (as a border does)
+    if (pins && !pins->empty()) for (auto& kv : id) if (pins->count(UVPin{ kv.first.p, kv.first.u, kv.first.v })) border[kv.second] = true;
     for (int it = 0; it < iterations; it++) {
         auto n2 = uv;
         for (size_t i = 0; i < uv.size(); i++) {
@@ -669,13 +676,35 @@ inline void orientShells(EditMesh& m, const std::set<int>& faces) {
     }
 }
 // Layout with Maya-like settings: padding between shells, keep their relative size, a target UDIM tile
-inline void layoutUVEx(EditMesh& m, const std::set<int>& faces, float shellPad, float tilePad, bool rotate, int tileU, int tileV, bool keepSize) {
+// arrange: 0 pack (both ways), 1 in a row along U, 2 in a column along V (Maya's layout direction)
+inline void layoutUVEx(EditMesh& m, const std::set<int>& faces, float shellPad, float tilePad, bool rotate, int tileU, int tileV, bool keepSize, int arrange = 0) {
     if (rotate) orientShells(m, faces);
     if (!keepSize) {   // equalise texel density first so shells pack by their real size
         float d = texelDensity(m, faces, 1024);
         if (d > 0) setTexelDensity(m, faces, d, 1024);
     }
-    layoutUV(m, faces, std::max(0.0f, shellPad));
+    if (arrange == 0) layoutUV(m, faces, std::max(0.0f, shellPad));
+    else {
+        // one line of shells, side by side along U (or stacked along V), then scaled as one to fit the tile
+        int n = 0; std::vector<int> shell = uvShells(m, n);
+        std::map<int, std::vector<int>> by;
+        for (int f : faces) by[shell[f]].push_back(f);
+        float at = 0, cross = 0;
+        for (auto& kv : by) {
+            float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+            for (int f : kv.second) for (const Corner& c : m.F[f].c) { x0 = std::min(x0, c.uv[0]); x1 = std::max(x1, c.uv[0]); y0 = std::min(y0, c.uv[1]); y1 = std::max(y1, c.uv[1]); }
+            const float w = x1 - x0, h = y1 - y0;
+            for (int f : kv.second) for (Corner& c : m.F[f].c) {
+                if (arrange == 1) { c.uv[0] += at - x0; c.uv[1] -= y0; }
+                else { c.uv[0] -= x0; c.uv[1] += at - y0; }
+            }
+            at += (arrange == 1 ? w : h) + shellPad;
+            cross = std::max(cross, arrange == 1 ? h : w);
+        }
+        const float len = std::max(1e-6f, at - shellPad);
+        const float s = 1.0f / std::max(len, cross);
+        for (int f : faces) for (Corner& c : m.F[f].c) { c.uv[0] *= s; c.uv[1] *= s; }
+    }
     // squeeze into the tile with its padding, then move to the tile
     const float s = 1.0f - 2 * tilePad;
     for (int f : faces) for (Corner& c : m.F[f].c) { c.uv[0] = tilePad + c.uv[0] * s + tileU; c.uv[1] = tilePad + c.uv[1] * s - tileV; }
