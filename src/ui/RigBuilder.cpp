@@ -6,7 +6,8 @@ static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "H
 
 static RigBuilder g_rb;
 static bool g_rbCorrectives = true;
-static bool g_rbKeepWeights = true;   // Rebuild rig keeps painted weights (by joint name)
+static bool g_rbKeepWeights = true;
+static int g_rbCtrlStyle = 0;   // controls: 0 the Rig builder's, 1 Quick auto-rig's (on the joints built from the guides)   // Rebuild rig keeps painted weights (by joint name)
 static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, chest, back) to a new skeleton
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
@@ -1802,6 +1803,12 @@ static void rbBuild(App& app) {
              fileSkel ? " on the file's own skeleton and skin" : g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
     app.message = b;
     if (!fileSkel) rbApplyTemplate(app, owner);
+    if (g_rbCtrlStyle == 1 && owner == 0) {
+        const std::string built = app.message;
+        quickAutoRigOnBuilt(app);
+        if (app.message.empty() || app.message == built) app.message = built + "\nControls: Quick auto-rig's.";
+        return;
+    }
     afterRigBuilt(app);
 }
 
@@ -2197,6 +2204,21 @@ void rigBuilderPanel(App& app) {
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Keep painted weights", &g_rbKeepWeights); helpMarker("Rebuild rig gives each mesh its painted weights back, joint by joint name. New joints (new correctives) keep the share the fresh bind gives them."); }
     if (!fileMode) lCheckbox("Corrective joints", &g_rbCorrectives);
     helpMarker("Binds the character's meshes to the new joints by distance (Maya: closest distance).\nTidy it up with Paint Skin Weights below.");
+    {
+        // whose controls go on the joints: the Rig builder's, or Quick auto-rig's (its FK/IK spine on the COG,
+        // reverse feet, orientations like the Maya Biped Rig Builder)
+        ImGui::TextUnformatted("Controls");
+        const char* cs[2] = { "Rig builder", "Quick auto-rig" };
+        for (int b = 0; b < 2; b++) {
+            if (b) ImGui::SameLine();
+            const bool on = g_rbCtrlStyle == b;
+            if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            if (ImGui::Button(cs[b])) g_rbCtrlStyle = b;
+            if (on) ImGui::PopStyleColor();
+        }
+        helpMarker("Quick auto-rig: the joints and skin come from your guides, then Quick auto-rig's controls go on them (FK/IK spine switched on the COG, reverse feet). Main character only.");
+        if (g_rbCtrlStyle == 1 && g_rbOwner != 0) ImGui::TextDisabled("Quick auto-rig controls: main character only");
+    }
     lSliderFloat("Control thickness", &g_ctrlThick, 0.5f, 3.0f, "%.1fx");
     const bool rigged = rbHasRig(g_rbOwner);
     if (ImGui::Button(!rigged ? "Build rig" : fileMode ? "Rebuild rig" : "Rebuild rig from guides", ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f))) rbBuild(app);

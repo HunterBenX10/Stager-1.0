@@ -2011,6 +2011,16 @@ static bool g_arIKArms = true, g_arIKLegs = true, g_arFingers = true, g_arOther 
 
 static float g_arSize = 1.0f;
 
+static void autoRig(App& app);
+// Rig builder > Controls: Quick auto-rig - the builder makes the joints and skin from the guides, then this puts
+// Quick auto-rig's controls on them (its correctives and twist joints are kept)
+void quickAutoRigOnBuilt(App& app) {
+    std::vector<RigCorrective> cor = g_correctives;
+    std::vector<RigTwist> tw = g_twists;
+    autoRig(app);
+    if (g_correctives.empty()) g_correctives = cor;
+    if (g_twists.empty()) g_twists = tw;
+}
 static void autoRig(App& app) {
     Scene& sc = app.scene;
     if (sc.joints.empty()) { app.message = "There's no skeleton to rig."; return; }
