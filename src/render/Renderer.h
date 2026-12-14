@@ -288,6 +288,7 @@ public:
     // Denoiser (Open Image Denoise): 0 off, 1 GPU (NVIDIA, else CPU), 2 CPU (high detail); quality 0 fast,
     // 1 balanced, 2 high; strength 0..1 (how much of the denoised image is shown over the noisy one)
     int rtDenoise = 1, rtDenoiseQuality = 2;
+    bool rtFastPreview = true;   // half resolution, 2 bounces while the camera moves; full quality once it stops
     float rtDenoiseStrength = 1.0f;
     int rtDenoiseTarget = 512;           // the viewport's sample target: denoised when it gets there
     std::string rtDenoiseStatus;         // what it last did (shown in the panel)
@@ -410,6 +411,7 @@ private:
     const Scene* m_rtTexScene = nullptr;
     int m_rtSamples = 0;
     uint64_t m_rtGeoHash = 0, m_rtViewHash = 0;
+    uint64_t m_rtCamKey = 0; int m_rtStill = 1000;   // frames the camera has been still (fast preview while it moves)
     std::vector<Vec4> m_prevPalette;
     int m_smearOffset = 0;
     bool m_smearOn = false;

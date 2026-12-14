@@ -151,6 +151,8 @@ void rayTracingFields(App& app) {
         lSliderInt("Viewport samples", &s.rtMaxSamples, 16, 4096);
         helpMarker("The viewport stops refining here (and your GPU gets to rest).");
         lSliderFloat("Resolution scale", &s.rtScale, 0.25f, 1.0f, "%.2fx");
+    lCheckbox("Fast while moving", &app.renderer.rtFastPreview);
+    helpMarker("While the camera moves: half resolution and 2 bounces, so the view keeps up. Full quality a moment after it stops. Renders always use full quality.");
         helpMarker("Traces fewer pixels in the viewport and scales up. 0.5 is 4x faster.");
         {
             // the denoiser (Open Image Denoise, like Blender's): GPU on NVIDIA cards, CPU for the most detail

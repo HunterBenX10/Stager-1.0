@@ -2029,6 +2029,7 @@ struct Surface
     float aniso; float3 aT; float3 aB;            // anisotropic GGX
     float4 glint; float2 guv; float3 gT; float3 gB; // glints
     float4 specWF; float3 f90;                     // Specular mode (F0, on) and the grazing reflectance
+    float3 Po;                                     // where rays leave from: on the smooth surface the normals describe
 };
 
 float3 RtThinFilm(float cosV, float thicknessNm, float ior)
@@ -2179,6 +2180,15 @@ Surface GetSurface(Hit h, float3 d, float lod)
     if (dot(N, Ng) < 0) N = Ng;
     bool tex = gOpts.z > 0.5;
     s.P = tr.v0 + tr.e1 * h.u + tr.e2 * h.v;
+    // shadow terminator fix (Hanika, "Hacking the Shadow Terminator"): rays leave from the curved surface the
+    // smooth normals describe, not the flat triangle - otherwise curved low-poly areas (ear rims, nostrils, the
+    // jaw) shadow themselves in dark facet-shaped bands
+    {
+        const float sg = back ? -1.0 : 1.0;
+        const float3 p0 = tr.v0, p1 = tr.v0 + tr.e1, p2 = tr.v0 + tr.e2;
+        const float3 n0 = normalize(at.n0) * sg, n1 = normalize(at.n1) * sg, n2 = normalize(at.n2) * sg;
+        s.Po = s.P - (w * min(0.0, dot(s.P - p0, n0)) * n0 + h.u * min(0.0, dot(s.P - p1, n1)) * n1 + h.v * min(0.0, dot(s.P - p2, n2)) * n2);
+    }
     // texture module: UDIM per map; triplanar in the rest pose (object) or the world
     g_udimMask = m.flags2.x; g_udim = max(m.udim.xy, 1.0);
     g_tpOn = m.tp.x > 0.5 && m.tp.x < 1.5;
@@ -2343,7 +2353,7 @@ Surface FloorSurface(float3 P)
     Surface s = (Surface)0;
     s.f90 = 1;
     s.thinGlass = false; s.part = 0; s.lw = 0;
-    s.P = P; s.N = float3(0, 1, 0); s.Ng = s.N; s.T = float3(1, 0, 0);
+    s.P = P; s.Po = P; s.N = float3(0, 1, 0); s.Ng = s.N; s.T = float3(1, 0, 0);
     float2 uv = P.xz / max(gFloor.z, 1e-3);
     float2 g = abs(frac(uv - 0.5) - 0.5);
     float tileLine = 1.0 - smoothstep(0.0, 0.015, min(g.x, g.y));
@@ -2379,7 +2389,7 @@ bool HitFloor(float3 o, float3 d, float tmax, out float t)
 float3 DirectLighting(Surface s, float3 V, inout uint rng)
 {
     float3 L0 = 0;
-    float3 o = s.P + s.Ng * 1e-3;
+    float3 o = s.Po + s.Ng * 1e-3;
     Hit h;
     int n = 3 + (int)gOpts.w;
     [loop] for (int k = 0; k < n; k++)
@@ -2686,7 +2696,10 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             }
             nd = reflect(-V, H);
             float NdotL = dot(s.N, nd);
-            if (NdotL <= 0 || dot(nd, s.Ng) <= 0) break;
+            if (NdotL <= 0) break;
+            // a direction that dips under the flat triangle (grazing angles on smooth normals): mirrored back above
+            // it rather than ending the path - ending it darkened silhouettes and creases
+            if (dot(nd, s.Ng) <= 0) nd = normalize(nd - 2.0 * dot(nd, s.Ng) * s.Ng);
             float VdotH = saturate(dot(V, H)), NdotH = saturate(dot(s.N, H));
             float k = (s.rough + 1) * (s.rough + 1) / 8.0;
             float3 F = f0 + (s.f90 - f0) * pow(1.0 - VdotH, 5.0);
@@ -2697,7 +2710,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
         else
         {
             nd = CosineSample(s.N, Rand(rng), Rand(rng));
-            if (dot(nd, s.Ng) <= 0) break;
+            if (dot(nd, s.Ng) <= 0) nd = normalize(nd - 2.0 * dot(nd, s.Ng) * s.Ng);
             thr *= s.albedo * (1.0 - s.metal) * (1.0 - Fv * 0.5) / (1.0 - pSpec);
             minRough = max(minRough, 0.5);
         }
@@ -2707,7 +2720,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             if (Rand(rng) > p) break;
             thr /= p;
         }
-        ro = s.P + s.Ng * 1e-3 * (dot(nd, s.Ng) > 0 ? 1 : -1);
+        ro = (dot(nd, s.Ng) > 0 ? s.Po : s.P) + s.Ng * 1e-3 * (dot(nd, s.Ng) > 0 ? 1 : -1);
         rd = nd;
     }
     L = lerp(L, bg, saturate(haze));

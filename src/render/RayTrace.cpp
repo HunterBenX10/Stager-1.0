@@ -492,8 +492,16 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         m_ctx->UpdateSubresource(m_rtMats.buf, 0, &box, mats.data(), 0, 0);
     }
 
-    // 3) Accumulation target (may be smaller than the viewport: Resolution scale)
-    float scale = std::clamp(s.rtScale, 0.25f, 1.0f);
+    // 3) Accumulation target (may be smaller than the viewport: Resolution scale). While the camera moves
+    // (orbiting, flying) the viewport traces at half resolution with fewer bounces so it keeps up; a few still
+    // frames later it goes back to full quality and refines from there. Renders and exports never do this.
+    {
+        Mat4 vp = cam.proj * cam.view;
+        uint64_t k = fnv(1469598103934665603ull, &vp, sizeof(vp));
+        if (k != m_rtCamKey) { m_rtCamKey = k; m_rtStill = 0; } else if (m_rtStill < 1000) m_rtStill++;
+    }
+    const bool rtInteractive = rtFastPreview && !extras.rtDenoiseNow && m_rtStill < 6;
+    float scale = std::clamp(s.rtScale, 0.25f, 1.0f) * (rtInteractive ? 0.5f : 1.0f);
     int W = std::max(8, (int)(rt.width * scale)), H = std::max(8, (int)(rt.height * scale));
     if (W != m_rtW || H != m_rtH || !m_rtAccum) {
         safeRelease(m_rtAccumUAV); safeRelease(m_rtAccumSRV); safeRelease(m_rtAccum);
@@ -603,7 +611,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         n++;
     }
     cb.opts.w = (float)n;
-    cb.rt = { 0, (float)std::clamp(s.rtBounces, 1, 8), (float)W, (float)H };
+    cb.rt = { 0, (float)std::clamp(s.rtBounces, 1, rtInteractive ? 2 : 8), (float)W, (float)H };
     cb.camPos = { cam.position.x, cam.position.y, cam.position.z, 0 };
 
     uint64_t view = 1469598103934665603ull;
@@ -721,7 +729,8 @@ void Renderer::rtDenoiseStep(bool sync) {
     if (denoise::start(W, H, col, alb, nrm, rtDenoise == 2 ? denoise::Cpu : denoise::Gpu, rtDenoiseQuality, m_rtDenEpoch)) {
         m_rtDenNoisy.swap(col);
         m_rtDenPendingSamples = m_rtSamples;
-        if (m_rtSamples >= m_rtDenNext) while (m_rtDenNext <= m_rtSamples) m_rtDenNext *= 4;
+        // 16, 64, then every doubling (128, 256, 512...): the sharper result comes through sooner
+        if (m_rtSamples >= m_rtDenNext) while (m_rtDenNext <= m_rtSamples) m_rtDenNext *= m_rtDenNext < 64 ? 4 : 2;
         if (done) m_rtDenDoneAt = m_rtSamples;
         if (sync) { while (denoise::busy()) Sleep(2); collect(); }
     }

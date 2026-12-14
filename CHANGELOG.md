@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Ray tracing: no more dark bands on curved low-poly areas (ear rims, nostrils, jaw). Rays now leave from the smooth surface the normals describe (the shadow terminator fix Blender and Arnold use), and a bounce that dips under the flat triangle at a grazing angle is mirrored back up instead of ending the path.
+- Ray traced viewport: "Fast while moving" (on) - half resolution and 2 bounces while the camera moves, full quality a moment after it stops; renders always full quality. The denoise refreshes at every doubling of samples after 64.
+
 - Denoiser (High quality): the albedo and normal guides are denoised first and the main pass told they're clean (OIDN's recommended setup), so fine texture, pore and normal-map detail survives instead of being smoothed away.
 - Skin presets set up as in Marmoset: Skin (Subsurface 1 mm orange-red scatter, Specular reflectivity 0.04 with a cool tint and full Fresnel, light fuzz masked by gloss, translucency), plus Skin (stylized), Skin (dark) and Lips.
 
