@@ -1704,6 +1704,8 @@ struct Mat
     float4 glint;
     float4 specWF;   // Specular mode: F0 rgb, on
     float4 fres90;   // F90 rgb (Fresnel)
+    int4 det;        // detail normal: slice, mask slice, mask channel, flip Y
+    float4 detP;     // detail tiling u, v, strength
 };
 
 StructuredBuffer<Node> gNodes : register(t0);
@@ -2181,13 +2183,27 @@ Surface GetSurface(Hit h, float3 d, float lod)
         float3 Nn = normalize(objTp ? Remap(tr.e1, tr.e2, wNg, re1, re2, rNg, n) : n);
         if (dot(Nn, Ng) > 0.05) N = Nn;
     }
-    else if (tex && m.texA.y >= 0)
+    else if (tex && (m.texA.y >= 0 || m.det.x >= 0))
     {
-        float3 nt = TexD(m.texA.y, 1, muv, lod).xyz * 2.0 - 1.0;
-        if (m.flags.x & 2) nt.y = -nt.y;
-        if (m.flags.x & 16) nt.x = -nt.x;
-        if (m.flags.x & 32) nt.z = -nt.z;
-        nt.xy *= m.params.w;
+        float3 nt = float3(0, 0, 1);
+        if (m.texA.y >= 0) {
+            nt = TexD(m.texA.y, 1, muv, lod).xyz * 2.0 - 1.0;
+            if (m.flags.x & 2) nt.y = -nt.y;
+            if (m.flags.x & 16) nt.x = -nt.x;
+            if (m.flags.x & 32) nt.z = -nt.z;
+            nt.xy *= m.params.w;
+            nt = normalize(float3(nt.xy, max(nt.z, 0.05)));
+        }
+        // detail normal on top (reoriented normal mapping, as in the real-time view)
+        if (m.det.x >= 0) {
+            float3 nd = SampleData(m.det.x, muv * m.detP.xy, lod).xyz * 2.0 - 1.0;
+            if (m.det.w) nd.y = -nd.y;
+            float w = m.detP.z;
+            if (m.det.y >= 0) { float4 mk = SampleData(m.det.y, muv, lod); w *= m.det.z == 0 ? mk.r : m.det.z == 1 ? mk.g : m.det.z == 2 ? mk.b : mk.a; }
+            nd = normalize(float3(nd.xy * w, max(nd.z, 0.05)));
+            float3 t = nt + float3(0, 0, 1), u = nd * float3(-1, -1, 1);
+            nt = normalize(t * dot(t, u) / max(t.z, 1e-4) - u);
+        }
         float3 Nn = normalize(T * nt.x + B * nt.y + N * max(nt.z, 0.05));
         if (dot(Nn, Ng) > 0.05) N = Nn;
     }

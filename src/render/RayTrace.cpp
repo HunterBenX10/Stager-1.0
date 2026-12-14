@@ -45,8 +45,10 @@ struct RtMat {
     float glint[4];       // intensity, density, cells per UV unit, facet tilt
     float specWF[4];      // Specular mode: F0 rgb, on
     float fres90[4];      // F90 rgb (Fresnel)
+    int32_t det[4];       // detail normal: slice, mask slice, mask channel, flip Y
+    float detP[4];        // detail tiling u, v, strength
 };
-static_assert(sizeof(RtNode) == 32 && sizeof(RtTri) == 48 && sizeof(RtAttr) == 128 && sizeof(RtMat) == 464, "GPU layouts");
+static_assert(sizeof(RtNode) == 32 && sizeof(RtTri) == 48 && sizeof(RtAttr) == 128 && sizeof(RtMat) == 496, "GPU layouts");
 
 uint64_t fnv(uint64_t h, const void* data, size_t n) {
     const uint8_t* p = (const uint8_t*)data;
@@ -434,6 +436,19 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
             const float f = sw ? m.specFresnel : 1.0f;
             set4(g.specWF, m.specIntensity * m.specColor[0], m.specIntensity * m.specColor[1], m.specIntensity * m.specColor[2], sw ? 1.0f : 0.0f);
             set4(g.fres90, f * (sw ? m.specFresnelColor[0] : 1.0f), f * (sw ? m.specFresnelColor[1] : 1.0f), f * (sw ? m.specFresnelColor[2] : 1.0f), 0);
+        }
+        // detail normal (pores, weave, scratches), as in the real-time view
+        g.det[0] = g.det[1] = -1;
+        if (m.detailOn) {
+            g.det[0] = on(m.texDetail, TexExtraDetail);
+            if (g.det[0] >= 0 && isSrgb(m.texDetail)) g.det[0] = -1;
+            if (g.det[0] >= 0) {
+                g.det[1] = on(m.texDetailMask, TexExtraDetailMask);
+                if (g.det[1] >= 0 && isSrgb(m.texDetailMask)) g.det[1] = -1;   // (a colour image lives in the other array)
+                g.det[2] = m.detailMaskChannel & 3;
+                g.det[3] = m.detailFlipY ? 1 : 0;
+                set4(g.detP, m.detailScale[0], m.detailScale[1], m.detailStrength, 0);
+            }
         }
         g.aniso[2] = m.sssMask;
         g.aniso[3] = (float)((m.fuzzMaskGloss ? 1 : 0) | (m.sssMaskAlbedoAlpha ? 2 : 0) | (m.sssMaskInvert ? 4 : 0));

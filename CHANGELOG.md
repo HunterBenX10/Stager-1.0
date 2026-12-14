@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Ray tracing: detail normals (Surface > Detail normal: the tiling map, strength, flip Y and its mask) now show in ray traced renders too - the path tracer used to ignore them.
+
 - Process tabs across the menu bar (Blender-style): Stage, Model, UV, Shade, Rig, Animate, Render - each opens only the panels for that step (Stage: scene, materials, lighting, camera; Model: modeling, materials; UV: UV editor; Shade: materials, lighting; Rig: rigging; Animate: graph, sequencer, physics, camera; Render: render, lighting, camera). Right-click a tab to reset its layout; the Window menu still opens any panel.
 
 - Subsurface Scattering laid out like Marmoset's: Scatter Map, Scatter, Scatter Depth in mm (1 mm for skin), Scatter Color, Fuzz Map, Fuzz, Fuzz Color, Mask Fuzz with Gloss (no fuzz on glossy lips / eyes), Use Translucency, Mask, Use Albedo Alpha (the base map's alpha masks the scatter) and Invert. Real time and ray traced.
