@@ -474,7 +474,7 @@ void sceneLoaded(App& app) {
     app.exportEnd = frameOf(app, app.scene.timeEnd());
     if (app.exportEnd <= app.exportStart) app.exportEnd = app.exportStart + 119;
     app.playing = app.scene.currentClip >= 0 || app.physics.clothCount() > 0;
-    app.exportTurntable = app.scene.currentClip < 0 && app.physics.clothCount() == 0;
+    app.exportTurntable = false;   // off by default (Render > 360 turntable turns it on)
     // Joints: shown by default only when the file is just a skeleton.
     app.settings.showJoints = app.scene.meshes.empty();
     app.jointsInRenders = app.scene.meshes.empty();

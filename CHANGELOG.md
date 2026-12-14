@@ -2,6 +2,12 @@
 
 ## 1.1 - 2026-12-06
 
+- Lights: scene setups now give you ordinary lights - move, rotate, scale (= light size), rename, retype and delete them like any other object. Older scenes get a "Make lights editable" button in Lighting.
+- Rotate and scale gizmos now work on lights.
+- H hides whatever is picked: every Shift-picked mesh, a whole character, a group, or lights. Shift+H shows everything again, lights included.
+- Clicking empty space now clears a camera selection (a camera made from the current view no longer puts a giant gizmo over the viewport that ate every click).
+- Seamless loop and 360 turntable are off by default.
+
 - Ray tracing: no more dark bands on curved low-poly areas (ear rims, nostrils, jaw). Rays now leave from the smooth surface the normals describe (the shadow terminator fix Blender and Arnold use), and a bounce that dips under the flat triangle at a grazing angle is mirrored back up instead of ending the path.
 - Ray traced viewport: "Fast while moving" (on) - half resolution and 2 bounces while the camera moves, full quality a moment after it stops; renders always full quality. The denoise refreshes at every doubling of samples after 64.
 

@@ -1,6 +1,7 @@
 #include <cmath>
 // Shared widgets: labelled rows, sections, icons, eyedropper, workspaces.
 #include "StagerApp.h"
+#include "../app/Picking.h"
 
 // "icon  text", or just "text" without the icon font. Ring buffer: ImGui copies labels right away.
 const char* IL(const char* icon, const char* text) {
@@ -653,6 +654,8 @@ void applyPreset(App& app, int which) {
     s.floorStyle = keep.floorStyle; s.floorLines = keep.floorLines; s.floorPool = keep.floorPool; s.floorTile = keep.floorTile;
     s.floorFog = keep.floorFog; s.atmosphere = keep.atmosphere; s.floorMatch = keep.floorMatch;
     s.groundShadow = keep.groundShadow; s.groundShadowOpacity = keep.groundShadowOpacity; s.grid = keep.grid;
+    // a setup is a starting point: its lights become ordinary scene lights you can move, aim, size, retype, delete
+    convertStudioLights(app);
 }
 
 // One studio light back to the last preset's values (the rest of the look is left alone)

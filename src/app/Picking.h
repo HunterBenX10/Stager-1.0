@@ -16,6 +16,7 @@ Vec3 yawPitchDir(float yawDeg, float pitchDeg);
 void dirYawPitch(const Vec3& d, float& yawDeg, float& pitchDeg);
 Vec3 sunHandlePos(const App& app, const Vec3& pointDir);
 LightSettings* studioLight(App& app, int i);
+int convertStudioLights(App& app);   // a setup's key / fill / rim -> ordinary scene lights
 void lightFromGizmo(App& app);
 std::string withCommas(unsigned long long v);
 size_t sceneVertexCount(const App& app);

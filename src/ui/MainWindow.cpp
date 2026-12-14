@@ -1,5 +1,6 @@
 // Main menu bar, docking layout and the per-frame UI pass.
 #include "StagerApp.h"
+#include "../app/Picking.h"
 #include "stb_image.h"
 
 static void aboutWindow(App& app) {
@@ -559,14 +560,38 @@ void drawUI(App& app) {
             if (std::fabs(best) < 1e29) { app.time = best; app.playing = false; }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_H, false) && !io.KeyCtrl) {
-            if (io.KeyShift) { for (Mesh& m : app.scene.meshes) if (!m.deleted) m.visible = true; for (RigControl& c : g_rig.controls) c.visible = true; g_rig.show = true; }
+            if (io.KeyShift) {
+                for (Mesh& m : app.scene.meshes) if (!m.deleted) m.visible = true;
+                for (RigControl& c : g_rig.controls) c.visible = true;
+                g_rig.show = true;
+                for (int k = 0; k < app.settings.lightCount; k++) app.settings.lights[k].enabled = true;
+                for (int k = 0; k < 3; k++) if (LightSettings* ls = studioLight(app, k)) if (!ls->removed) ls->enabled = true;
+            }
             else if (g_rig.sel >= 0 && g_rig.sel < (int)g_rig.controls.size()) {
                 // H on picked controls hides them (Shift+H brings everything back), like Maya
                 g_rig.controls[g_rig.sel].visible = false;
                 for (int m : g_rigMulti) if (m >= 0 && m < (int)g_rig.controls.size()) g_rig.controls[m].visible = false;
                 g_rig.sel = -1; g_rigMulti.clear();
             }
-            else if (app.selKind == App::SelMesh) app.scene.meshes[app.selIndex].visible = false;
+            else {
+                // H hides what's picked (Maya): every picked mesh, a character's or group's meshes, lights
+                Scene& sc = app.scene;
+                auto hideMesh = [&](int k) { if (k >= 0 && k < (int)sc.meshes.size()) sc.meshes[k].visible = false; };
+                if (app.selKind == App::SelMesh) {
+                    hideMesh(app.selIndex);
+                    if (app.multiKind == App::GroupMeshes) for (int k : app.multi) hideMesh(k);
+                } else if (app.selKind == App::SelCharacter || app.selKind == App::SelExtra) {
+                    const int owner = app.selKind == App::SelCharacter ? 0 : app.selIndex + 1;
+                    for (int k = 0; k < (int)sc.meshes.size(); k++) if (!sc.meshes[k].deleted && !sc.meshes[k].prop && std::max(0, sc.meshes[k].owner) == owner) hideMesh(k);
+                } else if (app.selKind == App::SelGroup && app.selIndex >= 0 && app.selIndex < (int)app.groups.size()) {
+                    for (int k : app.groups[app.selIndex].members) hideMesh(k);
+                } else if (app.selKind == App::SelLight && app.selIndex >= 0 && app.selIndex < app.settings.lightCount) {
+                    app.settings.lights[app.selIndex].enabled = false;
+                    if (app.multiKind == App::GroupLights) for (int k : app.multi) if (k >= 0 && k < app.settings.lightCount) app.settings.lights[k].enabled = false;
+                } else if (app.selKind == App::SelStudioLight) {
+                    if (LightSettings* ls = studioLight(app, app.selIndex)) ls->enabled = false;
+                }
+            }
         }
         if (!io.KeyCtrl && !io.KeyShift) {
             if (ImGui::IsKeyPressed(ImGuiKey_Q, false)) app.gizmoOp = 3;

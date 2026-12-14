@@ -1,5 +1,6 @@
 // Lighting panel.
 #include "StagerApp.h"
+#include "../app/Picking.h"
 
 // Lights panel
 // Lighting, in one place: the setup, every light, what the sky does, the background and floor.
@@ -114,6 +115,18 @@ void lightsPanel(App& app) {
                 app.selKind == App::SelLight && app.selIndex == i, App::SelLight, i);
         }
         if (ImGui::Button("+ Add light")) ImGui::OpenPopup("##addlightpop");
+        {
+            bool anyStudio = false;
+            for (int i = 0; i < 3; i++) if (st[i] && !st[i]->removed) anyStudio = true;
+            if (anyStudio) {
+                ImGui::SameLine();
+                if (ImGui::Button("Make lights editable")) {
+                    int n = convertStudioLights(app);
+                    showToast(app, std::to_string(n) + " preset lights turned into normal lights - move, rotate and scale them freely");
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Turns the preset's key/fill/rim into ordinary lights you can move, rotate, scale, rename and delete");
+            }
+        }
         if (ImGui::BeginPopup("##addlightpop")) {
             if (ImGui::MenuItem("Point")) addLight(app, LightOmni);
             if (ImGui::MenuItem("Spot")) addLight(app, LightSpot);

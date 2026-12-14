@@ -245,15 +245,64 @@ Vec3 sunHandlePos(const App& app, const Vec3& pointDir) {
     return c - normalize(pointDir) * r * 1.3f;
 }
 
+// A lighting setup's key / fill / rim become ordinary scene lights (directional, same direction, brightness, colour
+// and softness, so the look doesn't change): from then on they're lights like any other - rename, delete, rotate,
+// scale (softness), change their type to spot / point / area and place them. Returns how many were made.
+int convertStudioLights(App& app) {
+    RenderSettings& s = app.settings;
+    LightSettings* ls[3] = { &s.key, &s.fill, &s.rim };
+    static const char* names[3] = { "Key light", "Fill light", "Rim light" };
+    int made = 0;
+    for (int i = 0; i < 3; i++) {
+        LightSettings& st = *ls[i];
+        if (st.removed || s.lightCount >= kMaxExtraLights) continue;
+        ExtraLight l;
+        const std::string nm = !app.studioLightNames[i].empty() ? app.studioLightNames[i] : names[i];
+        snprintf(l.name, sizeof(l.name), "%s", nm.c_str());
+        l.type = LightDirectional;
+        l.enabled = st.enabled;
+        l.follow = st.follow;
+        // a studio light's yaw / pitch say where it comes from; a scene light's where it points
+        const Vec3 point = yawPitchDir(st.yaw, st.pitch) * -1.0f;
+        dirYawPitch(point, l.yaw, l.pitch);
+        l.intensity = st.intensity;
+        for (int c = 0; c < 3; c++) l.color[c] = st.color[c];
+        l.radius = st.softness;   // a directional light's size, in degrees
+        const Vec3 p = sunHandlePos(app, point);
+        l.pos[0] = p.x; l.pos[1] = p.y; l.pos[2] = p.z;
+        s.lights[s.lightCount++] = l;
+        st.removed = true;
+        app.studioLightNames[i].clear();
+        made++;
+    }
+    if (made && app.selKind == App::SelStudioLight) { app.selKind = App::SelNone; app.selIndex = -1; }
+    return made;
+}
+
 LightSettings* studioLight(App& app, int i) {
     LightSettings* ls[3] = { &app.settings.key, &app.settings.fill, &app.settings.rim };
     return i >= 0 && i < 3 ? ls[i] : nullptr;
 }
 
 // Writes the gizmo's light proxy back to the selected light.
+// scaling a light's gizmo sizes the light (bulb / panel size, or a sun's softness), from where the drag started
+static bool g_lightScaleArmed = false;
+static float g_lightScaleBase = 1.0f;
 void lightFromGizmo(App& app) {
     Vec3 d = frameDir(app.lightXform);
     if (length(d) < 1e-6f) return;
+    {
+        const Mat4& m = app.lightXform;
+        const float sc = (length(Vec3(m.m[0][0], m.m[1][0], m.m[2][0])) + length(Vec3(m.m[0][1], m.m[1][1], m.m[2][1])) + length(d)) / 3.0f;
+        float* size = nullptr;
+        if (app.selKind == App::SelLight && app.selIndex >= 0 && app.selIndex < app.settings.lightCount) size = &app.settings.lights[app.selIndex].radius;
+        else if (app.selKind == App::SelStudioLight) { if (LightSettings* ls = studioLight(app, app.selIndex)) size = &ls->softness; }
+        if (size && std::fabs(sc - 1.0f) > 1e-4f) {
+            if (!g_lightScaleArmed) { g_lightScaleBase = *size; g_lightScaleArmed = true; }
+            *size = std::max(0.001f, g_lightScaleBase * sc);
+        }
+    }
+    d = normalize(d);
     // Lights without a position: moving the handle swings the light around the character.
     bool sun = app.selKind == App::SelStudioLight ||
                (app.selKind == App::SelLight && app.selIndex >= 0 && app.selIndex < app.settings.lightCount && app.settings.lights[app.selIndex].type == LightDirectional);
@@ -363,6 +412,7 @@ bool selectionMatrices(App& app, Mat4*& xform, Mat4& anchor) {
     case App::SelLight: {
         if (app.selIndex < 0 || app.selIndex >= app.settings.lightCount) return false;
         if (g_lightDragging) { xform = &app.lightXform; anchor = Mat4::identity(); return true; }
+        g_lightScaleArmed = false;
         const ExtraLight& l = app.settings.lights[app.selIndex];
         Vec3 d = yawPitchDir(l.yaw, l.pitch);
         Vec3 p = l.type == LightDirectional ? sunHandlePos(app, d) : Vec3(l.pos[0], l.pos[1], l.pos[2]);
@@ -373,6 +423,7 @@ bool selectionMatrices(App& app, Mat4*& xform, Mat4& anchor) {
         LightSettings* ls = studioLight(app, app.selIndex);
         if (!ls) return false;
         if (g_lightDragging) { xform = &app.lightXform; anchor = Mat4::identity(); return true; }
+        g_lightScaleArmed = false;
         Vec3 d = yawPitchDir(ls->yaw, ls->pitch) * -1.0f;
         app.lightXform = lightFrame(sunHandlePos(app, d), d);
         xform = &app.lightXform; anchor = Mat4::identity(); return true;

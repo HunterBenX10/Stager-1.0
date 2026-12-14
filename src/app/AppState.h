@@ -71,7 +71,7 @@ struct App {
     bool exportHQ = false;
     int outputFormat = 0;           // 0 MP4 video, 1 PNG frames, 2 both
     bool exportTurntable = false;
-    bool exportSeamless = true;
+    bool exportSeamless = false;   // off by default: turn it on for cycles
     bool smoothPlayback = false;
     char exportFolder[512] = "";
     char exportName[128] = "shot";

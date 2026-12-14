@@ -461,6 +461,12 @@ void viewportWindow(App& app) {
     ImGuizmo::SetRect(origin.x, origin.y, (float)app.viewportW, (float)app.viewportH);
     ImGuizmo::SetOrthographic(cam.ortho);
     bool hasGizmo = app.gizmoOp != 3 && !app.paint.active && !modelingActive() && g_rig.sel < 0 && !rbGuideSelected() && g_selSocket < 0 && selectionMatrices(app, xform, anchor);
+    // A gizmo sitting on (or behind) the view - e.g. a camera made from this view - would cover the whole
+    // viewport and swallow every click, so the selection could never be cleared. No gizmo then.
+    if (hasGizmo && !cam.ortho) {
+        Vec3 vp = cam.view.transformPoint((*xform * anchor).translation());
+        if (vp.z > -0.05f * std::max(0.1f, sceneRadius(app))) hasGizmo = false;
+    }
     ImGuiIO& gio = ImGui::GetIO();
     const bool typing = gio.WantTextInput;
     // Maya: Insert toggles pivot editing (holding D still works while held)
@@ -475,7 +481,7 @@ void viewportWindow(App& app) {
         toGL(cam.view, view);
         toGL(cam.proj, proj);
         toGL(*xform * anchor, m);
-        int opIdx = (pivotEdit || app.selKind == App::SelLight) ? 0 : app.gizmoOp;
+        int opIdx = pivotEdit ? 0 : app.gizmoOp;   // lights move, rotate (aim) and scale (size) like anything else
         ImGuizmo::OPERATION op = opIdx == 0 ? ImGuizmo::TRANSLATE : opIdx == 1 ? ImGuizmo::ROTATE : ImGuizmo::SCALE;
         ImGuizmo::MODE mode = (app.gizmoLocal || opIdx == 2) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
         float snap[3] = { app.snapStep, app.snapStep, app.snapStep };
@@ -751,9 +757,19 @@ void viewportWindow(App& app) {
     if (cameraDrag && !boxSel && active && !app.cameraLocked && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
         const bool lmb = ImGui::IsMouseDown(ImGuiMouseButton_Left), mmb = ImGui::IsMouseDown(ImGuiMouseButton_Middle), rmb = ImGui::IsMouseDown(ImGuiMouseButton_Right);
         if (lmb && io.KeyShift && !io.KeyAlt) {
+            // the key light (once a setup's lights are scene lights: the first directional one)
+            int keyL = -1;
+            if (app.settings.key.removed) for (int k = 0; k < app.settings.lightCount; k++) if (app.settings.lights[k].type == LightDirectional) { keyL = k; break; }
+            if (keyL >= 0) {
+                ExtraLight& kl = app.settings.lights[keyL];
+                kl.yaw += io.MouseDelta.x * 0.4f;
+                if (kl.yaw > 180) kl.yaw -= 360;
+                if (kl.yaw < -180) kl.yaw += 360;
+            } else {
             app.settings.key.yaw += io.MouseDelta.x * 0.4f;
             if (app.settings.key.yaw > 180) app.settings.key.yaw -= 360;
             if (app.settings.key.yaw < -180) app.settings.key.yaw += 360;
+            }
         } else {
             if (app.activeCamera >= 0) app.activeCamera = -1;
             app.camAnim = false;
