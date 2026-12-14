@@ -757,8 +757,10 @@ void materialsWindow(App& app) {
         if (ImGui::Button("\xEE\x9C\x92##presets", ImVec2(presetW, 0))) ImGui::OpenPopup("##matpresets");   // "more" glyph
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Presets");
         if (ImGui::BeginPopup("##matpresets")) {
-            for (int i = 0; i < IM_ARRAYSIZE(kMaterialPresets); i++)
+            for (int j = 0; j < IM_ARRAYSIZE(kMaterialPresetOrder); j++) {
+                const int i = kMaterialPresetOrder[j];
                 if (ImGui::Selectable(kMaterialPresets[i], m.preset == i)) applyMaterialPreset(m, i);
+            }
             ImGui::EndPopup();
         }
         ImGui::Spacing();

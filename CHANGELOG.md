@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Material presets are grouped in the menu: Skin, Skin (stylized), Skin (dark) and Lips sit together, likewise the eye, glass and iridescent ones.
+
 - Subsurface scattering rebuilt in both renderers - light now really travels under the surface instead of a colour wash on top:
   - Ray traced: a true random walk (as Arnold / Cycles / Marmoset). Light enters, scatters inside the object with each colour's own distance (Scatter Depth x Scatter Color) and comes back out elsewhere - thin ears and nostrils glow, pores soften.
   - Real time: pre-integrated scattering from a real diffusion profile, by the surface's curvature and the actual mm - light bleeds past the terminator and into shadow edges, more round the nose, ears and lips than across the forehead; fine normal-map detail melts in red and stays crisp in blue.
