@@ -575,6 +575,24 @@ float3 ScatterWrap(float3 N, float3 L, float3 rad, float3 albedo, float3 sssCol,
     return sss * wrap * sssCol * g_sssTint * albedo * rad * 1.6;
 }
 
+// ---- Subsurface scattering (real time): pre-integrated diffusion ----
+// gSssLut holds the Lambert falloff convolved with a Burley diffusion profile over a curved surface:
+// x = N.L, y = sqrt(scatter distance / surface radius / 3). Each colour channel looks it up with its own
+// scatter distance (red travels furthest), so light bleeds past the terminator by the real distance in mm,
+// further round tight curves (nose, ears, lips) than over the forehead. The red channel also sees a softer
+// normal (pores and fine wrinkles melt in red, stay crisp in blue), and shadow edges bleed the same way.
+Texture2D<float> gSssLut : register(t23);
+static float g_sssAmt = 0;           // how much of the diffuse light scatters (Scatter x mask), 0 = plain Lambert
+static float3 g_sssR = 0;            // per-channel scatter distance, metres
+static float g_sssCurv = 1;          // surface curvature, 1 / metres
+static float3 g_sssNr = float3(0, 1, 0), g_sssNg = float3(0, 1, 0), g_sssNb = float3(0, 1, 0);
+float SssLut(float ndl, float sr) { return gSssLut.SampleLevel(gClamp, float2(ndl * 0.5 + 0.5, sqrt(saturate(sr / 3.0))), 0); }
+float3 SssNdotL(float3 L)
+{
+    float3 sr = g_sssR * g_sssCurv;
+    return float3(SssLut(dot(g_sssNr, L), sr.r), SssLut(dot(g_sssNg, L), sr.g), SssLut(dot(g_sssNb, L), sr.b));
+}
+
 // GGX microfacet specular
 float D_GGX(float NdotH, float a)
 {
@@ -636,7 +654,10 @@ float3 Irradiance(float3 N)
 float3 DirectLight(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float rough, float metal, float3 f0, float specScale)
 {
     float NdotL = saturate(dot(N, L));
-    if (NdotL <= 0) return 0;
+    // subsurface: the diffuse part sees the scattered falloff (it reaches past the terminator)
+    float3 dNL = NdotL;
+    if (g_sssAmt > 0.001) dNL = lerp(dNL, SssNdotL(L), g_sssAmt);
+    if (NdotL <= 0 && dot(dNL, 1) <= 1e-5) return 0;
     float3 H = normalize(V + L);
     float NdotV = max(dot(N, V), 1e-4);
     float NdotH = saturate(dot(N, H));
@@ -657,7 +678,7 @@ float3 DirectLight(float3 N, float3 V, float3 L, float3 radiance, float3 albedo,
     } else spec = D_GGX(NdotH, a) * G_Smith(NdotV, NdotL, rough) * F / (4.0 * NdotV * NdotL + 1e-4) * specScale;
     if (g_glintOn) spec += GlintTerm(N, H) * lerp(float3(1, 1, 1), f0 / max(max(f0.r, f0.g), max(f0.b, 1e-3)), metal) * specScale;
     float3 kd = (1.0 - F) * (1.0 - metal);
-    return (kd * albedo / PI + spec) * radiance * NdotL * PI;
+    return (kd * albedo / PI * dNL + spec * NdotL) * radiance * PI;
 }
 
 // Hair: Kajiya-Kay strands with two shifted highlights (Scheuermann / Marschner style):
@@ -893,6 +914,19 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     }
     if (!front) N = -N;
     float3 V = normalize(gCameraPos.xyz - i.worldPos);
+    g_sssAmt = (gShading.y < 0.5 && gSubsurface.w < 0.5) ? saturate(gCoat.z * g_sssMask) * (1.0 - metal) : 0.0;
+    if (g_sssAmt > 0.001) {
+        float3 Nv = normalize(i.nrm) * (front ? 1.0 : -1.0);
+        float dP = length(fwidth(i.worldPos));
+        g_sssCurv = clamp(length(fwidth(Nv)) / max(dP, 1e-7), 2.0, 2000.0);
+        // Scatter Color sets how far each channel travels (white = all the same; skin's red goes furthest)
+        float3 sc = max(gSubsurface.rgb * sqrt(g_sssTint), 0.04);
+        g_sssR = max(gMaterial2.w, 1e-6) * sc;
+        float3 bl = saturate(g_sssR * 1000.0 / 2.5) * g_sssAmt;   // 2.5 mm+: the normal map's fine detail fully melts
+        g_sssNr = normalize(lerp(N, Nv, bl.r * 0.85));
+        g_sssNg = normalize(lerp(N, Nv, bl.g * 0.85));
+        g_sssNb = normalize(lerp(N, Nv, bl.b * 0.85));
+    }
     float shadow = ShadowFactor(i.worldPos, normalize(i.nrm) * (front ? 1 : -1), i.pos.xy);
     float3 color;
     bool hair = gSubsurface.w > 0.5;
@@ -923,13 +957,11 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             color += HairLight(N, strand, V, gFillDir.xyz, gFillColor.rgb * gFillDir.w, albedo, rough, specAmt);
             color += HairLight(N, strand, V, gRimDir.xyz,  gRimColor.rgb  * gRimDir.w,  albedo, rough, specAmt);
         } else {
-            // Subsurface: shadows soften and take the scatter colour at their edges (light bleeds under)
-            float sssA = gCoat.z * g_sssMask * (1.0 - metal) * dot(g_sssTint, 0.3333);
-            float3 sssC = SrgbToLinear(gSubsurface.rgb);
+            // Subsurface: the shadow's edge bleeds too, each channel by its own distance (red reaches furthest)
             float3 shadowC = shadow;
-            if (sssA > 0.001) {
-                float3 lift = saturate(sssA * gMaterial2.w * 2.0 * (0.4 + sssC));
-                shadowC = pow(max(shadow, 1e-4), 1.0 / (1.0 + 3.0 * lift)) + (1.0 - shadow) * lift * 0.12;
+            if (g_sssAmt > 0.001) {
+                float3 k = saturate(g_sssR * 1000.0 / 3.0) * g_sssAmt * 4.0;
+                shadowC = pow(max(shadow, 1e-4), 1.0 / (1.0 + k));
             }
             color  = DirectLight(N, V, gKeyDir.xyz,  gKeyColor.rgb  * gKeyDir.w,  albedo, rough, metal, f0, specScale) * shadowC;
             color += DirectLight(N, V, gFillDir.xyz, gFillColor.rgb * gFillDir.w, albedo, rough, metal, f0, specScale);
@@ -940,7 +972,6 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             float3 L = ExtraLightDir(li, i.worldPos, rad);
             color += hair ? HairLight(N, strand, V, L, rad, albedo, rough, specAmt)
                           : DirectLight(N, V, L, rad, albedo, rough, metal, f0, specScale);
-            color += ScatterWrap(N, L, rad, albedo, SrgbToLinear(gSubsurface.rgb), gCoat.z * (1.0 - metal), gMaterial2.w);
             color += Translucency(N, V, L, rad, albedo, gTrans2.x * 0.5);
             if (gSheen.w > 0.001) {
                 float nl = saturate(dot(N, L)), nv = max(dot(N, V), 1e-4);
@@ -957,17 +988,6 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             }
         }
 
-        float sss = gCoat.z * g_sssMask * (1.0 - metal);
-        float3 sssTintCol = SrgbToLinear(gSubsurface.rgb) * g_sssTint;
-        if (sss > 0.001) {
-            float w = gMaterial2.w;
-            float3 sssCol = SrgbToLinear(gSubsurface.rgb);
-            float shadowSoft = lerp(0.35, 1.0, shadow);
-            color += ScatterWrap(N, gKeyDir.xyz, gKeyColor.rgb * gKeyDir.w * shadowSoft, albedo, sssCol, sss, w);
-            color += ScatterWrap(N, gFillDir.xyz, gFillColor.rgb * gFillDir.w, albedo, sssCol, sss, w);
-            color += ScatterWrap(N, gRimDir.xyz, gRimColor.rgb * gRimDir.w, albedo, sssCol, sss, w);
-            color = lerp(color, color * lerp(float3(1, 1, 1), sssTintCol * 1.4, 0.25), sss * saturate(dot(g_sssTint, 0.3333)));
-        }
         if (gTrans.w > 0.001) {
             color += Translucency(N, V, gKeyDir.xyz, gKeyColor.rgb * gKeyDir.w, albedo, KeyThickness(i.worldPos));
             color += Translucency(N, V, gFillDir.xyz, gFillColor.rgb * gFillDir.w, albedo, gTrans2.x * 0.5);
@@ -985,7 +1005,9 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             R = reflect(-V, normalize(lerp(N, an, abs(g_anisoAmt) * saturate(rough * 4.0))));
         }
         float occl = lerp(0.6, 1.0, shadow);
-        color += kd * albedo * irradiance * ao;
+        float3 irrD = irradiance;
+        if (g_sssAmt > 0.001) irrD = lerp(irrD, float3(Irradiance(g_sssNr).r, Irradiance(g_sssNg).g, Irradiance(g_sssNb).b), g_sssAmt);
+        color += kd * albedo * irrD * ao;
         if (gBounce.w > 0.001) {
             // Bounce light from the floor: the lights hitting the ground (minus the model's own shadow on
             // the floor below) light the undersides - chin, arms, the inside of the legs. Moves with the lights.
@@ -2021,7 +2043,7 @@ struct Surface
     int part;      // EvalBsdf: 0 everything, 1 all but the highlights, 2 the highlights only
     float lw;      // highlights only: how much the light's size widens them (its angular radius / 2)
     float3 P; float3 N; float3 Ng; float3 T; float3 albedo; float rough; float metal; float spec;
-    float3 emissive; float coat; float coatRough; float3 sssCol; float sss; bool hair; float4 hairP;
+    float3 emissive; float coat; float coatRough; float3 sssCol; float sss; float3 sssR; bool hair; float4 hairP;
     bool sHair; float4 sh0; float3 shine; float3 fres; float fresAmt; float fresPow;
     float3 sheen; float sheenRough; float3 film;
     float3 transCol; float trans; float transDepth;
@@ -2094,12 +2116,6 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
         return s.albedo * diff + sp;
     }
     float3 col = 0;
-    if (s.sss > 0.001 && s.part != 2)
-    {
-        float w = 0.5;
-        float wrap = saturate((NdotL + w) / (1.0 + w)) - saturate(NdotL);
-        col += s.sss * wrap * s.sssCol * s.albedo * 1.6;
-    }
     if (NdotL <= 0) return col;
     float NdotV = max(dot(s.N, V), 1e-4);
     float3 H = normalize(V + L);
@@ -2141,7 +2157,8 @@ float3 EvalBsdf(Surface s, float3 V, float3 L)
         }
     }
     float3 kd = (1.0 - F) * (1.0 - s.metal);
-    col += ((s.part == 2 ? 0 : kd * s.albedo / PI) + sp) * NdotL * PI;
+    // the scattered share of the diffuse light comes back out elsewhere (the random walk), not here
+    col += ((s.part == 2 ? 0 : kd * s.albedo * (1.0 - s.sss) / PI) + sp) * NdotL * PI;
     if (s.sheenRough >= 0 && dot(s.sheen, 1) > 0.001 && s.part != 2)
     {
         float sa = max(s.sheenRough * s.sheenRough, 0.02), inv = 1.0 / sa;
@@ -2307,6 +2324,7 @@ Surface GetSurface(Hit h, float3 d, float lod)
     s.specWF = gClay.w >= 0 ? 0 : m.specWF; s.f90 = gClay.w >= 0 ? 1 : m.fres90.rgb;
     if (s.specWF.w > 0.5) s.metal = 0;
     s.sssCol = m.sss.rgb; s.sss = gClay.w >= 0 ? 0 : m.sss.w * (1 - s.metal);
+    s.sssR = max(m.fres90.w, 1e-6) * max(sqrt(m.sss.rgb), 0.04);   // per channel, metres (Scatter Depth x Scatter Color)
     s.sheen = gClay.w >= 0 ? 0 : m.sheen.rgb; s.sheenRough = m.sheen.w;
     {
         // Marmoset's scatter mask (x Mask, from the albedo's alpha, inverted or not) and Mask Fuzz with Gloss
@@ -2386,6 +2404,53 @@ bool HitFloor(float3 o, float3 d, float tmax, out float t)
 
 // Direct light from every light, with shadow rays. One loop (studio lights first, then added
 // lights) so the traversal code is only inlined once.
+// Subsurface scattering, ray traced: a random walk through the inside of the object (as Arnold, Cycles,
+// Marmoset). Light enters, scatters off the material over and over - each colour with its own mean free
+// path (Scatter Depth x Scatter Color) - and leaves wherever the walk reaches the surface again: through
+// the thin ear, out of the far side of the nose, softly around every pore. The single-scatter albedo is
+// chosen so the whole walk reflects the surface's own colour (Van de Hulst's inversion).
+bool SssWalk(Surface s, inout uint rng, inout float3 thr, out Surface sx)
+{
+    sx = s;
+    const float3 sigT = 1.0 / max(s.sssR, 1e-6);
+    const float3 A = saturate(s.albedo);
+    const float3 q = 4.09712 + 4.20863 * A - sqrt(9.59217 + 41.6808 * A + 17.7126 * A * A);
+    const float3 alpha = saturate(1.0 - q * q);
+    const float eps = min(2e-5, min(s.sssR.r, min(s.sssR.g, s.sssR.b)) * 0.05);
+    float3 p = s.P - s.Ng * eps;
+    float3 d = CosineSample(-s.Ng, Rand(rng), Rand(rng));
+    [loop] for (int k = 0; k < 64; k++) {
+        const int c = min(2, (int)(Rand(rng) * 3.0));
+        const float sc = c == 0 ? sigT.r : c == 1 ? sigT.g : sigT.b;
+        const float t = -log(max(1.0 - Rand(rng), 1e-7)) / sc;
+        Hit h;
+        if (Trace(p, d, t, false, rng, h)) {
+            // out through the surface: this is where the light comes back out
+            const float3 Tr = exp(-sigT * h.t);
+            thr *= Tr / max(dot(Tr, 1.0 / 3.0), 1e-8);
+            sx = GetSurface(h, d, 2.5);
+            sx.Ng = -sx.Ng; sx.N = -sx.N;   // GetSurface faces them at the ray (inwards here): point them back out
+            if (dot(sx.N, sx.Ng) < 0) sx.N = sx.Ng;
+            sx.P = p + d * h.t; sx.Po = sx.P;
+            sx.albedo = 1; sx.metal = 0; sx.spec = 0; sx.specWF = 0; sx.f90 = 0; sx.sss = 0; sx.trans = 0; sx.sheen = 0;
+            sx.coat = 0; sx.film = 0; sx.glass = 0; sx.emissive = 0; sx.glint = 0; sx.aniso = 0; sx.hair = false; sx.sHair = false;
+            return true;
+        }
+        p += d * t;
+        const float3 Tr = exp(-sigT * t);
+        thr *= alpha * sigT * Tr / max(dot(sigT * Tr, 1.0 / 3.0), 1e-8);
+        // isotropic: any direction
+        const float z = 1.0 - 2.0 * Rand(rng), r = sqrt(max(0.0, 1.0 - z * z)), ph = 2.0 * PI * Rand(rng);
+        d = float3(r * cos(ph), r * sin(ph), z);
+        if (k >= 8) {
+            const float pr = clamp(max(thr.x, max(thr.y, thr.z)), 0.05, 0.98);
+            if (Rand(rng) > pr) return false;
+            thr /= pr;
+        }
+    }
+    return false;
+}
+
 float3 DirectLighting(Surface s, float3 V, inout uint rng)
 {
     float3 L0 = 0;
@@ -2556,6 +2621,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             break;
         }
         else s = GetSurface(h, rd, bounce == 0 ? 0.0 : 2.5);
+        if (bounce >= 4) s.sss = 0;   // deep bounces: plain diffuse (invisible difference, much faster)
         if (minRough > 0) { s.rough = max(s.rough, minRough); s.coatRough = max(s.coatRough, minRough); }
         if (!aovSet && (hitFloor || s.glass <= 0.5)) {
             aovAlb = saturate(lerp(s.albedo, float3(1, 1, 1) * 0.8, s.metal * 0.5));
@@ -2706,6 +2772,23 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             float3 wgt = F * G1(NdotV, k) * G1(NdotL, k) * VdotH / (NdotH * NdotV + 1e-5) * lerp(s.spec, 1.0, s.metal) * gOpts.x;
             thr *= wgt / pSpec;
             minRough = max(minRough, s.rough);
+        }
+        else if (!hitFloor && s.sss > 0.001 && !s.hair && !s.sHair && Rand(rng) < s.sss)
+        {
+            // into the material: walk until it comes out, light the exit point, carry on from there
+            thr *= (1.0 - s.metal) * (1.0 - Fv * 0.5) / (1.0 - pSpec);
+            Surface sx;
+            if (!SssWalk(s, rng, thr, sx)) break;
+            float3 dx = DirectLighting(sx, sx.N, rng);
+            if (bounce > 0) { float l = Luma(dx * thr); if (l > 3.0) dx *= 3.0 / l; }
+            L += thr * dx;
+            if (bounce + 1 >= bounces) break;
+            nd = CosineSample(sx.N, Rand(rng), Rand(rng));
+            if (dot(nd, sx.Ng) <= 0) nd = normalize(nd - 2.0 * dot(nd, sx.Ng) * sx.Ng);
+            minRough = max(minRough, 0.5);
+            ro = sx.P + sx.Ng * 1e-4;
+            rd = nd;
+            continue;
         }
         else
         {

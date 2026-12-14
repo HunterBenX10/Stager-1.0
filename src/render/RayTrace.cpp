@@ -458,7 +458,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
             const bool sw = m.reflectivityMode == 2;
             const float f = sw ? m.specFresnel : 1.0f;
             set4(g.specWF, m.specIntensity * m.specColor[0], m.specIntensity * m.specColor[1], m.specIntensity * m.specColor[2], sw ? 1.0f : 0.0f);
-            set4(g.fres90, f * (sw ? m.specFresnelColor[0] : 1.0f), f * (sw ? m.specFresnelColor[1] : 1.0f), f * (sw ? m.specFresnelColor[2] : 1.0f), 0);
+            set4(g.fres90, f * (sw ? m.specFresnelColor[0] : 1.0f), f * (sw ? m.specFresnelColor[1] : 1.0f), f * (sw ? m.specFresnelColor[2] : 1.0f), m.subsurfaceRadius / 0.35f * 0.001f);
         }
         // detail normal (pores, weave, scratches), as in the real-time view
         g.det[0] = g.det[1] = -1;

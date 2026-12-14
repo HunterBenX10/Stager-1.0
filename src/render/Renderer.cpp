@@ -319,7 +319,7 @@ void Renderer::shutdown() {
     safeRelease(m_blendAlpha);
     safeRelease(m_sampLinear); safeRelease(m_sampShadow);
     safeRelease(m_shadowSRV); safeRelease(m_shadowDSV); safeRelease(m_shadowTex);
-    safeRelease(m_momSRV); safeRelease(m_momRTV); safeRelease(m_momTex); safeRelease(m_psMoments);
+    safeRelease(m_momSRV); safeRelease(m_momRTV); safeRelease(m_momTex); safeRelease(m_psMoments); safeRelease(m_sssLutSRV);
     safeRelease(m_whiteTex);
     safeRelease(m_gridVB);
     safeRelease(m_envSRV); safeRelease(m_vsWire); safeRelease(m_psWire); safeRelease(m_psComposite);
@@ -660,7 +660,7 @@ void Renderer::bindMaterial(const Material& mat, const RenderSettings& s, int pa
         cb->material2[0] = s.clay ? 0.6f : mat.specular;
         cb->material2[1] = mat.normalStrength;
         cb->material2[2] = mat.aoStrength;
-        cb->material2[3] = mat.subsurfaceRadius;
+        cb->material2[3] = mat.subsurfaceRadius / 0.35f * 0.001f;   // Scatter Depth, metres
         cb->emissive[0] = mat.emissive[0]; cb->emissive[1] = mat.emissive[1]; cb->emissive[2] = mat.emissive[2];
         cb->emissive[3] = s.clay ? 0.0f : mat.emissiveStrength;
         cb->coat[0] = s.clay ? 0.0f : mat.coat; cb->coat[1] = mat.coatRoughness;
@@ -1299,6 +1299,8 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         m_ctx->ClearDepthStencilView(rt.depthDSV, D3D11_CLEAR_DEPTH, 1.0f, 0);
         m_ctx->PSSetShaderResources(1, 1, &m_shadowSRV);
         m_ctx->PSSetShaderResources(22, 1, &m_momSRV);
+        ensureSssLut();
+        m_ctx->PSSetShaderResources(23, 1, &m_sssLutSRV);
 
         // Background gradient / HDRI
         m_ctx->OMSetDepthStencilState(m_dsOff, 0);
@@ -1674,4 +1676,46 @@ bool Renderer::readPixels(RenderTarget& rt, std::vector<uint8_t>& rgba) {
     m_ctx->Unmap(rt.staging, 0);
     for (size_t i = 3; i < rgba.size(); i += 4) rgba[i] = 255;
     return true;
+}
+
+// The subsurface lookup (real time): Lambert's falloff blurred by a Burley diffusion profile around a curved
+// surface (Penner's pre-integrated skin, with the Burley profile Marmoset / Disney use). x: N.L from -1 to 1,
+// y: sqrt(scatter distance / surface radius / 3). Built once, 128 x 64.
+void Renderer::ensureSssLut() {
+    if (m_sssLutSRV) return;
+    const int W = 128, H = 64, steps = 720;
+    std::vector<float> lut((size_t)W * H);
+    const float PI_ = 3.14159265f;
+    for (int y = 0; y < H; y++) {
+        const float v = (float)y / (H - 1);
+        const float sr = v * v * 3.0f;   // scatter distance in units of the surface radius
+        for (int x = 0; x < W; x++) {
+            const float ndl = (float)x / (W - 1) * 2.0f - 1.0f;
+            float val;
+            if (sr < 1e-4f) val = std::max(ndl, 0.0f);
+            else {
+                const float th = std::acos(std::clamp(ndl, -1.0f, 1.0f));
+                double sum = 0, wsum = 0;
+                for (int k = 0; k < steps; k++) {
+                    const float a = ((k + 0.5f) / steps * 2.0f - 1.0f) * PI_;
+                    const float dist = 2.0f * std::sin(std::fabs(a) * 0.5f);   // chord length on the unit circle
+                    const float w = std::exp(-dist / sr) + std::exp(-dist / (3.0f * sr));
+                    sum += std::max(std::cos(th + a), 0.0f) * w;
+                    wsum += w;
+                }
+                val = (float)(sum / std::max(wsum, 1e-12));
+            }
+            lut[(size_t)y * W + x] = val;
+        }
+    }
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = W; td.Height = H; td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R32_FLOAT; td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA sd = { lut.data(), (UINT)(W * sizeof(float)), 0 };
+    ID3D11Texture2D* tex = nullptr;
+    if (SUCCEEDED(m_device->CreateTexture2D(&td, &sd, &tex)) && tex) {
+        m_device->CreateShaderResourceView(tex, nullptr, &m_sssLutSRV);
+        tex->Release();
+    }
 }

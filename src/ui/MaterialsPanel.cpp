@@ -23,7 +23,7 @@ void applyMaterialPreset(Material& m, int p) {
         m.reflectivityMode = 2; m.specIntensity = p == 19 ? 0.05f : 0.04f;
         m.specColor[0] = 0.80f; m.specColor[1] = 0.886f; m.specColor[2] = 1.0f;   // Marmoset's skin tip: a cool specular
         m.specFresnel = 1.0f;
-        m.subsurface = 1.0f; m.subsurfaceRadius = (p == 17 ? 2.0f : 1.0f) * 0.35f;   // 1 mm (stylized: 2 mm)
+        m.subsurface = 1.0f; m.subsurfaceRadius = (p == 17 ? 6.0f : p == 19 ? 2.0f : 3.0f) * 0.35f;   // real skin: red light travels ~3 mm (stylized 6, lips 2)
         for (int c = 0; c < 3; c++) m.subsurfaceColor[c] = sc[k][c];
         m.sheen = p == 17 ? 0.0f : 0.06f; m.sheenRoughness = 0.8f; m.fuzzMaskGloss = true;
         m.translucency = 0.5f; m.translucencyDepth = 0.02f;
@@ -48,6 +48,16 @@ void applyMaterialPreset(Material& m, int p) {
         // wet reflections and catch-lights; the eyeball under it shows straight through
         m.transmission = 1.0f; m.ior = 1.333f; m.roughness = 0.0f; m.specular = 1.6f; m.dispersion = 0.0f; m.thinGlass = true; m.glassDepth = 0.001f;
         m.baseColor[0] = m.baseColor[1] = m.baseColor[2] = 1.0f; m.doubleSided = true; break;
+    case 20: case 21: {   // Jade / Wax: light travels well under the surface, glows through thin parts
+        const bool jade = p == 20;
+        m.baseColor[0] = jade ? 0.33f : 0.92f; m.baseColor[1] = jade ? 0.62f : 0.86f; m.baseColor[2] = jade ? 0.38f : 0.74f;
+        m.roughness = jade ? 0.22f : 0.4f; m.specular = 1.0f;
+        m.subsurface = 1.0f; m.subsurfaceRadius = (jade ? 8.0f : 12.0f) * 0.35f;
+        m.subsurfaceColor[0] = jade ? 0.75f : 1.0f; m.subsurfaceColor[1] = jade ? 1.0f : 0.85f; m.subsurfaceColor[2] = jade ? 0.7f : 0.6f;
+        m.translucency = 0.3f; m.translucencyDepth = jade ? 0.10f : 0.12f;
+        for (int c = 0; c < 3; c++) m.translucencyColor[c] = m.baseColor[c];
+        break;
+    }
     case 16: m.roughness = 0.05f; m.coat = 1.0f; m.coatRoughness = 0.02f; m.specular = 1.2f; break;   // a glossy, wet-looking opaque eyeball
     case 9: m.roughness = 0.85f; m.specular = 0.2f; m.sheen = 1.0f; m.sheenRoughness = 0.3f; break;
     case 10: m.roughness = 0.08f; m.specular = 1.0f; m.thinFilm = 1.0f; m.thinFilmThickness = 450.0f; m.thinFilmIOR = 1.33f; break;
@@ -412,8 +422,8 @@ static void materialEditor(App& app, Material& m) {
                 lSliderFloat("Scatter", &m.subsurface, 0.0f, 1.0f);
                 {
                     float mm = m.subsurfaceRadius / 0.35f;
-                    if (lSliderFloat("Scatter Depth (mm)", &mm, 0.05f, 5.0f, "%.2f mm", ImGuiSliderFlags_Logarithmic)) m.subsurfaceRadius = mm * 0.35f;
-                    helpMarker("How far light travels under the surface. Skin: about 1 mm.");
+                    if (lSliderFloat("Scatter Depth (mm)", &mm, 0.05f, 50.0f, "%.2f mm", ImGuiSliderFlags_Logarithmic)) m.subsurfaceRadius = mm * 0.35f;
+                    helpMarker("How far light travels under the surface, in real millimetres (models in metres). Skin: 2-4 mm. Jade, wax, soap: 5-15 mm. Scatter Color sets it per colour: red at 1.0 travels the full depth, blue at 0.25 a quarter of it.");
                 }
                 lColor3("Scatter Color", m.subsurfaceColor);
                 textureSlot(app, m, "Fuzz Map", TexSheen, false, "Where the fuzz (peach fuzz, velvet) shows");
