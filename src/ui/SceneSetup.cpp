@@ -163,12 +163,12 @@ void sceneSetupWindow(App& app) {
 
 // Material presets you drag onto an object in the viewport (it gets its own new material)
 static void presetChips(App& app) {
-    const int n = 15;
     float x = 0;
     const float avail = ImGui::GetContentRegionAvail().x;
-    for (int p = 0; p < n; p++) {
+    for (int j = 0; j < IM_ARRAYSIZE(kMaterialPresetOrder); j++) {
+        int p = kMaterialPresetOrder[j];
         const float w = ImGui::CalcTextSize(kMaterialPresets[p]).x + ImGui::GetStyle().FramePadding.x * 2;
-        if (p > 0) { if (x + w + ImGui::GetStyle().ItemSpacing.x < avail) ImGui::SameLine(); else x = 0; }
+        if (j > 0) { if (x + w + ImGui::GetStyle().ItemSpacing.x < avail) ImGui::SameLine(); else x = 0; }
         ImGui::PushID(7000 + p);
         ImGui::SmallButton(kMaterialPresets[p]);
         if (ImGui::BeginDragDropSource()) {

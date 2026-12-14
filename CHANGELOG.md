@@ -2,12 +2,13 @@
 
 ## 1.1 - 2026-12-06
 
-- Material presets are grouped in the menu: Skin, Skin (stylized), Skin (dark) and Lips sit together, likewise the eye, glass and iridescent ones.
+- Fewer material presets: one Skin and one Glass (no separate stylized / dark skin, lips, eye, water or crystal presets - old scenes using them still load).
+- Stylized render: Skin materials get a painted-skin look automatically - a softer light-to-shade edge, a warm band where light meets shadow, shadows tinted by the Scatter Color.
 
 - Subsurface scattering rebuilt in both renderers - light now really travels under the surface instead of a colour wash on top:
   - Ray traced: a true random walk (as Arnold / Cycles / Marmoset). Light enters, scatters inside the object with each colour's own distance (Scatter Depth x Scatter Color) and comes back out elsewhere - thin ears and nostrils glow, pores soften.
   - Real time: pre-integrated scattering from a real diffusion profile, by the surface's curvature and the actual mm - light bleeds past the terminator and into shadow edges, more round the nose, ears and lips than across the forehead; fine normal-map detail melts in red and stays crisp in blue.
-  - Scatter Depth is real millimetres now, up to 50 mm. Skin presets use 3 mm (stylized 6, lips 2).
+  - Scatter Depth is real millimetres now, up to 50 mm. The Skin preset uses 3 mm.
   - New presets: Jade, Wax / soap.
 
 - Ray traced renders are much sharper: textures used to be shrunk to 1024 px (or 512/256 in busy scenes) for the ray tracer, which wiped out normal-map pores and wrinkles. They now keep their full size up to 4K, stepping down only if your GPU memory would run short.

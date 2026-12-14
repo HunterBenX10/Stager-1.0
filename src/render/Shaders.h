@@ -1039,6 +1039,11 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
         float ndl = dot(N, gKeyDir.xyz);
         float soft = max(gToon.y, 0.001);
         float keySoft = max(soft, gToon3.x);
+        // Stylized skin: any subsurface material (Skin) gets the painted-skin look - a softer edge to the
+        // shade, a warm saturated band where light turns to shadow, shadows tinted by the Scatter Color
+        const float tSss = saturate(gCoat.z * g_sssMask) * (1.0 - metal) * (gSubsurface.w < 0.5 ? 1.0 : 0.0);
+        const float3 tSssCol = SrgbToLinear(gSubsurface.rgb) * g_sssTint;
+        keySoft *= 1.0 + tSss * 1.5;
         float form = smoothstep(-keySoft, keySoft, ndl);
         if (gToon.x > 2.5) form = form * 0.55 + smoothstep(0.5 - keySoft, 0.5 + keySoft, ndl) * 0.45;
         float cast = smoothstep(0.3, 0.7, shadow);
@@ -1058,7 +1063,17 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             shade = s2;
         }
         shade = lerp(shade, shade * normalize(gKeyColor.rgb + 1e-3) * 1.7, gToon4.y);
+        if (tSss > 0.001) {
+            // warm shade: the scatter colour, kept as bright as the plain shade so only the hue shifts
+            float3 warm = shade * tSssCol / max(dot(tSssCol, float3(0.2126, 0.7152, 0.0722)), 0.05);
+            shade = lerp(shade, warm, tSss * 0.55);
+        }
         color = lerp(shade, lit, light);
+        if (tSss > 0.001) {
+            // the terminator band: strongest exactly where light meets shade
+            float edge = saturate(light * (1.0 - light) * 4.0);
+            color += albedo * tSssCol * gKeyColor.rgb * saturate(keyI) * edge * tSss * 0.45;
+        }
         float fillSoft = max(soft, gToon3.y);
         float fillBand = smoothstep(-fillSoft, fillSoft, dot(N, gFillDir.xyz));
         color += albedo * gFillColor.rgb * gFillDir.w * fillBand * 0.35;
