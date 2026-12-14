@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Ray traced renders are much sharper: textures used to be shrunk to 1024 px (or 512/256 in busy scenes) for the ray tracer, which wiped out normal-map pores and wrinkles. They now keep their full size up to 4K, stepping down only if your GPU memory would run short.
+- Denoiser keeps fine detail: it now follows the colour and normal guides exactly instead of softening them first.
+
 - Lights: scene setups now give you ordinary lights - move, rotate, scale (= light size), rename, retype and delete them like any other object. Older scenes get a "Make lights editable" button in Lighting.
 - Rotate and scale gizmos now work on lights.
 - H hides whatever is picked: every Shift-picked mesh, a whole character, a group, or lights. Shift+H shows everything again, lights included.

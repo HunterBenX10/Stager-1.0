@@ -131,26 +131,10 @@ DWORD WINAPI worker(LPVOID) {
             g_api.setFilterImage(f, "color", bc, FORMAT_FLOAT3, j.w, j.h, 0, 0, 0);
             if (ba) g_api.writeBuffer(ba, 0, bytes, j.albedo.data());
             if (bn) g_api.writeBuffer(bn, 0, bytes, j.normal.data());
-            // High: denoise the albedo and normal guides first, then tell the main filter they're clean (OIDN's
-            // recommended setup for final frames) - with guides it must assume are noisy it plays safe and
-            // smooths away fine texture and normal-map detail
-            bool cleanAux = false;
-            if (j.quality == High && ba && bn) {
-                auto prefilter = [&](OIDNBuffer b, const char* name) {
-                    OIDNFilter pf = g_api.newFilter(d, "RT");
-                    if (!pf) return false;
-                    g_api.setFilterImage(pf, name, b, FORMAT_FLOAT3, j.w, j.h, 0, 0, 0);
-                    g_api.setFilterImage(pf, "output", b, FORMAT_FLOAT3, j.w, j.h, 0, 0, 0);
-                    g_api.setFilterInt(pf, "quality", QUALITY_HIGH);
-                    g_api.commitFilter(pf);
-                    g_api.executeFilter(pf);
-                    g_api.releaseFilter(pf);
-                    const char* m2 = nullptr;
-                    return g_api.getDeviceError(d, &m2) == 0;
-                };
-                cleanAux = prefilter(ba, "albedo") && prefilter(bn, "normal");
-                if (!cleanAux) { g_api.writeBuffer(ba, 0, bytes, j.albedo.data()); g_api.writeBuffer(bn, 0, bytes, j.normal.data()); }
-            }
+            // Stager's guides are the first hit's colour and (normal-mapped) normal, averaged over every
+            // sample of the pixel - they're already clean. Telling OIDN so makes it follow them exactly, which
+            // keeps pores, wrinkles and texture detail. (Denoising the guides first would soften that detail.)
+            const bool cleanAux = j.quality != Fast && ba && bn;
             if (ba) g_api.setFilterImage(f, "albedo", ba, FORMAT_FLOAT3, j.w, j.h, 0, 0, 0);
             if (bn) g_api.setFilterImage(f, "normal", bn, FORMAT_FLOAT3, j.w, j.h, 0, 0, 0);
             if (cleanAux) g_api.setFilterBool(f, "cleanAux", true);

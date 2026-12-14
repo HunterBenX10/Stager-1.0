@@ -289,6 +289,7 @@ public:
     // 1 balanced, 2 high; strength 0..1 (how much of the denoised image is shown over the noisy one)
     int rtDenoise = 1, rtDenoiseQuality = 2;
     bool rtFastPreview = true;   // half resolution, 2 bounces while the camera moves; full quality once it stops
+    int rtTextureSize() const { return m_rtTexSize; }
     float rtDenoiseStrength = 1.0f;
     int rtDenoiseTarget = 512;           // the viewport's sample target: denoised when it gets there
     std::string rtDenoiseStatus;         // what it last did (shown in the panel)
@@ -420,6 +421,7 @@ private:
     ID3D11ShaderResourceView* m_checker = nullptr;
     const TextureData* m_checkerData = nullptr;
     int m_rtCheckerSlice = -1;
+    int m_rtTexSize = 0;   // ray tracer texture slice size (for the Render panel readout)
     ID3D11ShaderResourceView* m_curSmear = nullptr;
     ID3D11PixelShader* m_psFilter = nullptr;
     ID3D11PixelShader* m_psDof = nullptr;

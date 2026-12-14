@@ -9,6 +9,8 @@
 #include "ShaderCache.h"
 #include <atomic>
 #include <windows.h>
+#include <dxgi.h>
+#include <cstring>
 #include "Shaders.h"
 #include "Bvh.h"
 #include <d3dcompiler.h>
@@ -159,7 +161,25 @@ void Renderer::buildRtTextures(const Scene& scene) {
     m_rtCheckerSlice = -1;
     if (checker) { m_rtCheckerSlice = (int)baseList.size(); baseList.push_back(-1); }
     const size_t total = baseList.size() + dataList.size();
-    const int S = total <= 16 ? 1024 : total <= 48 ? 512 : 256;
+    // Slice size: the scene's biggest texture (up to 4K) so normal/detail maps keep their pores and
+    // fine wrinkles. It only steps down if every slice at that size wouldn't fit in ~30% of the GPU's memory.
+    int maxDim = 256;
+    for (int i : baseList) if (i >= 0) maxDim = std::max(maxDim, std::max(scene.textures[i].width, scene.textures[i].height));
+    for (int i : dataList) maxDim = std::max(maxDim, std::max(scene.textures[i].width, scene.textures[i].height));
+    if (checker) maxDim = std::max(maxDim, 1024);
+    int S = 256;
+    while (S < maxDim && S < 4096) S *= 2;
+    double budget = 1024.0 * 1024 * 1024;
+    {
+        IDXGIDevice* dx = nullptr; IDXGIAdapter* ad = nullptr;
+        if (SUCCEEDED(m_device->QueryInterface(__uuidof(IDXGIDevice), (void**)&dx)) && dx && SUCCEEDED(dx->GetAdapter(&ad)) && ad) {
+            DXGI_ADAPTER_DESC d; if (SUCCEEDED(ad->GetDesc(&d)) && d.DedicatedVideoMemory > 0)
+                budget = std::clamp((double)d.DedicatedVideoMemory * 0.3, 384.0 * 1024 * 1024, 2048.0 * 1024 * 1024);
+        }
+        if (ad) ad->Release(); if (dx) dx->Release();
+    }
+    while (S > 256 && (double)total * S * S * 4.0 * 4.0 / 3.0 > budget) S /= 2;
+    m_rtTexSize = S;
     auto build = [&](const std::vector<int>& list, bool srgb) -> ID3D11ShaderResourceView* {
         int size = list.empty() ? 4 : S;
         int slices = std::max<int>(1, (int)list.size());
@@ -180,6 +200,9 @@ void Renderer::buildRtTextures(const Scene& scene) {
         for (int sl = 0; sl < slices; sl++) {
             if (!list.empty()) {
                 const TextureData& t = list[sl] < 0 ? *m_checkerData : scene.textures[list[sl]];
+                if (t.width == size && t.height == size && t.rgba.size() >= (size_t)size * size * 4) {
+                    std::memcpy(px.data(), t.rgba.data(), (size_t)size * size * 4);   // same size: no resample, no blur
+                } else
                 for (int y = 0; y < size; y++)
                     for (int x = 0; x < size; x++) {
                         // bilinear resample with wrap
