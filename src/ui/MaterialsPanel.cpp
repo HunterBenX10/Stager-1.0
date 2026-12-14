@@ -14,8 +14,22 @@ void applyMaterialPreset(Material& m, int p) {
     m.preset = p;
     m.modesSet = false;   // the editor reads the modes from the new values
     switch (p) {
-    case 1: m.roughness = 0.45f; m.specular = 0.7f; m.subsurface = 0.6f; m.subsurfaceRadius = 0.6f;
-            m.translucency = 0.5f; m.translucencyDepth = 0.02f; m.translucencyColor[0] = 1.0f; m.translucencyColor[1] = 0.35f; m.translucencyColor[2] = 0.22f; break;
+    // Skin, set up as in Marmoset: Subsurface Scattering (1 mm, orange-red), Specular reflectivity 0.04 with a
+    // faint cool tint and full Fresnel, a touch of fuzz only on the rough parts, translucency for ears and nostrils
+    case 1: case 17: case 18: case 19: {
+        const float sc[4][3] = { { 0.85f, 0.30f, 0.20f }, { 1.0f, 0.45f, 0.35f }, { 0.75f, 0.25f, 0.15f }, { 0.90f, 0.25f, 0.25f } };
+        const int k = p == 1 ? 0 : p - 16;
+        m.roughness = p == 19 ? 0.32f : p == 17 ? 0.55f : 0.45f;
+        m.reflectivityMode = 2; m.specIntensity = p == 19 ? 0.05f : 0.04f;
+        m.specColor[0] = 0.80f; m.specColor[1] = 0.886f; m.specColor[2] = 1.0f;   // Marmoset's skin tip: a cool specular
+        m.specFresnel = 1.0f;
+        m.subsurface = 1.0f; m.subsurfaceRadius = (p == 17 ? 2.0f : 1.0f) * 0.35f;   // 1 mm (stylized: 2 mm)
+        for (int c = 0; c < 3; c++) m.subsurfaceColor[c] = sc[k][c];
+        m.sheen = p == 17 ? 0.0f : 0.06f; m.sheenRoughness = 0.8f; m.fuzzMaskGloss = true;
+        m.translucency = 0.5f; m.translucencyDepth = 0.02f;
+        m.translucencyColor[0] = 1.0f; m.translucencyColor[1] = 0.35f; m.translucencyColor[2] = 0.22f;
+        break;
+    }
     case 2: m.roughness = 0.22f; m.specular = 1.0f; break;
     case 3: m.metallic = 1.0f; m.roughness = 0.3f; break;
     case 4: m.roughness = 0.45f; m.coat = 1.0f; m.coatRoughness = 0.04f; break;

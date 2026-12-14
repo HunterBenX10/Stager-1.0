@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Denoiser (High quality): the albedo and normal guides are denoised first and the main pass told they're clean (OIDN's recommended setup), so fine texture, pore and normal-map detail survives instead of being smoothed away.
+- Skin presets set up as in Marmoset: Skin (Subsurface 1 mm orange-red scatter, Specular reflectivity 0.04 with a cool tint and full Fresnel, light fuzz masked by gloss, translucency), plus Skin (stylized), Skin (dark) and Lips.
+
 - Textures: TIFF (8 and 16-bit), DDS and JPEG XR load directly - anything the built-in reader can't open goes through Windows' own image decoder (also HEIF / WebP where Windows has the codec). Works for texture slots, FBX-embedded and FBX-linked textures and UDIM sets; the texture file dialog lists them.
 
 - Camera > Color: Brightness, Contrast, Saturation, Hue, Temperature, Tint for the final image (as Marmoset's camera colour), each with a reset arrow; in renders too.
