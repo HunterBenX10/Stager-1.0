@@ -27,6 +27,8 @@ struct FrameCB {
     Vec4 toon2, toon3, toon4;
     Vec4 dof, flare;
     Vec4 bounce;
+    Vec4 lens0, lens1, lens2, lens3;   // bloom size/colour, flare ghosts/streaks, bokeh
+    Vec4 grade0, grade1;               // colour correction: brightness, contrast, saturation, hue; temperature, tint
 };
 struct DrawCB {
     float baseColor[4];
@@ -934,6 +936,16 @@ void Renderer::writeFrameCB(const RenderSettings& s, const CameraView& cam, int 
         float k = A * focal / std::max(1e-4f, sDist - focal) / 0.024f * (float)height;
         f->dof = { sDist, k, (float)height * 0.035f, m_curSamples > 1 ? 2.0f : 1.0f };
         f->flare = { s.lensFlare, s.flareThreshold, 0, 0 };
+        f->lens0 = { g_lens.bloomColor[0], g_lens.bloomColor[1], g_lens.bloomColor[2], g_lens.bloomSize };
+        f->grade0 = { g_lens.ccBrightness, g_lens.ccContrast, g_lens.ccSaturation, g_lens.ccHue * 3.14159265f / 180.0f };
+        f->grade1 = { g_lens.ccTemperature, g_lens.ccTint, 0, 0 };
+        f->lens1 = { (float)g_lens.flareGhosts, g_lens.flareSpacing, g_lens.flareHalo, g_lens.flareChromatic };
+        f->lens2 = { (float)g_lens.flareStreaks, g_lens.flareStreakLength, g_lens.flareStreakAngle * 3.14159265f / 180.0f, g_lens.flareStreakAmount };
+        f->lens3 = { g_lens.flareTint[0] + 4.0f * (float)std::clamp(g_lens.bokehBlades, 0, 12), g_lens.flareTint[1], g_lens.flareTint[2], 0 };
+        {
+            float rot = std::fmod(g_lens.bokehRotation, 360.0f); if (rot < 0) rot += 360.0f;
+            f->lens3.w = rot * 3.14159265f / 180.0f + 10.0f * std::floor(std::clamp(g_lens.bokehRoundness, 0.0f, 1.0f) * 99.0f + 0.5f);
+        }
         f->bounce = previewBg ? Vec4{ 0, 0, 0, 0 } : m_bounce;
     }
     float extraYaw = s.lightsFollowCamera ? cam.yawDegrees : s.lightsFollowModel ? s.modelYaw : 0.0f;
@@ -1473,15 +1485,18 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
     const bool dofOn = s.dof && !cam.ortho && !rayTraced && rt.depthSRV;
     const bool flareOn = s.lensFlare > 0.001f;
     const bool vignetteOn = s.vignette > 0.001f;
-    if (s.chromatic > 0.001f || vignetteOn || filterOn || dofOn || flareOn) {
+    const bool gradeOn = g_lens.ccOn();
+    if (s.chromatic > 0.001f || vignetteOn || filterOn || dofOn || flareOn || gradeOn) {
         if (!m_postTex || m_postW != rt.width || m_postH != rt.height) {
             safeRelease(m_postSRV); safeRelease(m_postTex);
             D3D11_TEXTURE2D_DESC td = {};
-            td.Width = rt.width; td.Height = rt.height; td.MipLevels = td.ArraySize = 1;
+            // with a full mip chain: bloom and flare read blurred, smaller copies of the image
+            td.Width = rt.width; td.Height = rt.height; td.MipLevels = 0; td.ArraySize = 1;
             td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
             td.SampleDesc.Count = 1;
             td.Usage = D3D11_USAGE_DEFAULT;
-            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+            td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
             m_device->CreateTexture2D(&td, nullptr, &m_postTex);
             if (m_postTex) m_device->CreateShaderResourceView(m_postTex, nullptr, &m_postSRV);
             m_postW = rt.width; m_postH = rt.height;
@@ -1490,7 +1505,8 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
             if (!m_postSRV || !ps) return;
             m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
             m_ctx->PSSetShaderResources(12, 1, &nullSRV);
-            m_ctx->CopyResource(m_postTex, rt.color);
+            m_ctx->CopySubresourceRegion(m_postTex, 0, 0, 0, 0, rt.color, 0, nullptr);
+            if (ps == m_psFilter || ps == m_psFlare) m_ctx->GenerateMips(m_postSRV);
             m_ctx->OMSetRenderTargets(1, &rt.colorRTV, nullptr);
             m_ctx->OMSetDepthStencilState(m_dsOff, 0);
             m_ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
@@ -1511,7 +1527,7 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         }
         if (filterOn) postPass(m_psFilter);
         if (flareOn) postPass(m_psFlare);
-        if (s.chromatic > 0.001f || vignetteOn) postPass(m_psChroma);
+        if (s.chromatic > 0.001f || vignetteOn || gradeOn) postPass(m_psChroma);
     }
     m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
     m_ctx->PSSetShaderResources(1, 1, &nullSRV);

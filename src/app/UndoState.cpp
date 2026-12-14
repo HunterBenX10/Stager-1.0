@@ -1,3 +1,4 @@
+#include <cstring>
 // Undo / redo snapshots and the serialisation shared with scene files.
 #include "StagerApp.h"
 
@@ -219,6 +220,23 @@ static void visitState(App& app, Archive& ar) {
             uint32_t n = (uint32_t)app.scene.materials.size(); ar.pod(n);
             for (uint32_t i = 0; i < n; i++) { bool t = i < app.scene.materials.size() && app.scene.materials[i].thinGlass; ar.pod(t); if (ar.load && i < app.scene.materials.size()) app.scene.materials[i].thinGlass = t; }
         } else if (ar.load) ar.pos -= sizeof(tag);
+    }
+    {
+        // lens: bloom size / colour, flare ghosts / streaks, bokeh shape, colour correction (a size-prefixed
+        // block: fields added later leave older files' values in place)
+        uint32_t tag = ar.load ? 0u : 0x534E454Cu;
+        ar.pod(tag);
+        if (!ar.load || tag == 0x534E454Cu) {
+            uint32_t n = (uint32_t)sizeof(LensFX); ar.pod(n);
+            if (!ar.load) ar.raw(&g_lens, sizeof(LensFX));
+            else {
+                std::vector<uint8_t> tmp(n);
+                if (n) ar.raw(tmp.data(), n);
+                LensFX l;
+                std::memcpy(&l, tmp.data(), std::min<size_t>(n, sizeof(LensFX)));
+                g_lens = l;
+            }
+        } else if (ar.load) { ar.pos -= sizeof(tag); g_lens = LensFX(); }
     }
     {
         uint32_t tag = ar.load ? 0u : 0x52434550u;   // specular workflow: intensity, fresnel (1.1)

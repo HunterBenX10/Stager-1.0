@@ -44,6 +44,27 @@ struct ExtraLight {
 static const int kMaxExtraLights = 8;
 
 // Everything the UI can tweak. Saved and loaded as one block with the scene.
+// Lens settings beyond RenderSettings (saved in their own block): Marmoset-like bloom, flare and bokeh
+struct LensFX {
+    float bloomSize = 0.5f;                    // 0 tight .. 1 wide (how far the glow spreads)
+    float bloomColor[3] = { 1, 1, 1 };
+    int flareGhosts = 5;                       // 0-8 ghosts mirrored through the centre
+    float flareSpacing = 0.38f;                // ghost spacing
+    float flareHalo = 0.8f;                    // the halo ring
+    float flareChromatic = 0.4f;               // red / blue split of the ghosts
+    int flareStreaks = 1;                      // 0 none, 1 horizontal, 2 cross, 3 / 4 / 6 a star
+    float flareStreakLength = 0.5f, flareStreakAngle = 0.0f, flareStreakAmount = 0.5f;
+    float flareTint[3] = { 1, 1, 1 };
+    int bokehBlades = 0;                       // 0 round, else the aperture's blade count (3-12)
+    float bokehRotation = 0.0f;                // degrees
+    float bokehRoundness = 0.0f;               // 0 straight blades .. 1 round
+    // colour correction of the final image (Marmoset's camera Color): after tone mapping
+    float ccBrightness = 1.0f, ccContrast = 1.0f, ccSaturation = 1.0f, ccHue = 0.0f;   // hue in degrees
+    float ccTemperature = 0.0f, ccTint = 0.0f;                                        // -1..1: cool..warm, green..magenta
+    bool ccOn() const { return ccBrightness != 1.0f || ccContrast != 1.0f || ccSaturation != 1.0f || ccHue != 0.0f || ccTemperature != 0.0f || ccTint != 0.0f; }
+};
+inline LensFX g_lens;
+
 struct RenderSettings {
     int mode = 0;                 // 0 = realistic, 1 = stylized
     float exposure = 1.0f;

@@ -51,6 +51,12 @@ cbuffer FrameCB : register(b0)
     float4 gDof;
     float4 gFlare;
     float4 gBounce;
+    float4 gLens0;   // bloom colour rgb, size
+    float4 gLens1;   // flare: ghosts, spacing, halo, chromatic
+    float4 gLens2;   // flare: streaks, length, angle, amount
+    float4 gLens3;   // flare tint rgb (+ 4 x bokeh blades in x), bokeh rotation + 10 x roundness (0-99)
+    float4 gGrade0;  // colour correction: brightness, contrast, saturation, hue (radians)
+    float4 gGrade1;  // temperature, tint
 };
 
 cbuffer DrawCB : register(b1)
@@ -1467,6 +1473,19 @@ float4 PSDof(BgOut i) : SV_Target
     [loop] for (int k = 1; k < 48; k++) {
         float r = sqrt(k / 47.0) * cc;
         float a = k * golden;
+        // the aperture's shape: a polygon of N blades (rotated, rounded) or a circle
+        {
+            const float blades = floor(gLens3.x / 4.0);
+            if (blades >= 3) {
+                const float q = floor(gLens3.w / 10.0);   // roundness 0-99, rotation in radians below 10
+                const float rnd = q / 99.0;
+                const float rot = gLens3.w - q * 10.0;
+                const float seg = 6.2831853 / blades;
+                const float t = fmod(a - rot + 62.831853, seg) - seg * 0.5;
+                const float poly = cos(seg * 0.5) / cos(t);
+                r *= lerp(poly, 1.0, rnd);
+            }
+        }
         float2 o = float2(cos(a), sin(a)) * r;
         float2 uv = i.uv + o * px;
         float dt = SceneDist(uv);
@@ -1486,28 +1505,46 @@ float3 FlareBright(float2 uv)
     float3 c = gPostTex.SampleLevel(gClamp, uv, 2.0).rgb;
     return max(c - gFlare.y, 0.0) / max(1.0 - gFlare.y, 0.05);
 }
+float3 FlareBrightL(float2 uv, float lod)
+{
+    if (any(uv < 0.0) || any(uv > 1.0)) return 0;
+    float3 c = gPostTex.SampleLevel(gClamp, uv, lod).rgb;
+    return max(c - gFlare.y, 0.0) / max(1.0 - gFlare.y, 0.05);
+}
 float4 PSFlare(BgOut i) : SV_Target
 {
     float3 col = gPostTex.SampleLevel(gClamp, i.uv, 0).rgb;
     float2 uv = 1.0 - i.uv;
-    float2 ghostVec = (0.5 - uv) * 0.38;
+    float2 ghostVec = (0.5 - uv) * gLens1.y;
     float3 flare = 0;
-    const float3 tints[5] = { float3(1.0, 0.75, 0.45), float3(0.5, 0.8, 1.0), float3(0.9, 0.5, 1.0), float3(0.6, 1.0, 0.7), float3(1.0, 0.6, 0.6) };
-    [unroll] for (int g = 0; g < 5; g++) {
+    const float3 tints[8] = { float3(1.0, 0.75, 0.45), float3(0.5, 0.8, 1.0), float3(0.9, 0.5, 1.0), float3(0.6, 1.0, 0.7),
+                              float3(1.0, 0.6, 0.6), float3(0.7, 0.7, 1.0), float3(1.0, 0.9, 0.6), float3(0.6, 0.9, 0.9) };
+    const int ghosts = (int)gLens1.x;
+    [loop] for (int g = 0; g < ghosts; g++) {
         float2 suv = frac(uv + ghostVec * g);
         float fall = pow(1.0 - saturate(length(0.5 - suv) / 0.7071), 6.0);
-        flare += FlareBright(suv) * tints[g] * fall;
+        // chromatic: red and blue sampled a little apart (rainbow-edged ghosts)
+        float2 cd = (0.5 - suv) * 0.03 * gLens1.w;
+        float3 c3 = float3(FlareBrightL(suv + cd, 3.0).r, FlareBrightL(suv, 3.0).g, FlareBrightL(suv - cd, 3.0).b);
+        flare += c3 * tints[g] * fall;
     }
     float2 hv = normalize(0.5 - uv + 1e-5) * 0.42;
     float halo = pow(1.0 - saturate(length(0.5 - frac(uv + hv)) / 0.7071), 6.0);
-    flare += FlareBright(frac(uv + hv)) * halo * float3(0.8, 0.85, 1.0) * 0.8;
+    flare += FlareBrightL(frac(uv + hv), 3.0) * halo * float3(0.8, 0.85, 1.0) * gLens1.z;
+    // streaks: 1 horizontal, 2 a cross, 3+ a star - each a line through the bright spot
+    const int nst = (int)gLens2.x;
     float3 streak = 0;
-    [unroll] for (int s = -8; s <= 8; s++) {
-        float2 o = float2(s * 0.018, 0.0);
-        streak += FlareBright(i.uv + o) * (1.0 - abs(s) / 9.0);
+    [loop] for (int k = 0; k < nst; k++) {
+        const float ang = gLens2.z + k * 3.14159265 / max(nst, 1);
+        const float2 dir = float2(cos(ang), sin(ang) * gViewport.x / max(gViewport.y, 1.0));
+        [unroll] for (int t = -8; t <= 8; t++) {
+            float2 o = dir * (t * 0.036 * gLens2.y);
+            streak += FlareBrightL(i.uv + o, 1.0) * (1.0 - abs(t) / 9.0);
+        }
     }
-    flare += streak * float3(0.55, 0.7, 1.0) * 0.12;
-    return float4(col + flare * gFlare.x * 0.6, 1.0);
+    flare += streak * float3(0.55, 0.7, 1.0) * 0.12 * gLens2.w * 2.0;
+    const float3 tint = float3(frac(gLens3.x / 4.0) * 4.0, gLens3.y, gLens3.z);
+    return float4(col + flare * tint * gFlare.x * 0.6, 1.0);
 }
 
 float4 PSChroma(BgOut i) : SV_Target
@@ -1519,7 +1556,20 @@ float4 PSChroma(BgOut i) : SV_Target
     float b = gPostTex.SampleLevel(gClamp, i.uv, 0).b;
     // vignette: the whole frame darkens toward its corners, like a lens (not just the background)
     float v = 1.0 - dot(d, d) * gBgTop.w * 1.5;
-    return float4(float3(r, g, b) * v, 1.0);
+    float3 c = float3(r, g, b) * v;
+    // colour correction (Marmoset's camera Color): white balance, hue, saturation, contrast, brightness
+    c *= float3(1.0 + gGrade1.x * 0.25, 1.0 - gGrade1.y * 0.15, 1.0 - gGrade1.x * 0.25) * float3(1.0 + gGrade1.y * 0.08, 1.0, 1.0 + gGrade1.y * 0.08);
+    if (gGrade0.w != 0) {
+        // hue: rotate around the grey axis
+        const float3 k = float3(0.57735, 0.57735, 0.57735);
+        const float ca = cos(gGrade0.w), sa = sin(gGrade0.w);
+        c = c * ca + cross(k, c) * sa + k * dot(k, c) * (1.0 - ca);
+    }
+    const float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+    c = lerp(float3(l, l, l), c, gGrade0.z);
+    c = (c - 0.5) * gGrade0.y + 0.5;
+    c *= gGrade0.x;
+    return float4(saturate(c), 1.0);
 }
 
 // ---------------------------------------------------------------- look filters (post process)
@@ -1595,15 +1645,23 @@ float4 PSFilter(BgOut i) : SV_Target
         c *= 1.0 - saturate((FEdge(uv, px) - 0.12) * 5.0) * 0.9;
     }
     if (gFilter2.x > 0) {
-        float3 glow = 0;
-        [unroll] for (int k = 0; k < 12; k++) {
-            float ang = k * 0.5235988;
-            [unroll] for (int ring = 1; ring <= 3; ring++) {
-                float3 t = FTap(uv + float2(cos(ang), sin(ang)) * px * ring * 7.0);
-                glow += max(t - gFilter2.y * 0.8, 0.0) / ring;
+        // bloom from the image's blurred mip levels: small levels for a tight core, big ones for a wide soft
+        // glow (Size), each read with a 9-tap tent so it stays smooth, thresholded and tinted (Color)
+        float3 glow = 0; float wsum = 0;
+        const float maxLod = 2.0 + gLens0.w * 6.0;
+        [loop] for (float lod = 1.0; lod <= maxLod; lod += 1.0) {
+            const float2 tp = px * exp2(lod);
+            float3 t = 0;
+            [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++) {
+                const float wt = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0);
+                t += gPostTex.SampleLevel(gClamp, uv + float2(x, y) * tp, lod).rgb * wt;
             }
+            t /= 16.0;
+            const float w = 1.0 / (1.0 + (maxLod - lod) * 0.35);
+            glow += max(t - gFilter2.y * 0.8, 0.0) * w;
+            wsum += w;
         }
-        c += glow / 12.0 * gFilter2.x;
+        c += glow / max(wsum, 1e-4) * gLens0.rgb * gFilter2.x * 1.5;
     }
     if (gFilter2.z > 0) {
         float g = FHash(uv * float2(w, h)) - 0.5;

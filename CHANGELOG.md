@@ -2,6 +2,11 @@
 
 ## 1.1 - 2026-12-06
 
+- Camera > Color: Brightness, Contrast, Saturation, Hue, Temperature, Tint for the final image (as Marmoset's camera colour), each with a reset arrow; in renders too.
+- Bloom rebuilt: a soft multi-scale glow from blurred copies of the image (it was a small ring of taps), with Bloom size and Bloom color.
+- Lens flare controls: Ghosts (0-8), Ghost spacing, Chromatic, Halo, Streaks (None / One / Cross / 6-star / 8-star) with amount, length and angle, Flare tint.
+- Depth of field: Bokeh shape - Round or a 5-9 (3-12) blade aperture, Blade rotation, Roundness.
+
 - Ray tracing: detail normals (Surface > Detail normal: the tiling map, strength, flip Y and its mask) now show in ray traced renders too - the path tracer used to ignore them.
 
 - Process tabs across the menu bar (Blender-style): Stage, Model, UV, Shade, Rig, Animate, Render - each opens only the panels for that step (Stage: scene, materials, lighting, camera; Model: modeling, materials; UV: UV editor; Shade: materials, lighting; Rig: rigging; Animate: graph, sequencer, physics, camera; Render: render, lighting, camera). Right-click a tab to reset its layout; the Window menu still opens any panel.
