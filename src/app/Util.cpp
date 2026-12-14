@@ -112,7 +112,7 @@ std::string pickFolderDialog(HWND owner, const std::string& start) {
 }
 
 std::string openImageDialog(HWND owner) {
-    return openFileDialog(owner, L"Images (*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.psd)\0*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.psd\0All files\0*.*\0");
+    return openFileDialog(owner, L"Images (*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.psd;*.tif;*.tiff;*.dds)\0*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.psd;*.tif;*.tiff;*.dds\0All files\0*.*\0");
 }
 
 std::string stemName(const std::string& file) {

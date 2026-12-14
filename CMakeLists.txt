@@ -33,6 +33,7 @@ add_executable(Stager WIN32
   src/render/RayTrace.cpp
   src/render/Denoise.cpp
   src/render/ShaderCache.cpp
+  src/io/ImageLoad.cpp
   src/render/Renderer.cpp
   src/scene/Physics.cpp
   src/scene/Scene.cpp
@@ -83,7 +84,7 @@ add_executable(Stager WIN32
 target_include_directories(Stager PRIVATE
   src src/app src/ui src/io src/render src/scene ${IMGUI} ${IMGUI}/backends third_party/imguizmo third_party/ufbx third_party/stb)
 target_compile_definitions(Stager PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(Stager PRIVATE d3d11 dxgi d3dcompiler dwmapi comdlg32 shell32 mfuuid ole32 uuid)
+target_link_libraries(Stager PRIVATE d3d11 dxgi d3dcompiler dwmapi comdlg32 shell32 mfuuid ole32 uuid windowscodecs)
 
 if(MSVC)
   target_compile_options(Stager PRIVATE /W3 /MP /utf-8)

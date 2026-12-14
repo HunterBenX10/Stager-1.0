@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Textures: TIFF (8 and 16-bit), DDS and JPEG XR load directly - anything the built-in reader can't open goes through Windows' own image decoder (also HEIF / WebP where Windows has the codec). Works for texture slots, FBX-embedded and FBX-linked textures and UDIM sets; the texture file dialog lists them.
+
 - Camera > Color: Brightness, Contrast, Saturation, Hue, Temperature, Tint for the final image (as Marmoset's camera colour), each with a reset arrow; in renders too.
 - Bloom rebuilt: a soft multi-scale glow from blurred copies of the image (it was a small ring of taps), with Bloom size and Bloom color.
 - Lens flare controls: Ghosts (0-8), Ghost spacing, Chromatic, Halo, Streaks (None / One / Cross / 6-star / 8-star) with amount, length and angle, Flare tint.

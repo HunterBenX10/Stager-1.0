@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include "ufbx.h"
 #include "stb_image.h"
+#include "../io/ImageLoad.h"
 
 #include <cstring>
 #include <map>
@@ -169,7 +170,7 @@ static bool loadUdimSet(const std::string& path, TextureData& t) {
     for (int k = 0; k < 100; k++) {
         std::string p = pre + std::to_string(1001 + k) + post;
         int w = 0, h = 0, n = 0;
-        unsigned char* px = stbi_load(p.c_str(), &w, &h, &n, 4);
+        unsigned char* px = loadImageRGBA(p, &w, &h); (void)n;
         if (px) tiles.push_back({ k, w, h, px });
     }
     if (tiles.size() < 2) { for (Tile& tl : tiles) stbi_image_free(tl.px); return false; }
@@ -223,13 +224,13 @@ int Scene::addTextureFromFile(const std::string& filePath, bool srgb, std::strin
     for (size_t i = 0; i < textures.size(); i++)
         if (textures[i].path == filePath && textures[i].srgb == srgb) return (int)i;
     int w = 0, h = 0, n = 0;
-    unsigned char* px = stbi_load(filePath.c_str(), &w, &h, &n, 4);
+    unsigned char* px = loadImageRGBA(filePath, &w, &h); (void)n;
     TextureData t;
     t.name = fileOf(filePath);
     t.path = filePath;
     t.srgb = srgb;
     if (loadUdimSet(filePath, t)) { if (px) stbi_image_free(px); }
-    else if (!finishTexture(t, px, w, h)) { error = "Could not read " + filePath + " (PNG, JPG, TGA, BMP or PSD)."; return -1; }
+    else if (!finishTexture(t, px, w, h)) { error = "Could not read " + filePath + " (PNG, JPG, TGA, BMP, PSD, TIFF or DDS)."; return -1; }
     textures.push_back(std::move(t));
     ops.push_back({ 0, filePath, srgb });
     return (int)textures.size() - 1;
@@ -261,7 +262,7 @@ static int loadTexture(Scene& scene, const ufbx_scene* fbx, const ufbx_texture* 
     bool ok = false;
 
     if (file.content.size > 0) {
-        unsigned char* px = stbi_load_from_memory((const stbi_uc*)file.content.data, (int)file.content.size, &w, &h, &n, 4);
+        unsigned char* px = loadImageRGBAFromMemory(file.content.data, file.content.size, &w, &h);
         ok = finishTexture(t, px, w, h);
     }
     if (!ok) {
@@ -273,8 +274,8 @@ static int loadTexture(Scene& scene, const ufbx_scene* fbx, const ufbx_texture* 
             baseDir + "textures/" + base, baseDir + "Textures/" + base,
             baseDir + "sourceimages/" + base, baseDir + "../sourceimages/" + base,
         };
-        // stb_image can't read TIFF/EXR/DDS: also try the same name as PNG/JPG/TGA.
-        for (const char* ext : { ".png", ".jpg", ".jpeg", ".tga" }) {
+        // also the same name as PNG / JPG / TGA / TIFF (an FBX often names a .psd or .exr that isn't there)
+        for (const char* ext : { ".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff" }) {
             tries.push_back(baseDir + stem + ext);
             tries.push_back(baseDir + "textures/" + stem + ext);
             tries.push_back(baseDir + "sourceimages/" + stem + ext);
@@ -283,7 +284,7 @@ static int loadTexture(Scene& scene, const ufbx_scene* fbx, const ufbx_texture* 
         for (const std::string& p : tries) {
             if (p.empty() || p == baseDir) continue;
             if (loadUdimSet(p, t)) { ok = true; t.path = p; break; }
-            unsigned char* px = stbi_load(p.c_str(), &w, &h, &n, 4);
+            unsigned char* px = loadImageRGBA(p, &w, &h);
             if (finishTexture(t, px, w, h)) { ok = true; t.path = p; break; }
         }
     }
@@ -293,7 +294,7 @@ static int loadTexture(Scene& scene, const ufbx_scene* fbx, const ufbx_texture* 
         scene.textures.push_back(std::move(t));
     } else {
         scene.warnings.push_back("Texture not found or unsupported: " + original +
-                                 " (put PNG/JPG/TGA next to the FBX or in a 'textures' folder)");
+                                 " (put PNG/JPG/TGA/TIFF next to the FBX or in a 'textures' folder)");
     }
     fileCache[tex->file_index] = index;
     return index;
