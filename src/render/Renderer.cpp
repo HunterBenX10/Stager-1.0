@@ -1279,7 +1279,8 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         // (the depth pass also hides the rig controls behind the meshes, as in real time)
         const bool rtInk = s.outline && s.outlineEverywhere && s.outlineWidth > 0.0f && s.wireframe != 2;
         const bool rtCtrlDepth = extras.overlay && !extras.overlay->empty() && s.wireframe != 2;
-        if (rtInk || rtCtrlDepth) {
+        const bool rtWire = s.wireframe == 1;   // wireframe on shaded: lines over the ray-traced image, hidden behind surfaces
+        if (rtInk || rtCtrlDepth || rtWire) {
             if (!rt.depth1) {
                 D3D11_TEXTURE2D_DESC td = {};
                 td.Width = rt.width; td.Height = rt.height; td.MipLevels = td.ArraySize = 1;
@@ -1303,6 +1304,22 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
                     m_ctx->VSSetShader(m_vsOutline, nullptr, 0);
                     m_ctx->PSSetShader(m_psOutline, nullptr, 0);
                     drawMeshes(scene, s, Pass::Outline);
+                }
+                if (rtWire) {
+                    m_ctx->OMSetDepthStencilState(m_dsRead, 0);
+                    m_ctx->OMSetBlendState(m_blendAlpha, nullptr, 0xffffffff);
+                    m_ctx->RSSetState(m_rsWire);
+                    m_ctx->VSSetShader(m_vsWire, nullptr, 0);
+                    m_ctx->PSSetShader(m_psWire, nullptr, 0);
+                    if (s.wireXray) {
+                        m_ctx->OMSetDepthStencilState(m_dsOff, 0);
+                        m_wireHidden = true;
+                        drawMeshes(scene, s, Pass::Wire);
+                        m_wireHidden = false;
+                        m_ctx->OMSetDepthStencilState(m_dsRead, 0);
+                    }
+                    drawMeshes(scene, s, Pass::Wire);
+                    m_ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
                 }
                 m_ctx->OMSetRenderTargets(1, &rtv, nullptr);
                 m_ctx->OMSetDepthStencilState(m_dsOff, 0);

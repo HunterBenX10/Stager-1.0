@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Wireframe on shaded now shows over ray-traced renders too (hidden behind surfaces, X-ray option respected).
+
 - Ray-traced subsurface: light under the skin only comes back out through the same material - it bounces off eyeballs in their sockets and hair sunk into the scalp instead of leaking out there (the smeared glow round the eyes and the hairline).
 
 - Saving a scene now keeps how you left the app too: the view (where the camera is, which camera you're looking through, orthographic, camera lock, frame aspect, turntable, viewport icons, fast ray-traced preview), every export setting (size, range, format, quality, turntable, seamless loop, folder, name, loops) and the Rig builder's options (correctives, keep weights, control style, clothes copy, rebind, symmetry, guide size, bind skin, its own skeleton). Stored as named entries, so future versions can add more without breaking older scenes.
