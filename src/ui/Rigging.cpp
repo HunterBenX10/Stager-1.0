@@ -1548,6 +1548,18 @@ void rigLookPolish(App& app, float H) {
             const int ch = continuingChild(sc, app.nodeWorld, c.joint);
             if (ch >= 0) { along = app.nodeWorld[ch].translation() - app.nodeWorld[c.joint].translation(); along.y = 0; }
             ctrlOffsetWorld(i, Vec3(0, 0.07f * H, 0) + along * 0.45f);
+            // the arrow points out along the clavicle, towards the shoulder, on both sides (mirroring the right
+            // side's behaviour can leave its drawing pointing back at the neck)
+            {
+                rigControlWorlds();
+                RigLook& lk = rigLook(i);
+                const Vec3 ld = c.axis == 2 ? Vec3(0, 1, 0) : Vec3(0, 0, 1);
+                const Mat4 M = rotOnly(g_ctrlWorld[i]) * shapeMatrix(lk);
+                const Vec3 wd = M.transformPoint(ld) - M.transformPoint(Vec3(0, 0, 0));
+                Vec3 want = along;
+                if (dot(want, want) < 1e-10f) want = Vec3(app.nodeWorld[c.joint].translation().x >= 0 ? 1.0f : -1.0f, 0, 0);
+                if (dot(wd, want) < 0) { const int k = c.axis == 2 ? 1 : 2; lk.scl[k] = -lk.scl[k]; }
+            }
         } else if ((jl.find("head") != std::string::npos && jl.find("end") == std::string::npos && jl.find("top") == std::string::npos) && c.shape != 2 && c.ikUpper < 0) {
             const Vec3 hp = app.nodeWorld[c.joint].translation();
             Vec3 top = hp + Vec3(0, 0.12f * H, 0);
@@ -3021,6 +3033,23 @@ void riggingWindow(App& app) {
             ImGui::Text("%s", m.name.c_str());
             ImGui::SameLine();
             ImGui::TextDisabled(m.skinned ? "(skinned, %zu joints)" : "(not skinned)", m.boneNodes.size());
+            {
+                // Copy Skin Weights (Maya) onto every picked mesh: clothes, hair, eyes take the body's weights
+                const int body = characterBodyMesh(app, std::max(0, m.owner));
+                std::vector<int> targets;
+                auto addT = [&](int k) { if (k >= 0 && k < (int)sc.meshes.size() && k != body && !sc.meshes[k].deleted && std::find(targets.begin(), targets.end(), k) == targets.end()) targets.push_back(k); };
+                addT(mi);
+                if (app.multiKind == App::GroupMeshes) for (int k : app.multi) addT(k);
+                if (body >= 0 && sc.meshes[body].skinned && !targets.empty()) {
+                    const std::string lbl = "Copy weights from " + sc.meshes[body].name + (targets.size() > 1 ? " to " + std::to_string(targets.size()) + " meshes" : std::string());
+                    if (ImGui::Button(lbl.c_str(), ImVec2(-FLT_MIN, 0))) {
+                        int n = 0;
+                        for (int k : targets) if (copySkinFromMesh(app, k, body)) n++;
+                        showToast(app, std::to_string(n) + " mesh(es) took " + sc.meshes[body].name + "'s weights");
+                    }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every picked mesh (Shift / Ctrl-click in the Scene list): each point takes the weights of the nearest\npoint on the body, so clothes, hair and eyes move exactly with the skin under them (Maya: Copy Skin Weights).\nReplaces their current weights (Ctrl+Z undoes per mesh).");
+                }
+            }
             if (!m.skinned) {
               if (subFold("Bind", true)) {
                 lSliderInt("Max influences", &g_bindMaxInf, 1, 4);
@@ -3030,15 +3059,6 @@ void riggingWindow(App& app) {
                     lSliderFloat("Falloff", &g_bindFalloff, 1.0f, 10.0f, "%.1f");
                     lSliderInt("Smoothing", &g_bindSmooth, 0, 30);
                     helpMarker("Falloff: how quickly a joint's pull fades. Smoothing: passes over the surface so weights blend.");
-                }
-                {
-                    // clothes / hair / eyes: the body's weights (Maya: Copy Skin Weights)
-                    const int body = characterBodyMesh(app, std::max(0, m.owner), mi);
-                    if (body >= 0 && sc.meshes[body].skinned) {
-                        const std::string lbl = "Copy weights from " + sc.meshes[body].name;
-                        if (ImGui::Button(lbl.c_str(), ImVec2(-FLT_MIN, 0))) copySkinFromMesh(app, mi, body);
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Clothes, hair, eyes: each point takes the weights of the nearest point on the body,\nso it moves exactly with the skin under it (Maya: Copy Skin Weights).");
-                    }
                 }
                 {
                     // Bind to (Maya): every joint, or only the ones ticked in the tree (a branch ticks with its parent)

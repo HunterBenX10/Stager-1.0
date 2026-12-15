@@ -2,6 +2,10 @@
 
 ## 1.1 - 2026-12-06
 
+- Skin weights: "Copy weights from <body>" works on every picked mesh at once (Shift / Ctrl-click them in the Scene list), skinned or not.
+- Quick auto-rig: the right clavicle's arrow points out along the collarbone like the left one.
+- The ray tracer's background preparation runs at low priority, so it no longer causes frame-rate dips while you work.
+
 - Rig builder, its own skeleton: the file's skin is kept exactly as it is by default (Rebind skin is now off by default - tick it to have Stager redo the weights). Meshes with no skin yet still copy the body's.
 
 - Fixed: Rebind skin (Build rig on its own skeleton) could leave every mesh unskinned and detached from the character ("No character on the stage"). The body is found before unbinding, meshes stay part of their character throughout, and any skinned mesh always counts as part of its character.

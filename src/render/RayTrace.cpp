@@ -89,7 +89,8 @@ void Renderer::startRtCompile() {
     int expect = 0;
     if (!g_rtCompile.state.compare_exchange_strong(expect, 1)) return;
     HANDLE t = CreateThread(nullptr, 0, rtCompileWorker, nullptr, 0, nullptr);
-    if (t) CloseHandle(t);
+    // low priority: it runs while you work (from launch), and mustn't take the CPU from the viewport
+    if (t) { SetThreadPriority(t, THREAD_PRIORITY_LOWEST); CloseHandle(t); }
     else rtCompileWorker(nullptr);
 }
 
