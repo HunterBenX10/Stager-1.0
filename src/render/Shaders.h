@@ -2426,7 +2426,7 @@ bool HitFloor(float3 o, float3 d, float tmax, out float t)
 // path (Scatter Depth x Scatter Color) - and leaves wherever the walk reaches the surface again: through
 // the thin ear, out of the far side of the nose, softly around every pore. The single-scatter albedo is
 // chosen so the whole walk reflects the surface's own colour (Van de Hulst's inversion).
-bool SssWalk(Surface s, inout uint rng, inout float3 thr, out Surface sx)
+bool SssWalk(Surface s, uint mat, inout uint rng, inout float3 thr, out Surface sx)
 {
     sx = s;
     const float3 sigT = 1.0 / max(s.sssR, 1e-6);
@@ -2442,6 +2442,17 @@ bool SssWalk(Surface s, inout uint rng, inout float3 thr, out Surface sx)
         const float t = -log(max(1.0 - Rand(rng), 1e-7)) / sc;
         Hit h;
         if (Trace(p, d, t, false, rng, h)) {
+            if (gTris[h.tri].mat != mat) {
+                // something else inside or poking into this object (an eyeball in its socket, hair sunk into
+                // the scalp, a tooth): the light bounces off it and stays inside - it never comes out there
+                const Tri tr = gTris[h.tri];
+                float3 n = normalize(cross(tr.e1, tr.e2));
+                if (dot(n, d) > 0) n = -n;
+                p += d * h.t + n * 2e-5;
+                d = reflect(d, n);
+                thr *= exp(-sigT * h.t) / max(dot(exp(-sigT * h.t), 1.0 / 3.0), 1e-8);
+                continue;
+            }
             // out through the surface: this is where the light comes back out
             const float3 Tr = exp(-sigT * h.t);
             thr *= Tr / max(dot(Tr, 1.0 / 3.0), 1e-8);
@@ -2795,7 +2806,7 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
             // into the material: walk until it comes out, light the exit point, carry on from there
             thr *= (1.0 - s.metal) * (1.0 - Fv * 0.5) / (1.0 - pSpec);
             Surface sx;
-            if (!SssWalk(s, rng, thr, sx)) break;
+            if (!SssWalk(s, gTris[h.tri].mat, rng, thr, sx)) break;
             float3 dx = DirectLighting(sx, sx.N, rng);
             if (bounce > 0) { float l = Luma(dx * thr); if (l > 3.0) dx *= 3.0 / l; }
             L += thr * dx;
