@@ -63,6 +63,15 @@ Section "Stager (required)" SecApp
   SectionIn RO
   SetOutPath "$INSTDIR"
   File "..\bin\Stager.exe"
+  ; the ray tracer's denoiser (Intel Open Image Denoise) and its licences
+  File "..\bin\OpenImageDenoise.dll"
+  File "..\bin\OpenImageDenoise_core.dll"
+  File "..\bin\OpenImageDenoise_device_cpu.dll"
+  File "..\bin\OpenImageDenoise_device_cuda.dll"
+  File "..\bin\tbb12.dll"
+  File "..\CHANGELOG.md"
+  SetOutPath "$INSTDIR\licenses\OpenImageDenoise"
+  File "..\third_party\oidn\licenses\*.txt"
   SetOutPath "$INSTDIR\samples"
   File "..\bin\samples\Jigsaw.fbx"
   File "..\bin\samples\uv_grid.png"
@@ -86,7 +95,7 @@ Section "Stager (required)" SecApp
   WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
-  WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" 20000
+  WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" 68000
 SectionEnd
 
 Section "Desktop shortcut" SecDesktop
@@ -103,7 +112,7 @@ Section "Open .stage / .stager files with Stager" SecAssoc
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "The app, the sample character and the uninstaller."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "The app, the ray tracer's denoiser, the sample character and the uninstaller."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "A shortcut on the desktop."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAssoc} "Double-clicking a scene file opens it in Stager."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -120,6 +129,13 @@ Section "Uninstall"
   retry:
   ClearErrors
   Delete "$INSTDIR\Stager.exe"
+  Delete "$INSTDIR\OpenImageDenoise.dll"
+  Delete "$INSTDIR\OpenImageDenoise_core.dll"
+  Delete "$INSTDIR\OpenImageDenoise_device_cpu.dll"
+  Delete "$INSTDIR\OpenImageDenoise_device_cuda.dll"
+  Delete "$INSTDIR\tbb12.dll"
+  Delete "$INSTDIR\CHANGELOG.md"
+  RMDir /r "$INSTDIR\licenses"
   ${If} ${Errors}
   ${AndIf} ${FileExists} "$INSTDIR\Stager.exe"
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Stager is still running. Close it, then click Retry." /SD IDCANCEL IDRETRY retry
