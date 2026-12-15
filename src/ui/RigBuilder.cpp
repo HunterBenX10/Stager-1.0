@@ -1048,7 +1048,6 @@ static void rbApplyTemplate(App& app, int owner) {
 
 static void rbBuild(App& app) {
     Scene& sc = app.scene;
-    if (g_rb.g.empty()) { app.message = "Place the guides first (Start guides)."; return; }
     const int owner = g_rbOwner;
     if (!rbCharAlive(app, owner)) { app.message = "That character isn't on the stage any more - pick another one at the top of the Rig Builder."; return; }
     Scene::ExtraChar* ex = owner > 0 ? &sc.extras[owner - 1] : nullptr;
@@ -1056,6 +1055,14 @@ static void rbBuild(App& app) {
     std::map<std::string, int> fileNode;
     int fileSpineN = 0, fileNeckN = 0;
     const bool fileSkel = g_rb.useFileSkeleton && rbFileSkeletonMap(app, owner, fileNode, fileSpineN, fileNeckN) && fileSpineN > 0;
+    // guides are only for a new skeleton: a character with its own (Mixamo, Unreal, the Rig builder's, ...)
+    // is rigged straight from its joints
+    if (!fileSkel && g_rb.g.empty()) {
+        app.message = g_rb.useFileSkeleton && rbHasFileSkeleton(app, owner)
+            ? "Its skeleton's spine couldn't be found by name (Mixamo, Unreal and HumanIK names are read).\nPick \"New skeleton from guides\" and place guides instead."
+            : "Place the guides first (Start guides) - or, for a character with its own skeleton, pick \"Its own skeleton\".";
+        return;
+    }
     std::vector<Mat4> restW;
     if (fileSkel) {
         g_rig.on = false;

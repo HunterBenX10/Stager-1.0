@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Rig builder: "Its own skeleton" builds straight from the character's joints (Mixamo, Unreal, HumanIK, a skeleton the Rig builder made) - no more "Place the guides first". Works with both control styles, Quick auto-rig included. Guides are only asked for when building a new skeleton.
+
 - Renders look through their own camera, like Marmoset: Render > Output > Camera picks it (Current view, a saved camera or one from the file). It's locked when the render starts - orbit, switch cameras or look around in the viewport meanwhile and the render isn't affected (camera keys and cuts still play). Saved with the scene.
 - While a render runs, a bar at the top of the viewport shows its progress with Cancel (or Esc).
 
