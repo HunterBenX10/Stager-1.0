@@ -732,7 +732,7 @@ void Renderer::drawMeshes(const Scene& scene, const RenderSettings& s, Pass pass
             if (onlyMesh >= 0 && (int)mi != onlyMesh) continue;
             const Mesh& mesh = scene.meshes[mi];
             ID3D11Buffer* vb = m_drawVB[ii][mi] ? m_drawVB[ii][mi] : m_meshes[mi].vb;
-            if (!mesh.visible || !vb) continue;
+            if (!mesh.visible || mesh.deleted || !vb) continue;
             if (pass == Pass::Outline && mesh.outlineMode == 1) continue;
             if ((pass == Pass::Shadow || pass == Pass::Outline) && (mesh.stage == 1 || mesh.stage == 4)) continue;
             m_curMesh = &mesh;

@@ -445,11 +445,11 @@ void drawUI(App& app) {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to turn physics back on.");
             }
             {
-                size_t tris = 0, verts = sceneVertexCount(app);
-                for (const Mesh& m : app.scene.meshes) if (!m.deleted) tris += m.indices.size() / 3;
+                size_t tris = 0, verts = sceneVertexCount(app), liveMeshes = 0;
+                for (const Mesh& m : app.scene.meshes) if (!m.deleted) { tris += m.indices.size() / 3; liveMeshes++; }
                 ImGui::SameLine(0, 18);
                 ImGui::TextDisabled("%s tris  |  %s verts  |  %s joints  |  %s meshes", withCommas(tris).c_str(), withCommas(verts).c_str(),
-                                    withCommas(app.scene.joints.size()).c_str(), withCommas(app.scene.meshes.size()).c_str());
+                                    withCommas(app.scene.joints.size()).c_str(), withCommas(liveMeshes).c_str());
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Vertices count each point once (UV seams and hard edges don't add extra).");
             }
             ImGui::SameLine(0, 18);

@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Meshes removed by undo (or deleted) are really gone now: they were still drawn and ray traced while hidden from the Scene list, which could leave invisible duplicates over the real mesh. The status bar counts only meshes that exist.
+
 - Wireframe on shaded now shows over ray-traced renders too (hidden behind surfaces, X-ray option respected).
 
 - Ray-traced subsurface: light under the skin only comes back out through the same material - it bounces off eyeballs in their sockets and hair sunk into the scalp instead of leaking out there (the smeared glow round the eyes and the hairline).

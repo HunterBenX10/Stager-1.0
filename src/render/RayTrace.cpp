@@ -247,7 +247,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
     for (size_t ii = 0; ii < m_drawBases.size(); ii++)
         for (size_t mi = 0; mi < scene.meshes.size(); mi++) {
             const Mesh& m = scene.meshes[mi];
-            uint64_t info[3] = { (uint64_t)m.visible, m.vertices.size(), m.indices.size() };
+            uint64_t info[3] = { (uint64_t)(m.visible && !m.deleted), m.vertices.size(), m.indices.size() };
             geo = fnv(geo, info, sizeof(info));
             geo = fnv(geo, &m.userXform, sizeof(Mat4));
             if (ii < m_drawCloth.size() && m_drawCloth[ii][mi]) geo = fnv(geo, m_drawCloth[ii][mi]->data(), m_drawCloth[ii][mi]->size() * sizeof(Vertex));
@@ -263,7 +263,7 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
         for (size_t ii = 0; ii < m_drawBases.size(); ii++) {
             for (size_t mi = 0; mi < scene.meshes.size() && mi < m_meshes.size(); mi++) {
                 const Mesh& mesh = scene.meshes[mi];
-                if (!mesh.visible) continue;
+                if (!mesh.visible || mesh.deleted) continue;   // deleted (or undone) meshes are gone, even if still flagged visible
                 const std::vector<Vertex>* cloth = ii < m_drawCloth.size() ? m_drawCloth[ii][mi] : nullptr;
                 // the displaced copy (Height / Vector displacement) unless cloth moves the mesh
                 const GpuMesh& gm = m_meshes[mi];

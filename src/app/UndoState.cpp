@@ -24,7 +24,7 @@ static void visitState(App& app, Archive& ar) {
     ar.pod(meshCount);
     if (meshCount > app.scene.meshes.size()) return;
     // An older step with fewer meshes (before shapes / props were added): the newer ones weren't there yet
-    if (ar.load) for (size_t i = meshCount; i < app.scene.meshes.size(); i++) app.scene.meshes[i].deleted = true;
+    if (ar.load) for (size_t i = meshCount; i < app.scene.meshes.size(); i++) { app.scene.meshes[i].deleted = true; app.scene.meshes[i].visible = false; }
     ar.pod(app.turntablePivot);
     for (uint32_t mi = 0; mi < meshCount; mi++) {
         Mesh& m = app.scene.meshes[mi];
