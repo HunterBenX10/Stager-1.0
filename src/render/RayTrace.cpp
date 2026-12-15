@@ -202,24 +202,47 @@ void Renderer::buildRtTextures(const Scene& scene) {
                 const TextureData& t = list[sl] < 0 ? *m_checkerData : scene.textures[list[sl]];
                 if (t.width == size && t.height == size && t.rgba.size() >= (size_t)size * size * 4) {
                     std::memcpy(px.data(), t.rgba.data(), (size_t)size * size * 4);   // same size: no resample, no blur
-                } else
-                for (int y = 0; y < size; y++)
-                    for (int x = 0; x < size; x++) {
-                        // bilinear resample with wrap
-                        float fx = (x + 0.5f) / size * t.width - 0.5f, fy = (y + 0.5f) / size * t.height - 0.5f;
-                        int x0 = (int)std::floor(fx), y0 = (int)std::floor(fy);
-                        float ax = fx - x0, ay = fy - y0;
-                        auto at = [&](int xx, int yy, int c) {
-                            xx = ((xx % t.width) + t.width) % t.width;
-                            yy = ((yy % t.height) + t.height) % t.height;
-                            return (float)t.rgba[((size_t)yy * t.width + xx) * 4 + c];
-                        };
-                        for (int c = 0; c < 4; c++) {
-                            float v = (at(x0, y0, c) * (1 - ax) + at(x0 + 1, y0, c) * ax) * (1 - ay) +
-                                      (at(x0, y0 + 1, c) * (1 - ax) + at(x0 + 1, y0 + 1, c) * ax) * ay;
-                            px[((size_t)y * size + x) * 4 + c] = (uint8_t)std::clamp(v + 0.5f, 0.0f, 255.0f);
+                } else {
+                    // bilinear resample with wrap, rows split over every CPU core (a 4K slice is 16M pixels)
+                    struct Job { const TextureData* t; uint8_t* px; int size, y0, y1; };
+                    auto rows = [](const Job& jb) {
+                        const TextureData& t = *jb.t; const int size = jb.size;
+                        const float sx = (float)t.width / size, sy = (float)t.height / size;
+                        for (int y = jb.y0; y < jb.y1; y++) {
+                            float fy = (y + 0.5f) * sy - 0.5f;
+                            int y0 = (int)std::floor(fy); float ay = fy - y0;
+                            int ya = ((y0 % t.height) + t.height) % t.height, yb = (ya + 1) % t.height;
+                            const uint8_t* ra = &t.rgba[(size_t)ya * t.width * 4];
+                            const uint8_t* rb = &t.rgba[(size_t)yb * t.width * 4];
+                            uint8_t* out = jb.px + (size_t)y * size * 4;
+                            for (int x = 0; x < size; x++) {
+                                float fx = (x + 0.5f) * sx - 0.5f;
+                                int x0 = (int)std::floor(fx); float ax = fx - x0;
+                                int xa = ((x0 % t.width) + t.width) % t.width, xb = (xa + 1) % t.width;
+                                for (int c = 0; c < 4; c++) {
+                                    float v = (ra[xa * 4 + c] * (1 - ax) + ra[xb * 4 + c] * ax) * (1 - ay) +
+                                              (rb[xa * 4 + c] * (1 - ax) + rb[xb * 4 + c] * ax) * ay;
+                                    out[x * 4 + c] = (uint8_t)std::min(255.0f, v + 0.5f);
+                                }
+                            }
                         }
+                    };
+                    SYSTEM_INFO si; GetSystemInfo(&si);
+                    const int nt = std::clamp((int)si.dwNumberOfProcessors, 1, 32);
+                    std::vector<Job> jobs(nt);
+                    std::vector<HANDLE> hs;
+                    for (int k = 0; k < nt; k++) jobs[k] = { &t, px.data(), size, size * k / nt, size * (k + 1) / nt };
+                    struct Ctx { Job jb; void (*fn)(const Job&); };
+                    std::vector<Ctx> ctx(nt);
+                    for (int k = 1; k < nt; k++) {
+                        ctx[k] = { jobs[k], +rows };
+                        HANDLE h = CreateThread(nullptr, 0, [](LPVOID p) -> DWORD { Ctx* c = (Ctx*)p; c->fn(c->jb); return 0; }, &ctx[k], 0, nullptr);
+                        if (h) hs.push_back(h); else rows(jobs[k]);
                     }
+                    rows(jobs[0]);
+                    if (!hs.empty()) WaitForMultipleObjects((DWORD)hs.size(), hs.data(), TRUE, INFINITE);
+                    for (HANDLE h : hs) CloseHandle(h);
+                }
             }
             m_ctx->UpdateSubresource(tex, D3D11CalcSubresource(0, sl, mips), nullptr, px.data(), size * 4, 0);
         }

@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Ray tracing starts faster: getting the textures ready for it (resizing them into the ray tracer's texture array) now runs on every CPU core with a much quicker loop.
+
 - The camera you're looking through no longer takes your clicks: its icon (which sat at your own eye and could land anywhere on screen) and frustum aren't drawn, and its row shows the "Viewing" tag without looking selected.
 - Characters have an eye in the Scene list: hides / shows all their meshes. "Show all" no longer brings back deleted meshes.
 
