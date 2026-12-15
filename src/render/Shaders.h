@@ -1765,6 +1765,10 @@ cbuffer RtCB : register(b0)
     float4 gLightCol[8];
     float4 gLightPar[8];
     row_major float4x4 gViewProj;
+    float4 gLens;        // aperture radius (m), focus distance (m), blades, rotation
+    float4 gCamRight;    // w: bokeh roundness
+    float4 gCamUp;
+    float4 gCamFwd;
 };
 
 struct Node { float3 bmin; uint left; float3 bmax; uint count; };
@@ -2588,6 +2592,29 @@ void CSTrace(uint3 id : SV_DispatchThreadID)
     float4 b = mul(gInvViewProj, float4(ndc, 1, 1));
     float3 ro = a.xyz / a.w;
     float3 rd = normalize(b.xyz / b.w - ro);
+    // depth of field: the ray starts somewhere on the lens and passes through the same point of the focus plane,
+    // so what's at the focus distance stays sharp and the rest blurs the way a real lens does (bokeh included)
+    if (gLens.x > 0) {
+        const float tf = gLens.y / max(dot(rd, gCamFwd.xyz), 1e-4);
+        const float3 pf = gCamPos.xyz + rd * tf;
+        float2 lp;
+        const float u1 = Rand(rng), u2 = Rand(rng);
+        const int nb = (int)gLens.z;
+        if (nb >= 3 && Rand(rng) >= gCamRight.w) {
+            // a polygon aperture (the blades): pick a wedge, then a point in it
+            const float k = floor(u1 * nb), f = frac(u1 * nb);
+            const float a0 = gLens.w + 6.2831853 * k / nb, a1 = gLens.w + 6.2831853 * (k + 1) / nb;
+            const float su = sqrt(u2);
+            const float2 p0 = float2(cos(a0), sin(a0)), p1 = float2(cos(a1), sin(a1));
+            lp = su * lerp(p0, p1, f);
+        } else {
+            const float r = sqrt(u1), ph = 6.2831853 * u2;
+            lp = r * float2(cos(ph), sin(ph));
+        }
+        const float3 o2 = gCamPos.xyz + (gCamRight.xyz * lp.x + gCamUp.xyz * lp.y) * gLens.x;
+        ro = o2;
+        rd = normalize(pf - o2);
+    }
 
     float3 L = 0, thr = 1;
     float3 bg = BackgroundRadiance(uv, rd);

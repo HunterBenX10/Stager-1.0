@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Depth of field in ray traced renders: a real lens - rays start across the aperture (from the f-stop and focal length, in real metres) and meet on the focus plane, so out-of-focus areas blur like a camera, with the bokeh in the chosen blade shape. Same Camera > Depth of field settings as real time (focus on the model, a distance, or a picked point).
+
 - Rigging: rotating several picked controls turns every one of them, parents first, so a picked finger (or several fingers) curls joint by joint like in Maya. Moving still leaves children to their picked parent.
 - Automatic skinning (heat map) tuned against Jigsaw's hand-made skin - about 30% closer around the pelvis and hips, and much closer along the arms and thighs:
   - a skeleton's top carrier (Unreal's root on the floor, an armature / reference joint) no longer takes skin through the crotch;

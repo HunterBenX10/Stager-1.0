@@ -30,6 +30,8 @@ struct RtCB {
     Vec4 floor, floorColor, floorFog, floorCenter, opts, clay, env, env2;
     Vec4 lightPos[8], lightDir[8], lightCol[8], lightPar[8];
     Mat4 viewProj;   // screen-space maps (Texture: Screen)
+    float lens[4];   // depth of field: aperture radius (m, 0 = pinhole), focus distance (m), blades, blade rotation (rad)
+    float camRight[4], camUp[4], camFwd[4];
 };
 struct RtTri { float v0[3]; uint32_t mat; float e1[3]; uint32_t pad0; float e2[3]; float pad1; };
 struct RtAttr { float n0[3], n1[3], n2[3]; float uv0[2], uv1[2], uv2[2]; float tan[4]; float pad; float rp0[3], rp1[3], rp2[3]; float pad2[3]; };   // rp: rest-pose corners (triplanar)
@@ -660,6 +662,24 @@ void Renderer::renderRayTraced(RenderTarget& rt, const Scene& scene, const std::
     cb.opts.w = (float)n;
     cb.rt = { 0, (float)std::clamp(s.rtBounces, 1, rtInteractive ? 2 : 8), (float)W, (float)H };
     cb.camPos = { cam.position.x, cam.position.y, cam.position.z, 0 };
+    // a real lens (thin lens): the aperture from the f-stop and the focal length (35 mm equivalent, 24 mm
+    // sensor height), in metres; rays start across it and meet on the focus plane
+    {
+        cb.lens[0] = cb.lens[1] = cb.lens[2] = cb.lens[3] = 0;
+        if (s.dof && !cam.ortho) {
+            const float focal = 0.012f / std::tan(std::max(0.01f, cam.fovY) * 0.5f);
+            const Vec3 center = (bmin + bmax) * 0.5f;
+            const float dist = s.focusDistance > 0.0f ? s.focusDistance : std::max(0.05f, length(center - cam.position));
+            cb.lens[0] = 0.5f * focal / std::clamp(s.fStop, 0.7f, 32.0f);
+            cb.lens[1] = dist;
+            cb.lens[2] = (float)std::clamp(g_lens.bokehBlades, 0, 12);
+            cb.lens[3] = g_lens.bokehRotation * kPi / 180.0f;
+        }
+        const Mat4& V = cam.view;
+        cb.camRight[0] = V.m[0][0]; cb.camRight[1] = V.m[0][1]; cb.camRight[2] = V.m[0][2]; cb.camRight[3] = g_lens.bokehRoundness;
+        cb.camUp[0] = V.m[1][0]; cb.camUp[1] = V.m[1][1]; cb.camUp[2] = V.m[1][2]; cb.camUp[3] = 0;
+        cb.camFwd[0] = -V.m[2][0]; cb.camFwd[1] = -V.m[2][1]; cb.camFwd[2] = -V.m[2][2]; cb.camFwd[3] = 0;
+    }
 
     uint64_t view = 1469598103934665603ull;
     view = fnv(view, &viewProj, sizeof(viewProj));
