@@ -538,6 +538,7 @@ void cameraOverlay(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& ca
     }
     app.activeCamera = -1;
     for (int i = 0; i < (int)app.userCameras.size(); i++) {
+        if (i == app.viewCam && keepActive < 0) continue;   // the one you're looking through (it's your view)
         app.orbit = app.userCameras[i].orbit;
         CameraView cv = buildCamera(app, aspect);
         drawCam(cv, app.userCameras[i].name.c_str(), app.selKind == App::SelCamera && app.selIndex == i ? IM_COL32(255, 200, 60, 255) : IM_COL32(170, 210, 255, 210));

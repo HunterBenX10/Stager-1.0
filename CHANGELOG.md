@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- The camera you're looking through no longer takes your clicks: its icon (which sat at your own eye and could land anywhere on screen) and frustum aren't drawn, and its row shows the "Viewing" tag without looking selected.
+- Characters have an eye in the Scene list: hides / shows all their meshes. "Show all" no longer brings back deleted meshes.
+
 - Ray-traced renders (Still and video) no longer freeze Stager: samples are added a batch per frame (sized to keep the window responsive), the progress bar shows samples, and Cancel works mid-frame. The viewport shows real time while a render runs.
 
 - Meshes removed by undo (or deleted) are really gone now: they were still drawn and ray traced while hidden from the Scene list, which could leave invisible duplicates over the real mesh. The status bar counts only meshes that exist.

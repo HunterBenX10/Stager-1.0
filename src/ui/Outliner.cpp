@@ -236,6 +236,19 @@ static const char* g_rowDropType = nullptr;
 
  static std::vector<uint8_t> g_rowDropped;
 
+// A character's eye: shown while any of its meshes shows; clicking hides / shows them all
+static bool g_charVis = true;
+static bool* charEye(Scene& sc, int owner) {
+    bool any = false, has = false;
+    for (const Mesh& m : sc.meshes) if (!m.deleted && !m.prop && std::max(0, m.owner) == owner && m.stage == 0) { has = true; any |= m.visible; }
+    g_charVis = any;
+    return has ? &g_charVis : nullptr;
+}
+static void charEyeApply(Scene& sc, int owner, bool* eye, bool before) {
+    if (!eye || *eye == before) return;
+    for (Mesh& m : sc.meshes) if (!m.deleted && !m.prop && std::max(0, m.owner) == owner && m.stage == 0) m.visible = *eye;
+}
+
 static bool outlinerRow(const char* id, int icon, const char* label, bool selected, float indent, bool* visible = nullptr, bool* locked = nullptr,
                         const char* tip = nullptr, bool* rightClicked = nullptr) {
     // searching: a leaf row that doesn't match isn't drawn (folders stay, so what matches inside them shows)
@@ -499,7 +512,7 @@ static void detailsPanel(App& app) {
         for (const Mesh& m : sc.meshes) level = std::max(level, m.subdivLevel);
         if (lSliderInt("Subdivision (all)", &level, 0, 2)) for (Mesh& m : sc.meshes) m.subdivLevel = level;
         helpMarker("Smooths every mesh (Loop subdivision), like Maya's smooth preview. Each level is 4x the triangles.");
-        if (ImGui::SmallButton("Show all meshes")) for (Mesh& m : sc.meshes) m.visible = true;
+        if (ImGui::SmallButton("Show all meshes")) for (Mesh& m : sc.meshes) if (!m.deleted) m.visible = true;
         ImGui::SameLine();
         if (ImGui::SmallButton("Remove from the scene")) deleteSelectedOne(app);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Deletes this character (Del): its meshes, skeleton and rig. Props, lights, cameras and the\nother characters stay. Undo (Ctrl+Z) brings it back.");
@@ -1232,9 +1245,13 @@ void outlinerWindow(App& app) {
             static bool charOpen = true;
             g_rowOpen = &charOpen; g_rowTag = "Character"; g_rowDropType = "STAGER_MESH";
             if (renameRow("char", 0, [&](const std::string& nm) { sc.displayName = nm; })) {}
-            else if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, nullptr, nullptr, "The whole imported file: move, rotate and scale everything together. Drop meshes on it to put them in this character. Double-click or F2: rename. Right-click: rename / delete", &charRc)) {
-                selectItem(app, App::SelCharacter, -1);
-                if (ImGui::IsMouseDoubleClicked(0)) startRename("char", sc.displayName);
+            else {
+                bool* eye = charEye(sc, 0); const bool before = eye ? *eye : true;
+                if (outlinerRow("char", Icon_character, charLabel.c_str(), app.selKind == App::SelCharacter, 0, eye, nullptr, "The whole imported file: move, rotate and scale everything together. The eye hides / shows all its meshes. Drop meshes on it to put them in this character. Double-click or F2: rename. Right-click: rename / delete", &charRc)) {
+                    selectItem(app, App::SelCharacter, -1);
+                    if (ImGui::IsMouseDoubleClicked(0)) startRename("char", sc.displayName);
+                }
+                charEyeApply(sc, 0, eye, before);
             }
             if (droppedMesh() >= 0) moveMeshesTo(app, draggedMeshes(app, droppedMesh()), 0, false);
             if (charRc) { selectItem(app, App::SelCharacter, -1); ImGui::OpenPopup("##charctx"); }
@@ -1311,9 +1328,13 @@ void outlinerWindow(App& app) {
         bool& xo = xOpen.emplace(k, true).first->second;
         g_rowOpen = &xo; g_rowTag = "Character"; g_rowDropType = "STAGER_MESH";
         if (renameRow(extraKey(k), 0, [&](const std::string& nm) { e.name = nm; })) {}
-        else if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, nullptr, nullptr, "This character: move it with the gizmo, pick its animation. Drop meshes on it to put them in this character. Double-click or F2: rename. Right-click: rename / delete", &xrc)) {
-            selectItem(app, App::SelExtra, k);
-            if (ImGui::IsMouseDoubleClicked(0)) startRename(extraKey(k), e.name);
+        else {
+            bool* eye = charEye(sc, k + 1); const bool before = eye ? *eye : true;
+            if (outlinerRow(id, Icon_character, e.name.c_str(), app.selKind == App::SelExtra && app.selIndex == k, 0, eye, nullptr, "This character: move it with the gizmo, pick its animation. The eye hides / shows all its meshes. Drop meshes on it to put them in this character. Double-click or F2: rename. Right-click: rename / delete", &xrc)) {
+                selectItem(app, App::SelExtra, k);
+                if (ImGui::IsMouseDoubleClicked(0)) startRename(extraKey(k), e.name);
+            }
+            charEyeApply(sc, k + 1, eye, before);
         }
         if (droppedMesh() >= 0) moveMeshesTo(app, draggedMeshes(app, droppedMesh()), k + 1, false);
         if (xrc) { selectItem(app, App::SelExtra, k); ImGui::OpenPopup("##xcharctx"); }
@@ -1405,12 +1426,12 @@ void outlinerWindow(App& app) {
         // the camera you're looking through has a lock: locked, the view can't be orbited, panned, zoomed or framed
         const bool perspOn = app.activeCamera < 0 && app.viewCam < 0;
         g_rowTag = perspOn ? "Viewing" : nullptr;
-        if (outlinerRow("orbit", Icon_camera, "Perspective camera", perspOn, 0, nullptr, perspOn ? &app.cameraLocked : nullptr, "Click to look through it. The lock keeps the view from moving.")) { setActiveOrbit(app); app.selKind = App::SelNone; app.selIndex = -1; }
+        if (outlinerRow("orbit", Icon_camera, "Perspective camera", false, 0, nullptr, perspOn ? &app.cameraLocked : nullptr, "Click to look through it. The lock keeps the view from moving.")) { setActiveOrbit(app); app.selKind = App::SelNone; app.selIndex = -1; }
         for (int i = 0; i < (int)sc.cameras.size(); i++) {
             char id[32];
             snprintf(id, sizeof(id), "fc%d", i);
             g_rowTag = app.activeCamera == i ? "Viewing" : "From file";
-            if (outlinerRow(id, Icon_camera, sc.cameras[i].name.c_str(), app.activeCamera == i, 0, nullptr, app.activeCamera == i ? &app.cameraLocked : nullptr, "Click to look through it")) pickFileCamera(app, i);
+            if (outlinerRow(id, Icon_camera, sc.cameras[i].name.c_str(), false, 0, nullptr, app.activeCamera == i ? &app.cameraLocked : nullptr, "Click to look through it")) pickFileCamera(app, i);
         }
         kindList(app, App::GroupCameras, (int)app.userCameras.size(), [&](int i, float indent) {
             char id[32];
@@ -1419,7 +1440,7 @@ void outlinerWindow(App& app) {
             bool sel = (app.selKind == App::SelCamera && app.selIndex == i) || inMulti(app, App::GroupCameras, i);
             const bool viewing = app.viewCam == i && app.activeCamera < 0;
             g_rowTag = viewing ? "Viewing" : nullptr;
-            if (outlinerRow(id, Icon_camera, app.userCameras[i].name.c_str(), sel || viewing, indent, nullptr, viewing ? &app.cameraLocked : nullptr, "Click to look through this saved view. The lock keeps the view from moving.", &rc)) {
+            if (outlinerRow(id, Icon_camera, app.userCameras[i].name.c_str(), sel, indent, nullptr, viewing ? &app.cameraLocked : nullptr, "Click to look through this saved view. The lock keeps the view from moving.", &rc)) {
                 itemClicked(app, App::GroupCameras, App::SelCamera, i);
                 setViewCam(app, i);
             }

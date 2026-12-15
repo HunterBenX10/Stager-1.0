@@ -297,7 +297,7 @@ void drawUI(App& app) {
             ImGui::Separator();
             if (ImGui::MenuItem("Delete", "Del", false, app.selKind != App::SelNone)) deleteSelected(app);
             if (ImGui::MenuItem("Hide", "H", false, app.selKind == App::SelMesh)) app.scene.meshes[app.selIndex].visible = false;
-            if (ImGui::MenuItem("Show all", "Shift+H")) for (Mesh& m : app.scene.meshes) m.visible = true;
+            if (ImGui::MenuItem("Show all", "Shift+H")) for (Mesh& m : app.scene.meshes) if (!m.deleted) m.visible = true;
             if (ImGui::MenuItem("Deselect", "Esc")) { app.selKind = App::SelNone; app.selIndex = -1; }
             ImGui::Separator();
             if (ImGui::MenuItem("Preferences...", "Ctrl+,")) app.showPrefs = true;

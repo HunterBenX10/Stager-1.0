@@ -218,6 +218,9 @@ bool sceneIcons(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam, 
             items.push_back({ (c.a + c.b) * 0.5f, Icon_collider, App::SelCollider, i, 0.6f });
         }
     for (int i = 0; i < (int)app.userCameras.size(); i++) {
+        // the camera you're looking through sits at your eye: its icon would land anywhere (or everywhere) on
+        // screen and take your clicks - it isn't drawn
+        if (i == app.viewCam && app.activeCamera < 0) continue;
         const OrbitCamera& o = app.userCameras[i].orbit;
         float yaw = o.yaw * kPi / 180.0f, pitch = o.pitch * kPi / 180.0f;
         Vec3 p = o.target + Vec3(std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)) * o.distance;

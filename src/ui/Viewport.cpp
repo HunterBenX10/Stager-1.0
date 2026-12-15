@@ -385,7 +385,7 @@ static void viewportContextMenu(App& app) {
     default:
         if (ImGui::BeginMenu("Add")) { addMenuItems(app); ImGui::EndMenu(); }
         if (ImGui::MenuItem("Frame everything", "F")) frameCamera(app);
-        if (ImGui::MenuItem("Show everything")) for (Mesh& m : sc.meshes) m.visible = true;
+        if (ImGui::MenuItem("Show everything")) for (Mesh& m : sc.meshes) if (!m.deleted) m.visible = true;
         break;
     }
     ImGui::EndPopup();
