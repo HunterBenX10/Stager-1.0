@@ -364,7 +364,8 @@ private:
     ID3D11Texture2D* m_momTex = nullptr;
     ID3D11RenderTargetView* m_momRTV = nullptr;
     ID3D11ShaderResourceView* m_momSRV = nullptr;
-    ID3D11ShaderResourceView* m_sssLutSRV = nullptr;   // pre-integrated subsurface falloff (N.L x scatter / curvature)
+    ID3D11ShaderResourceView* m_sssLutSRV = nullptr;
+    ID3D11Buffer* m_compCB = nullptr;   // the ray-traced image size for the composite (b2)   // pre-integrated subsurface falloff (N.L x scatter / curvature)
     void ensureSssLut();
     ID3D11PixelShader* m_psMoments = nullptr;
     int m_momSize = 0;

@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Ray traced: no more ghost copies of the image for a moment when the camera starts moving (the fast preview's smaller image was being read at full size).
+
 - The ray tracer gets ready in the background as soon as Stager opens, so switching to Ray traced is instant. If you switch before it's ready, a clear message in the middle of the viewport says so (it shows real time meanwhile).
 - Scene list: fold arrows close again (a click on the arrow was being taken by the row). The sky is just "Sky" - rename it (double-click / F2), and the HDRI's file name is in its tooltip, or on the row via right-click > Show sky file name.
 

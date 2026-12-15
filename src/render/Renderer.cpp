@@ -319,7 +319,7 @@ void Renderer::shutdown() {
     safeRelease(m_blendAlpha);
     safeRelease(m_sampLinear); safeRelease(m_sampShadow);
     safeRelease(m_shadowSRV); safeRelease(m_shadowDSV); safeRelease(m_shadowTex);
-    safeRelease(m_momSRV); safeRelease(m_momRTV); safeRelease(m_momTex); safeRelease(m_psMoments); safeRelease(m_sssLutSRV);
+    safeRelease(m_momSRV); safeRelease(m_momRTV); safeRelease(m_momTex); safeRelease(m_psMoments); safeRelease(m_sssLutSRV); safeRelease(m_compCB);
     safeRelease(m_whiteTex);
     safeRelease(m_gridVB);
     safeRelease(m_envSRV); safeRelease(m_vsWire); safeRelease(m_psWire); safeRelease(m_psComposite);
@@ -1255,6 +1255,20 @@ void Renderer::render(RenderTarget& rt, const Scene& scene, const std::vector<Dr
         m_ctx->RSSetState(m_rsNone);
         m_ctx->VSSetShader(m_vsBg, nullptr, 0);
         m_ctx->PSSetShader(m_psComposite, nullptr, 0);
+        {
+            if (!m_compCB) {
+                D3D11_BUFFER_DESC cd = {}; cd.ByteWidth = 16; cd.Usage = D3D11_USAGE_DYNAMIC;
+                cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; cd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                m_device->CreateBuffer(&cd, nullptr, &m_compCB);
+            }
+            D3D11_MAPPED_SUBRESOURCE mp;
+            if (m_compCB && SUCCEEDED(m_ctx->Map(m_compCB, 0, D3D11_MAP_WRITE_DISCARD, 0, &mp))) {
+                float v[4] = { (float)m_rtW, (float)m_rtH, 0, 0 };
+                std::memcpy(mp.pData, v, sizeof(v));
+                m_ctx->Unmap(m_compCB, 0);
+            }
+            m_ctx->PSSetConstantBuffers(2, 1, &m_compCB);
+        }
         // the denoised image when there is one (the noisy samples until then)
         ID3D11ShaderResourceView* shown = (rtDenoise > 0 && m_rtDenValid && m_rtDenSRV) ? m_rtDenSRV : m_rtAccumSRV;
         m_ctx->PSSetShaderResources(11, 1, &shown);

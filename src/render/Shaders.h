@@ -1708,11 +1708,13 @@ float4 PSFilter(BgOut i) : SV_Target
     return float4(saturate(c), 1.0);
 }
 
+// the ray-traced image's real size this frame (it shrinks while the camera moves), set just before compositing
+cbuffer CompCB : register(b2) { float4 gCompSize; };
 // Ray-traced image -> screen: average of the samples so far, exposure, tonemap, gamma.
 float4 PSComposite(BgOut i) : SV_Target
 {
     // bilinear read of the (possibly smaller) accumulation buffer
-    float2 size = max(gRtInfo.xy, 1.0);
+    float2 size = max(gCompSize.xy, 1.0);
     float2 p = i.uv * size - 0.5;
     int2 p0 = (int2)floor(p);
     float2 f = p - p0;
