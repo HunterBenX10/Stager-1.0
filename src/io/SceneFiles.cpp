@@ -1,5 +1,6 @@
 // Scene files (.stager) and packaged stages (.stage): new, open, save, recent files.
 #include "StagerApp.h"
+#include "../ui/RigBuilder.h"
 
 static std::function<void()> g_afterSave;
 
@@ -288,6 +289,23 @@ static bool writeScene(App& app, const std::string& path, const std::string& pac
         for (const std::string& n : m.colorSetNames) fprintf(f, "|%s", n.c_str());
         fprintf(f, "\ncolors=%zu|%s\n", mi, toHex(c.data(), c.size() * sizeof(float)).c_str());
     }
+    // The rest of how the app was left, so the scene reopens exactly: the view and camera, export, the
+    // rig builder's options. Named lines (not part of the binary state), so a newer Stager adding a field
+    // never makes an older scene unreadable - unknown names are skipped, missing ones keep their defaults.
+    {
+        auto orbitHex = [&](const OrbitCamera& o) { uint32_t n = (uint32_t)sizeof(OrbitCamera); std::vector<uint8_t> b(4 + n); std::memcpy(b.data(), &n, 4); std::memcpy(b.data() + 4, &o, n); return toHex(b.data(), b.size()); };
+        fprintf(f, "opt.view.orbit=%s\nopt.view.perspOrbit=%s\n", orbitHex(app.orbit).c_str(), orbitHex(app.perspOrbit).c_str());
+        fprintf(f, "opt.view.viewCam=%d\nopt.view.activeCamera=%d\nopt.view.ortho=%d\nopt.view.orthoAxis=%d\nopt.view.locked=%d\n",
+                app.viewCam, app.activeCamera, (int)app.orthoView, app.orthoAxis, (int)app.cameraLocked);
+        fprintf(f, "opt.view.matchAspect=%d\nopt.view.turntable=%d\nopt.view.turntableSpeed=%g\nopt.view.icons=%d\nopt.view.fastPreview=%d\n",
+                (int)app.matchRenderAspect, (int)app.turntable, app.turntableSpeed, (int)app.showIcons, (int)app.renderer.rtFastPreview);
+        fprintf(f, "opt.export.w=%d\nopt.export.h=%d\nopt.export.start=%d\nopt.export.end=%d\nopt.export.hq=%d\nopt.export.format=%d\n",
+                app.exportW, app.exportH, app.exportStart, app.exportEnd, (int)app.exportHQ, app.outputFormat);
+        fprintf(f, "opt.export.turntable=%d\nopt.export.seamless=%d\nopt.export.ask=%d\nopt.export.quality=%d\nopt.export.loops=%d\n",
+                (int)app.exportTurntable, (int)app.exportSeamless, (int)app.exportAsk, app.videoQuality, app.exportLoops);
+        fprintf(f, "opt.export.folder=%s\nopt.export.name=%s\n", app.exportFolder, app.exportName);
+        rbWriteOptions(f);
+    }
     App::UndoEntry e;
     saveState(app, e);
     fprintf(f, "state=%s\n", toHex(e.blob.data(), e.blob.size()).c_str());
@@ -460,7 +478,9 @@ bool openScene(App& app, const std::string& path) {
     std::vector<uint8_t> state;
     uint32_t layout = 0;
     std::vector<std::shared_ptr<const App::SnapData>> refs;
+    std::vector<std::pair<std::string, std::string>> opts;
     for (auto& [k, v] : kv) {
+        if (k.rfind("opt.", 0) == 0) { opts.push_back({ k, v }); continue; }
         if (k == "hdri") { std::string p = resolve(v); if (!p.empty()) loadHdri(app, p); }
         else if (k == "clip") clip = std::atoi(v.c_str());
         else if (k == "time") time = std::atof(v.c_str());
@@ -552,6 +572,42 @@ bool openScene(App& app, const std::string& path) {
         restoreState(app, e);
         if (app.envPath.empty()) app.settings.hdri = false; else app.settings.hdri = app.settings.hdri && hdriOn;
     }
+    // how the app was left: view, cameras, export, rig builder options
+    for (auto& [k, v] : opts) {
+        const int i = std::atoi(v.c_str());
+        auto orbit = [&](OrbitCamera& o) {
+            std::vector<uint8_t> b = fromHex(v); uint32_t n = 0;
+            if (b.size() >= 4) std::memcpy(&n, b.data(), 4);
+            if (n == sizeof(OrbitCamera) && b.size() == 4 + n) std::memcpy(&o, b.data() + 4, n);
+        };
+        if (k == "opt.view.orbit") orbit(app.orbit);
+        else if (k == "opt.view.perspOrbit") orbit(app.perspOrbit);
+        else if (k == "opt.view.viewCam") app.viewCam = i >= 0 && i < (int)app.userCameras.size() ? i : -1;
+        else if (k == "opt.view.activeCamera") app.activeCamera = i >= 0 && i < (int)app.scene.cameras.size() ? i : -1;
+        else if (k == "opt.view.ortho") app.orthoView = i != 0;
+        else if (k == "opt.view.orthoAxis") app.orthoAxis = i;
+        else if (k == "opt.view.locked") app.cameraLocked = i != 0;
+        else if (k == "opt.view.matchAspect") app.matchRenderAspect = i != 0;
+        else if (k == "opt.view.turntable") app.turntable = i != 0;
+        else if (k == "opt.view.turntableSpeed") app.turntableSpeed = (float)std::atof(v.c_str());
+        else if (k == "opt.view.icons") app.showIcons = i != 0;
+        else if (k == "opt.view.fastPreview") app.renderer.rtFastPreview = i != 0;
+        else if (k == "opt.export.w") app.exportW = std::clamp(i, 16, 16384);
+        else if (k == "opt.export.h") app.exportH = std::clamp(i, 16, 16384);
+        else if (k == "opt.export.start") app.exportStart = i;
+        else if (k == "opt.export.end") app.exportEnd = i;
+        else if (k == "opt.export.hq") app.exportHQ = i != 0;
+        else if (k == "opt.export.format") app.outputFormat = std::clamp(i, 0, 2);
+        else if (k == "opt.export.turntable") app.exportTurntable = i != 0;
+        else if (k == "opt.export.seamless") app.exportSeamless = i != 0;
+        else if (k == "opt.export.ask") app.exportAsk = i != 0;
+        else if (k == "opt.export.quality") app.videoQuality = std::clamp(i, 0, 2);
+        else if (k == "opt.export.loops") app.exportLoops = std::max(1, i);
+        else if (k == "opt.export.folder") snprintf(app.exportFolder, sizeof(app.exportFolder), "%s", v.c_str());
+        else if (k == "opt.export.name") snprintf(app.exportName, sizeof(app.exportName), "%s", v.c_str());
+        else rbReadOption(k, v);
+    }
+    if (!opts.empty()) { if (app.viewCam < 0) app.perspOrbit = app.orbit; pullView(app); }   // look through what was looked through
     app.physics.markDirty();
     app.time = time;
     app.timeJumped = true;

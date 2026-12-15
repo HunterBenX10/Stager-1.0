@@ -2677,3 +2677,27 @@ void socketsPanel(App& app) {
     if (del >= 0) { g_sockets.erase(g_sockets.begin() + del); g_selSocket = -1; }
     endSection();
 }
+
+void rbWriteOptions(FILE* f) {
+    fprintf(f, "opt.rb.correctives=%d\nopt.rb.keepWeights=%d\nopt.rb.ctrlStyle=%d\nopt.rb.clothCopy=%d\nopt.rb.rebindFile=%d\nopt.rb.showNames=%d\n",
+            (int)g_rbCorrectives, (int)g_rbKeepWeights, g_rbCtrlStyle, (int)g_rbClothCopy, (int)g_rbRebindFile, (int)g_rbShowNames);
+    fprintf(f, "opt.rb.symmetry=%d\nopt.rb.guideSize=%g\nopt.rb.bindSkin=%d\nopt.rb.fileSkeleton=%d\nopt.rb.show=%d\n",
+            (int)g_rb.symmetry, g_rb.guideSize, (int)g_rb.bindSkin, (int)g_rb.useFileSkeleton, (int)g_rb.show);
+}
+
+bool rbReadOption(const std::string& k, const std::string& v) {
+    const int i = std::atoi(v.c_str());
+    if (k == "opt.rb.correctives") g_rbCorrectives = i != 0;
+    else if (k == "opt.rb.keepWeights") g_rbKeepWeights = i != 0;
+    else if (k == "opt.rb.ctrlStyle") g_rbCtrlStyle = i;
+    else if (k == "opt.rb.clothCopy") g_rbClothCopy = i != 0;
+    else if (k == "opt.rb.rebindFile") g_rbRebindFile = i != 0;
+    else if (k == "opt.rb.showNames") g_rbShowNames = i != 0;
+    else if (k == "opt.rb.symmetry") g_rb.symmetry = i != 0;
+    else if (k == "opt.rb.guideSize") g_rb.guideSize = (float)std::atof(v.c_str());
+    else if (k == "opt.rb.bindSkin") g_rb.bindSkin = i != 0;
+    else if (k == "opt.rb.fileSkeleton") g_rb.useFileSkeleton = i != 0;
+    else if (k == "opt.rb.show") g_rb.show = i != 0;
+    else return false;
+    return true;
+}

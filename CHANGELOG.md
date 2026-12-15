@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Saving a scene now keeps how you left the app too: the view (where the camera is, which camera you're looking through, orthographic, camera lock, frame aspect, turntable, viewport icons, fast ray-traced preview), every export setting (size, range, format, quality, turntable, seamless loop, folder, name, loops) and the Rig builder's options (correctives, keep weights, control style, clothes copy, rebind, symmetry, guide size, bind skin, its own skeleton). Stored as named entries, so future versions can add more without breaking older scenes.
+
 - Ray traced: no more ghost copies of the image for a moment when the camera starts moving (the fast preview's smaller image was being read at full size).
 
 - The ray tracer gets ready in the background as soon as Stager opens, so switching to Ray traced is instant. If you switch before it's ready, a clear message in the middle of the viewport says so (it shows real time meanwhile).

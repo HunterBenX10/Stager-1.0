@@ -50,6 +50,9 @@ void rbReadJoint(App& app, const std::string& v);
 void rbVisit(App& app, Archive& ar);
 void g_rbResetAdded();
 void rbWriteOps(App& app, FILE* f, const std::function<std::string(const std::string&)>& ref);
+// The Rig builder's options, saved with the scene as opt.rb.* lines
+void rbWriteOptions(FILE* f);
+bool rbReadOption(const std::string& k, const std::string& v);
 void rbResetAll();
 bool rbGuideSelected();
 // Outliner > Delete on a whole character: its rig and skeleton go, its meshes are deleted (Undo brings it back)
