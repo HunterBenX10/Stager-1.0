@@ -303,6 +303,12 @@ static void visitState(App& app, Archive& ar) {
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
     {
+        uint32_t tag = ar.load ? 0u : 0x4E594B53u;   // sky name (1.1)
+        ar.pod(tag);
+        if (!ar.load || tag == 0x4E594B53u) ar.str(app.skyName);
+        else if (ar.load) { ar.pos -= sizeof(tag); app.skyName.clear(); }
+    }
+    {
         uint32_t tag = ar.load ? 0u : 0x48545044u;   // glass depth (1.1)
         ar.pod(tag);
         if (!ar.load || tag == 0x48545044u) {

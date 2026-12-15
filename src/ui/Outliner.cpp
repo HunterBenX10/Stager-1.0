@@ -301,7 +301,7 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
         if (*openP) rdl->AddTriangleFilled(ImVec2(ac.x - ar, ac.y - ar * 0.6f), ImVec2(ac.x + ar, ac.y - ar * 0.6f), ImVec2(ac.x, ac.y + ar * 0.7f), col);
         else rdl->AddTriangleFilled(ImVec2(ac.x - ar * 0.6f, ac.y - ar), ImVec2(ac.x + ar * 0.7f, ac.y), ImVec2(ac.x - ar * 0.6f, ac.y + ar), col);
         const ImVec2 mp = ImGui::GetIO().MousePos;
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered() && mp.x >= rowScr.x + indent && mp.x < rowScr.x + indent + arrowW && mp.y >= rowScr.y && mp.y < rowScr.y + h) {
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenOverlappedByItem) && mp.x >= rowScr.x + indent - 3 * dpi && mp.x < rowScr.x + indent + arrowW && mp.y >= rowScr.y && mp.y < rowScr.y + h) {
             *openP = !*openP; clicked = false;
         }
     }
@@ -1475,10 +1475,25 @@ void outlinerWindow(App& app) {
             }
             return rc;
         });
-        std::string sky = app.settings.hdri ? std::string("Sky: ") + app.settings.hdriName : std::string("Sky (gradient)");
+        // just "Sky" (or the name you give it); the HDRI's file name is in the tooltip, or on the row if you
+        // switch on "Show sky file name" (right-click)
+        static bool s_skyFile = false;
+        std::string sky = !app.skyName.empty() ? app.skyName : std::string("Sky");
+        if (s_skyFile) sky += app.settings.hdri ? std::string("  (") + app.settings.hdriName + ")" : std::string("  (gradient)");
+        const std::string skyTip = std::string("Sky light: ") + (app.settings.hdri ? std::string(app.settings.hdriName) : std::string("gradient")) +
+                                   "\nIts settings show in Properties below. Double-click or F2: rename. Right-click: options";
         if (app.selKind != App::SelNone) g_skyPicked = false;
-        if (outlinerRow("sky", Icon_sky, sky.c_str(), g_skyPicked && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, "Sky light: its settings show in Properties below (and in the Lighting panel)")) {
+        bool skyRc = false;
+        if (renameRow("sky", 0, [&](const std::string& nm) { app.skyName = nm; })) {}
+        else if (outlinerRow("sky", Icon_sky, sky.c_str(), g_skyPicked && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, skyTip.c_str(), &skyRc)) {
             selectItem(app, App::SelNone, -1); app.multi.clear(); g_skyPicked = true;
+            if (ImGui::IsMouseDoubleClicked(0)) startRename("sky", sky);
+        }
+        if (skyRc) ImGui::OpenPopup("##skyctx");
+        if (ImGui::BeginPopup("##skyctx")) {
+            if (ImGui::MenuItem("Rename")) startRename("sky", app.skyName.empty() ? std::string("Sky") : app.skyName);
+            ImGui::MenuItem("Show sky file name", nullptr, &s_skyFile);
+            ImGui::EndPopup();
         }
     }
     if (!app.colliders.empty() && outlinerCategory("Colliders", Icon_collider, (int)app.colliders.size())) {

@@ -115,6 +115,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         MessageBoxW(hwnd, toWide(err).c_str(), L"Stager", MB_ICONERROR);
         return 1;
     }
+    // get the ray tracer's shader ready in the background now, so switching to Ray traced later is instant
+    // (it only really compiles after an update - otherwise it loads from the shader cache in a moment)
+    app.renderer.startRtCompile();
     auto textureFromResource = [&](int id) -> ID3D11ShaderResourceView* {
         std::string_view png = loadResource(id);
         int w = 0, h = 0, n = 0;

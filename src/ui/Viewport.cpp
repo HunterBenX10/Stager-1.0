@@ -807,7 +807,18 @@ void viewportWindow(App& app) {
         else if (app.settings.rayTraced && app.settings.mode == 0) {
             char buf[160];
             if (!app.renderer.rtError().empty()) snprintf(buf, sizeof(buf), "Ray tracing unavailable");
-            else if (app.renderer.rtPreparing()) snprintf(buf, sizeof(buf), "Preparing the ray tracer (first launch only)...");
+            else if (app.renderer.rtPreparing()) {
+                snprintf(buf, sizeof(buf), "Preparing the ray tracer...");
+                // say it where you're looking, not only in the corner: until it's ready the view is the real-time one
+                const char* msg = "Preparing the ray tracer - showing real time until it's ready";
+                const float t = (float)ImGui::GetTime();
+                const char* dots[4] = { "", ".", "..", "..." };
+                std::string m2 = std::string(msg) + dots[(int)(t * 2.5f) % 4];
+                ImVec2 ts = ImGui::CalcTextSize(msg);
+                ImVec2 c(origin.x + app.viewportW * 0.5f, origin.y + 46 * ImGui::GetStyle().FontScaleDpi);
+                dl->AddRectFilled(ImVec2(c.x - ts.x * 0.5f - 14, c.y - 8), ImVec2(c.x + ts.x * 0.5f + 26, c.y + ts.y + 8), IM_COL32(20, 20, 24, 215), 6);
+                dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y), IM_COL32(255, 210, 120, 255), m2.c_str());
+            }
             else snprintf(buf, sizeof(buf), "Ray traced  %d / %d samples%s", app.renderer.rtSampleCount(), app.settings.rtMaxSamples,
                           app.renderer.rtSampleCount() >= app.settings.rtMaxSamples ? "  (done)" : "");
             status = buf;

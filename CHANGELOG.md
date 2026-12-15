@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- The ray tracer gets ready in the background as soon as Stager opens, so switching to Ray traced is instant. If you switch before it's ready, a clear message in the middle of the viewport says so (it shows real time meanwhile).
+- Scene list: fold arrows close again (a click on the arrow was being taken by the row). The sky is just "Sky" - rename it (double-click / F2), and the HDRI's file name is in its tooltip, or on the row via right-click > Show sky file name.
+
 - Compact layout (on by default; Preferences > Interface): Toolbag-style dense panels - smaller text, tight padding, scene rows edge to edge.
 - Ray tracer keeps 8K maps at 8K when the GPU has room (was 4K max).
 

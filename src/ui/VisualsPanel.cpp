@@ -19,7 +19,10 @@ void visualsPanel(App& app) {
         ImGui::SameLine();
         if (ImGui::RadioButton("Stylized##style", s.mode == 1)) { s.mode = 1; s.rayTraced = false; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Toon shading: flat tones, rim light and outlines.");
-        if (s.rayTraced && s.mode == 0) ImGui::TextDisabled("Ray tracing settings: the Render panel");
+        if (s.rayTraced && s.mode == 0) {
+            if (app.renderer.rtPreparing()) ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.47f, 1.0f), "Preparing the ray tracer...");
+            else ImGui::TextDisabled("Ray tracing settings: the Render panel");
+        }
         lCheckbox("Textures", &s.textures);
         helpMarker("Show texture maps. Off = plain material colours (cut-out hair still works).");
         lCheckbox("Clay override", &s.clay);

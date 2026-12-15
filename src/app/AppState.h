@@ -128,7 +128,8 @@ struct App {
     // Saved camera views (Add > Camera from view). "Look through" jumps the orbit camera there.
     struct UserCamera { std::string name; OrbitCamera orbit; };
     std::vector<UserCamera> userCameras;
-    std::string studioLightNames[3];   // renamed key / fill / rim (empty: the default name)
+    std::string studioLightNames[3];
+    std::string skyName;            // the sky's name in the scene list (empty: "Sky")   // renamed key / fill / rim (empty: the default name)
     // Shot cameras: the viewport looks through the perspective camera (perspOrbit, the "cam" channels) or a
     // saved camera (userCameras[viewCam], its own keyable "ucam:i" channels). app.orbit is the working copy.
     OrbitCamera perspOrbit;
