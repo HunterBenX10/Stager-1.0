@@ -11,10 +11,15 @@ void renderPanel(App& app) {
     // The main action first.
     if (j.active) {
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - j.started).count();
-        char overlay[64];
-        snprintf(overlay, sizeof(overlay), "%d / %d", j.index, j.total());
-        ImGui::ProgressBar((float)j.index / j.total(), ImVec2(-1, 0), overlay);
-        if (j.index > 0) ImGui::Text("~%.0f s left%s", secs / j.index * (j.total() - j.index), j.video ? "  (encoding MP4 as it goes)" : "");
+        char overlay[96];
+        // ray traced: progress counts the samples of the frame in progress too
+        const double part = j.rtTarget > 0 ? std::clamp((double)j.rtDone / j.rtTarget, 0.0, 1.0) : 0.0;
+        const double done = j.index + (j.rtFrame ? part : 0.0);
+        if (j.rtTarget > 0 && j.total() == 1) snprintf(overlay, sizeof(overlay), "%d / %d samples", j.rtDone, j.rtTarget);
+        else if (j.rtTarget > 0) snprintf(overlay, sizeof(overlay), "frame %d / %d  -  %d / %d samples", j.index + 1, j.total(), j.rtDone, j.rtTarget);
+        else snprintf(overlay, sizeof(overlay), "%d / %d", j.index, j.total());
+        ImGui::ProgressBar((float)(done / j.total()), ImVec2(-1, 0), overlay);
+        if (done > 0.02) ImGui::Text("~%.0f s left%s", secs / done * (j.total() - done), j.video ? "  (encoding MP4 as it goes)" : "");
         if (ImGui::Button("Cancel")) j.active = false;
     } else {
         float w = ImGui::GetContentRegionAvail().x;

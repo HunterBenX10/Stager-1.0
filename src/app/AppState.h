@@ -22,6 +22,11 @@ struct ExportJob {
     int loops = 1;                                // the video plays the range this many times (walk cycles)
     std::vector<std::vector<uint8_t>> cache;      // the frames of the first pass, reused for the repeats
     bool useCache = false;
+    // ray traced frames build up over several app frames (the window stays responsive): samples so far
+    int rtDone = 0, rtTarget = 0;
+    bool rtFrame = false;                         // a frame is in progress (posed, simulated)
+    int rtChunk = 1;                              // samples per app frame, adapted to keep ~20 fps
+    std::chrono::steady_clock::time_point rtLast;
     int total() const { return count * std::max(1, loops); }
 };
 struct App {

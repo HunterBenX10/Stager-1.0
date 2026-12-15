@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Ray-traced renders (Still and video) no longer freeze Stager: samples are added a batch per frame (sized to keep the window responsive), the progress bar shows samples, and Cancel works mid-frame. The viewport shows real time while a render runs.
+
 - Meshes removed by undo (or deleted) are really gone now: they were still drawn and ray traced while hidden from the Scene list, which could leave invisible duplicates over the real mesh. The status bar counts only meshes that exist.
 
 - Wireframe on shaded now shows over ray-traced renders too (hidden behind surfaces, X-ray option respected).

@@ -273,6 +273,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         else if (app.selKind == App::SelSnapshot) { extras.selectedInstance = 1 + app.selIndex; extras.selectedMesh = -1; }
         std::vector<DrawInstance> instances = buildInstances(app);
         RenderSettings drawSettings = lightsForModel(app, app.settings, app.poseAngle);
+        // a ray-traced render is using the ray tracer: the viewport shows real time until it's done
+        if (app.job.active && drawSettings.rayTraced) drawSettings.rayTraced = false;
         addGlowLights(app, drawSettings);
         app.renderer.render(app.viewportRT, app.scene, instances, drawSettings, cam, app.stageMin, app.stageMax, extras);
         g_ctrlTris.clear(); g_ctrlTrisTop.clear();

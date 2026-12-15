@@ -79,6 +79,7 @@ void overwritePrompt(App& app) {
 static void beginExport(App& app, bool singleFrame, const std::string& folder, const std::string& base) {
     ExportJob& j = app.job;
     j.active = true;
+    j.rtFrame = false; j.rtDone = 0; j.rtTarget = 0; j.rtChunk = 1;
     j.index = 0;
     j.folder = folder;
     j.baseName = base;
@@ -189,7 +190,8 @@ void stepExport(App& app) {
             if (j.index >= j.total()) j.active = false;
             continue;
         }
-        if (j.count > 1) {
+        const bool rtJob = rs.rayTraced && rs.mode == 0;
+        if (j.count > 1 && !(rtJob && j.rtFrame)) {
             double t = (j.startFrame + fi) / app.scene.fps;
             float angle = (app.exportTurntable && j.count > 1) ? 360.0f * fi / j.count : app.turntableAngle;
             computePose(app, t, angle);
@@ -197,7 +199,38 @@ void stepExport(App& app) {
             updateBounds(app);
         }
         CameraView cam = buildCamera(app, (float)app.exportW / app.exportH);
-        if (!renderImage(app, buildInstances(app), rs, ss, cam, app.stageMin, app.stageMax, app.exportW, app.exportH, image)) {
+        if (rtJob) {
+            // Ray traced: add samples in slices of ~30 ms, then hand the window back - the image builds up over
+            // several app frames instead of freezing Stager (and tripping Windows' GPU timeout on long renders).
+            // The pose and camera stay put meanwhile (the main loop leaves them alone while a job runs).
+            app.renderer.rtWaitReady();
+            app.renderer.ensureTarget(app.exportRT, app.exportW, app.exportH, rs.msaa);
+            const bool first = !j.rtFrame;
+            if (first) { j.rtFrame = true; j.rtDone = 0; j.rtTarget = std::max(1, rs.rtRenderSamples); }
+            RenderExtras ex;
+            ex.rtReset = first;
+            // samples per app frame: grow while the window keeps up, halve when a frame took too long (the GPU's
+            // real cost shows up as the time between our calls - the dispatches themselves return at once)
+            const auto now = std::chrono::steady_clock::now();
+            if (!first) {
+                const double ms = std::chrono::duration<double, std::milli>(now - j.rtLast).count();
+                if (ms < 45.0) j.rtChunk = std::min(64, j.rtChunk + std::max(1, j.rtChunk / 4));
+                else if (ms > 90.0) j.rtChunk = std::max(1, j.rtChunk / 2);
+            }
+            j.rtLast = now;
+            const int chunk = std::clamp(j.rtChunk, 1, j.rtTarget - j.rtDone);
+            ex.rtSamples = chunk;
+            RenderSettings lrs = lightsForModel(app, rs, app.poseAngle);
+            addGlowLights(app, lrs);
+            app.renderer.rtDenoiseTarget = j.rtTarget;
+            const bool last = j.rtDone + chunk >= j.rtTarget;
+            ex.rtDenoiseNow = last && app.renderer.rtDenoise > 0;
+            app.renderer.render(app.exportRT, app.scene, buildInstances(app), lrs, cam, app.stageMin, app.stageMax, ex);
+            j.rtDone += chunk;
+            if (!last) break;   // more next frame
+            j.rtFrame = false;
+            if (!app.renderer.readPixels(app.exportRT, image)) { app.message = "Reading the frame back failed."; j.active = false; break; }
+        } else if (!renderImage(app, buildInstances(app), rs, ss, cam, app.stageMin, app.stageMax, app.exportW, app.exportH, image)) {
             app.message = "Reading the frame back failed."; j.active = false; break;
         }
         if (j.useCache && !repeat) j.cache.push_back(image);
