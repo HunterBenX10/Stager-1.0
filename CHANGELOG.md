@@ -2,6 +2,8 @@
 
 ## 1.1 - 2026-12-06
 
+- Fixed: Rebind skin (Build rig on its own skeleton) could leave every mesh unskinned and detached from the character ("No character on the stage"). The body is found before unbinding, meshes stay part of their character throughout, and any skinned mesh always counts as part of its character.
+
 - Rig builder: "Its own skeleton" builds straight from the character's joints (Mixamo, Unreal, HumanIK, a skeleton the Rig builder made) - no more "Place the guides first". Works with both control styles, Quick auto-rig included. Guides are only asked for when building a new skeleton.
 
 - Renders look through their own camera, like Marmoset: Render > Output > Camera picks it (Current view, a saved camera or one from the file). It's locked when the render starts - orbit, switch cameras or look around in the viewport meanwhile and the render isn't affected (camera keys and cuts still play). Saved with the scene.

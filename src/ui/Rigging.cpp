@@ -464,6 +464,7 @@ bool bindSkin(App& app, int mi) {
     for (size_t b = 0; b < boneNodes.size(); b++) m.geometryToBone[b] = inverse(app.nodeWorld[boneNodes[b]]) * g;
     m.instanceNodes.clear(); m.geometryToNode.clear();
     m.skinned = true;
+    m.prop = false;   // skinned: part of its character
     m.owner = owner;
     m.edited = true;
     m.boneBoxMin.clear(); m.boneBoxMax.clear();
@@ -589,6 +590,7 @@ bool copySkinFromMesh(App& app, int dst, int src) {
     for (size_t b = 0; b < boneNodes.size(); b++) m.geometryToBone[b] = inverse(app.nodeWorld[boneNodes[b]]) * g;
     m.instanceNodes.clear(); m.geometryToNode.clear();
     m.skinned = true;
+    m.prop = false;   // skinned: part of its character
     m.owner = sm.owner;
     m.edited = true;
     m.boneBoxMin.clear(); m.boneBoxMax.clear();
@@ -628,9 +630,14 @@ void rebindCharacter(App& app, int owner) {
         ms.push_back(i);
     }
     if (ms.empty()) { app.message = "That character has no meshes to bind."; return; }
-    for (int i : ms) if (sc.meshes[i].skinned) unbindSkin(app, i);
+    // the body first (it's found among the character's meshes - unbinding below makes them loose for a moment)
     const int body = characterBodyMesh(app, owner);
-    if (body < 0 || !bindSkin(app, body)) return;
+    if (body < 0) { app.message = "Couldn't tell which mesh is the body."; return; }
+    for (int i : ms) if (sc.meshes[i].skinned) { unbindSkin(app, i); sc.meshes[i].prop = false; }   // still part of the character
+    if (!bindSkin(app, body)) {
+        app.message = "Binding " + sc.meshes[body].name + " failed: " + app.message;
+        return;
+    }
     int copied = 0;
     for (int i : ms) if (i != body && copySkinFromMesh(app, i, body)) copied++;
     char b[256];
