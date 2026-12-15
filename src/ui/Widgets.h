@@ -78,6 +78,8 @@ inline const char* kPresetTips[] = {
 
 const char* IL(const char* icon, const char* text);
 void applyTheme(float dpi);
+void reapplyTheme();          // after switching Compact layout
+extern bool g_compact;       // Compact layout: smaller type, tight rows (Preferences > Interface)
 void buildDefaultLayout(ImGuiID dock);
 void setWorkspace(App& app, int w);
 void setWorkspacePanels(App& app, int w);   // which panels show, without rebuilding the layout

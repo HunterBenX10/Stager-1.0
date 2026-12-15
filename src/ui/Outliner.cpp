@@ -245,8 +245,13 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
         return false;
     }
     const float dpi = ImGui::GetStyle().FontScaleDpi;
-    const float h = ImGui::GetTextLineHeight() + 4 * dpi;
-    const float iconSz = h - 4 * dpi;
+    const float h = ImGui::GetTextLineHeight() + (g_compact ? 3 : 4) * dpi;
+    const float iconSz = h - (g_compact ? 3 : 4) * dpi;
+    // Compact: rows sit edge to edge, like Toolbag's scene tree (no gap after the row above)
+    static ImGuiID s_rowWin = 0; static float s_rowEnd = -1; static int s_rowFrame = -1;
+    if (g_compact && s_rowWin == ImGui::GetCurrentWindow()->ID && s_rowFrame == ImGui::GetFrameCount() &&
+        std::fabs(ImGui::GetCursorPosY() - (s_rowEnd + ImGui::GetStyle().ItemSpacing.y)) < 0.5f)
+        ImGui::SetCursorPosY(s_rowEnd);
     // everything sits one step in from its heading (the headings start at the very left)
     const bool child = indent > 0.5f;
     // top-level rows from the left edge; what's inside them a step in
@@ -331,6 +336,7 @@ static bool outlinerRow(const char* id, int icon, const char* label, bool select
     }
     ImGui::SetCursorPos(p);
     ImGui::Dummy(ImVec2(1.0f, h));
+    s_rowWin = ImGui::GetCurrentWindow()->ID; s_rowEnd = p.y + h; s_rowFrame = ImGui::GetFrameCount();
     ImGui::PopID();
     return clicked;
 }

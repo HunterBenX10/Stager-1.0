@@ -207,7 +207,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         }
         if (app.turntable && !app.job.active) app.turntableAngle = std::fmod(app.turntableAngle + (float)(dt * app.turntableSpeed), 360.0f);
 
-        ImGui::GetStyle().FontScaleMain = app.uiScale;
+        ImGui::GetStyle().FontScaleMain = app.uiScale * (g_compact ? 0.88f : 1.0f);
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();

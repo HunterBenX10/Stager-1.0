@@ -12,6 +12,8 @@ void prefsWindow(App& app) {
         int pct = (int)std::lround(app.uiScale * 100);
         if (lSliderInt("Interface size", &pct, 70, 200, "%d%%")) app.uiScale = pct / 100.0f;
         helpMarker("Makes all text and controls bigger or smaller (on top of Windows' display scaling).");
+        if (lCheckbox("Compact layout", &g_compact)) reapplyTheme();
+        helpMarker("Dense panels like Marmoset Toolbag: smaller text, tight rows, less padding. Off: roomier.");
         if (ImGui::SmallButton("Open .stage files with Stager")) associateStageFiles(app);
         helpMarker("Double-clicking a .stage file in Explorer then opens it in this copy of Stager.");
         endSection();

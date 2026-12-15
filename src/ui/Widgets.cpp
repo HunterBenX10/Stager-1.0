@@ -14,15 +14,25 @@ const char* IL(const char* icon, const char* text) {
 
 static const char* chevron() { return g_icons ? " " IC_CHEVRON : " v"; }
 
+bool g_compact = true;   // Compact layout (Preferences): Toolbag-style dense panels
+static float g_themeDpi = 1.0f;
+void reapplyTheme() { applyTheme(g_themeDpi); }
+
 // Neutral off-grey theme in the spirit of Blender.
 void applyTheme(float dpi) {
+    g_themeDpi = dpi;
     ImGui::StyleColorsDark();
     ImGuiStyle& st = ImGui::GetStyle();
     st.WindowRounding = 4; st.ChildRounding = 4; st.FrameRounding = 4; st.PopupRounding = 4;
     st.ScrollbarRounding = 6; st.GrabRounding = 4; st.TabRounding = 4;
     st.WindowBorderSize = 1; st.ChildBorderSize = 0; st.FrameBorderSize = 0; st.PopupBorderSize = 1; st.TabBorderSize = 0;
-    st.WindowPadding = ImVec2(8, 8); st.FramePadding = ImVec2(7, 2);
-    st.ItemSpacing = ImVec2(7, 5); st.ItemInnerSpacing = ImVec2(5, 4);
+    if (g_compact) {
+        st.WindowPadding = ImVec2(5, 5); st.FramePadding = ImVec2(5, 1);
+        st.ItemSpacing = ImVec2(5, 2); st.ItemInnerSpacing = ImVec2(4, 3);
+    } else {
+        st.WindowPadding = ImVec2(8, 8); st.FramePadding = ImVec2(7, 2);
+        st.ItemSpacing = ImVec2(7, 5); st.ItemInnerSpacing = ImVec2(5, 4);
+    }
     st.IndentSpacing = 8; st.ScrollbarSize = 12; st.GrabMinSize = 10;
     st.WindowMinSize = ImVec2(280, 90);
     st.DockingSeparatorSize = 2;

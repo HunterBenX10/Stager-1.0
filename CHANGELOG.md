@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Compact layout (on by default; Preferences > Interface): Toolbag-style dense panels - smaller text, tight padding, scene rows edge to edge.
+- Ray tracer keeps 8K maps at 8K when the GPU has room (was 4K max).
+
 - Fewer material presets: one Skin and one Glass (no separate stylized / dark skin, lips, eye, water or crystal presets - old scenes using them still load).
 - Stylized render: Skin materials get a painted-skin look automatically - a softer light-to-shade edge, a warm band where light meets shadow, shadows tinted by the Scatter Color.
 

@@ -168,7 +168,7 @@ void Renderer::buildRtTextures(const Scene& scene) {
     for (int i : dataList) maxDim = std::max(maxDim, std::max(scene.textures[i].width, scene.textures[i].height));
     if (checker) maxDim = std::max(maxDim, 1024);
     int S = 256;
-    while (S < maxDim && S < 4096) S *= 2;
+    while (S < maxDim && S < 8192) S *= 2;   // 8K maps stay 8K when the GPU has room
     double budget = 1024.0 * 1024 * 1024;
     {
         IDXGIDevice* dx = nullptr; IDXGIAdapter* ad = nullptr;
