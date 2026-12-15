@@ -2,6 +2,12 @@
 
 ## 1.1 - 2026-12-06
 
+- Rigging: rotating several picked controls turns every one of them, parents first, so a picked finger (or several fingers) curls joint by joint like in Maya. Moving still leaves children to their picked parent.
+- Automatic skinning (heat map) tuned against Jigsaw's hand-made skin - about 30% closer around the pelvis and hips, and much closer along the arms and thighs:
+  - a skeleton's top carrier (Unreal's root on the floor, an armature / reference joint) no longer takes skin through the crotch;
+  - corrective joints that come with the skeleton (hip, knee, pec, delt, elbow, wrist _cor joints) get their own patch of skin, as hand-made rigs have;
+  - on Unreal-style limbs the twist joints carry the whole upper arm / thigh, the last one down to the elbow / knee.
+
 - Skin weights: "Copy weights from <body>" works on every picked mesh at once (Shift / Ctrl-click them in the Scene list), skinned or not.
 - Quick auto-rig: the right clavicle's arrow points out along the collarbone like the left one.
 - The ray tracer's background preparation runs at low priority, so it no longer causes frame-rate dips while you work.

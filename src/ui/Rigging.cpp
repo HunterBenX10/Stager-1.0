@@ -27,6 +27,10 @@ static int continuingChild(const Scene& sc, const std::vector<Mat4>& W, int node
 static int g_bindSmooth = 8;      // passes of smoothing over the surface
 static bool g_bindHeat = true;    // heat map (Blender's automatic weights / bone heat): weights spread over the surface
 static int g_bindOneJoint = -1;
+static float g_corRadius = 2.6f, g_corShare = 0.55f;
+static bool g_twistKeepsEnd = true;
+static bool g_chestNoClav = false;
+static float g_pelvisReach = 1.0f;   // a file's own correctives: patch radius (x its distance to its joint) and share
 static std::vector<char> g_bindMask;   // Bind to: these joints only (by joint index; empty = all)
 static bool g_bindChecked = false;   // a prop / accessory: every point on this one joint (a joint index), -1 = closest bones
 
@@ -141,8 +145,22 @@ bool bindSkin(App& app, int mi) {
     std::set<int> corJ, segDone;
     for (const RigCorrective& cr : g_correctives) for (int j : js) if (sc.joints[j].node == cr.node) corJ.insert(j);
     for (int j : js) if (has(j, "_cor")) corJ.insert(j);
+    // a skeleton's carrier at the top (Unreal's root on the floor, an armature / reference joint) never takes
+    // skin: its bone up to the pelvis runs through the crotch and would pull the hips' and thighs' weight to it
+    auto lowerName = [&](int j) { std::string l = nameOf(j); for (char& ch : l) ch = (char)std::tolower((unsigned char)ch); return l; };
+    auto isCarrier = [&](int j) {
+        const std::string l = lowerName(j);
+        if (l.find("pelvis") != std::string::npos || l.find("hips") != std::string::npos) return false;
+        const int p = sc.joints[j].parent;
+        const bool top = p < 0 || !jsSet.count(p);
+        if (!top) return false;
+        if (l == "root" || l.find("_root") != std::string::npos || l.find("root_") != std::string::npos || l.find("armature") != std::string::npos || l.find("reference") != std::string::npos) return true;
+        // any top joint whose child is the pelvis / hips carries the skeleton
+        for (int c : js) if (sc.joints[c].parent == j) { const std::string lc = lowerName(c); if (lc.find("pelvis") != std::string::npos || lc.find("hips") != std::string::npos) return true; }
+        return false;
+    };
     for (int j : js) {
-        if (corJ.count(j) || has(j, "_end") || segDone.count(j)) continue;
+        if (corJ.count(j) || has(j, "_end") || segDone.count(j) || isCarrier(j)) continue;
         const Vec3 a = jointWorld(app, sc.joints[j].node);
         std::vector<int> mains, twists;
         for (int c : js) if (sc.joints[c].parent == j && !corJ.count(c) && !has(c, "_end")) (has(c, "twist") ? twists : mains).push_back(c);
@@ -156,13 +174,25 @@ bool bindSkin(App& app, int mi) {
                 if (!keep.empty()) mains.swap(keep);
             }
         }
+        // the top of the spine owns the ribcage, not the shoulders: its bones out to the clavicles are left out
+        // (the clavicles take the shoulder tops, the spine below the chest)
+        if (g_chestNoClav && has(j, "spine")) {
+            std::vector<int> keep;
+            for (int c : mains) { std::string lc = nameOf(c); for (char& ch : lc) ch = (char)std::tolower((unsigned char)ch);
+                if (lc.find("clavicle") == std::string::npos && lc.find("shoulder") == std::string::npos) keep.push_back(c); }
+            if (!keep.empty()) mains.swap(keep);
+        }
         // end joints still end the bone (head_end, toe_end, finger tips)
         std::vector<int> ends;
         for (int c : js) if (sc.joints[c].parent == j && has(c, "_end")) ends.push_back(c);
         if (mains.empty() && !ends.empty()) mains = ends;
         bool any = false;
+        const bool isPelvis = [&] { std::string l = nameOf(j); for (char& ch : l) ch = (char)std::tolower((unsigned char)ch);
+            return (l.find("pelvis") != std::string::npos || l.find("hips") != std::string::npos) && l.find("twist") == std::string::npos; }();
         for (int c : mains) {
-            const Vec3 e = jointWorld(app, sc.joints[c].node);
+            Vec3 e = jointWorld(app, sc.joints[c].node);
+            // the pelvis's bones to the thighs stop part way: the hip sockets and the tops of the legs are the thighs'
+            if (isPelvis) e = a + (e - a) * g_pelvisReach;
             const Vec3 d = e - a;
             const float L2 = dot(d, d);
             // twist joints lying along this bone: the bone is cut into slices, one per joint
@@ -185,7 +215,9 @@ bool bindSkin(App& app, int mi) {
                     const Vec3 p = jointWorld(app, sc.joints[along[q].second].node);
                     segs.push_back({ along[q].second, from, p }); from = p; segDone.insert(along[q].second);
                 }
-                segs.push_back({ j, from, e });
+                // the slice at the knee / elbow: the last twist joint's (Unreal-style rigs - Jigsaw, the Rig
+                // builder's - weight the bone itself nowhere: its twists, its children, carry all of it)
+                segs.push_back({ g_twistKeepsEnd ? along.back().second : j, from, e });
             } else {
                 int owner = j; Vec3 from = a;
                 for (auto& [u, t] : along) { const Vec3 p = jointWorld(app, sc.joints[t].node); segs.push_back({ owner, from, p }); owner = t; from = p; segDone.insert(t); }
@@ -436,6 +468,30 @@ bool bindSkin(App& app, int mi) {
             const float f = holder ? 0.85f * (1 - d / r) : 0.45f * (1 - d / r) * (1 - d / r);
             for (auto& p : Wd[v]) p.second *= (1 - f);
             Wd[v].push_back({ cj, f });
+        }
+    }
+    // correctives that came with the skeleton (a file's _cor joints, not built here): a soft patch of skin around
+    // each, sized by how far it sits from the joint it rides on (they sit on the skin next to the joint they
+    // help - hip front / back, knee, pecs, delts, elbow, wrist). They're what lets a hand-rigged pelvis or
+    // shoulder keep its shape, so a rebind keeps that working.
+    {
+        std::set<int> known;
+        for (const RigCorrective& cr : g_correctives) known.insert(cr.node);
+        for (int cj : corJ) {
+            if (known.count(sc.joints[cj].node)) continue;
+            const int pj = sc.joints[cj].parent;
+            if (pj < 0 || !jsSet.count(pj)) continue;
+            const Vec3 c = jointWorld(app, sc.joints[cj].node);
+            const float d0 = length(c - jointWorld(app, sc.joints[pj].node));
+            const float r = std::clamp(g_corRadius * d0, 0.01f, 0.25f);
+            for (int v = 0; v < nW; v++) {
+                const float d = length(wp[firstV[v]] - c);
+                if (d >= r) continue;
+                const float t = 1 - d / r;
+                const float f = g_corShare * t * t;
+                for (auto& p : Wd[v]) p.second *= (1 - f);
+                Wd[v].push_back({ cj, f });
+            }
         }
     }
     // the bones this mesh uses: joints in order (only those that end up with weight)
@@ -2714,11 +2770,21 @@ bool rigViewport(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& cam,
                 const Mat4 dr = rotOnly(nw) * inverse(rotOnly(w0));
                 std::set<int> picked(g_rigMulti.begin(), g_rigMulti.end());
                 picked.insert(g_rig.sel);
-                for (int m : g_rigMulti) {
+                // parents before children: a picked finger chain curls joint by joint, each turn adding to the
+                // ones above it (Maya: rotate several joints of a finger at once)
+                auto depth = [&](int i) { int d = 0; for (int p = g_rig.controls[i].parent; p >= 0 && p < (int)g_rig.controls.size() && d < 256; p = g_rig.controls[p].parent) d++; return d; };
+                std::vector<int> order(g_rigMulti.begin(), g_rigMulti.end());
+                std::stable_sort(order.begin(), order.end(), [&](int a2, int b2) {
+                    const bool va = a2 >= 0 && a2 < (int)g_rig.controls.size(), vb = b2 >= 0 && b2 < (int)g_rig.controls.size();
+                    return va && vb ? depth(a2) < depth(b2) : va; });
+                for (int m : order) {
                     if (m == g_rig.sel || m < 0 || m >= (int)g_rig.controls.size()) continue;
-                    bool under = false;   // a picked parent already carries it
-                    for (int p = g_rig.controls[m].parent; p >= 0 && p < (int)g_rig.controls.size(); p = g_rig.controls[p].parent) if (picked.count(p)) { under = true; break; }
-                    if (under) continue;
+                    // a move: a picked parent already carries it. A turn: every picked control turns (curls)
+                    if (app.gizmoOp != 1) {
+                        bool under = false;
+                        for (int p = g_rig.controls[m].parent; p >= 0 && p < (int)g_rig.controls.size(); p = g_rig.controls[p].parent) if (picked.count(p)) { under = true; break; }
+                        if (under) continue;
+                    }
                     Mat4 wm = g_ctrlWorld[m];
                     if (app.gizmoOp == 1) {
                         const Vec3 pm = wm.translation();
