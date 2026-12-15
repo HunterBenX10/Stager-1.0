@@ -9,7 +9,7 @@ static bool g_rbCorrectives = true;
 static bool g_rbKeepWeights = true;
 static int g_rbCtrlStyle = 0;
 static bool g_rbClothCopy = true;
-static bool g_rbRebindFile = true;   // its own skeleton: Rebuild rig rebinds the skin (heat map, clothes copy the body)   // clothes / hair / eyes copy the body's weights   // controls: 0 the Rig builder's, 1 Quick auto-rig's (on the joints built from the guides)   // Rebuild rig keeps painted weights (by joint name)
+static bool g_rbRebindFile = false;   // its own skeleton: Rebuild rig rebinds the skin (heat map, clothes copy the body)   // clothes / hair / eyes copy the body's weights   // controls: 0 the Rig builder's, 1 Quick auto-rig's (on the joints built from the guides)   // Rebuild rig keeps painted weights (by joint name)
 static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, chest, back) to a new skeleton
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
@@ -1873,6 +1873,18 @@ static void rbBuild(App& app) {
     app.message = b;
     if (!fileSkel) rbApplyTemplate(app, owner);
     if (fileSkel && g_rbRebindFile) rebindCharacter(app, owner);
+    else if (fileSkel) {
+        // the file's skin stays exactly as it is; only meshes that have none yet (clothes added later) copy the body's
+        const int body = characterBodyMesh(app, owner);
+        int added = 0;
+        if (body >= 0 && sc.meshes[body].skinned)
+            for (int i = 0; i < (int)sc.meshes.size(); i++) {
+                const Mesh& m = sc.meshes[i];
+                if (i == body || m.deleted || m.prop || m.skinned || m.role != 0 || std::max(0, m.owner) != owner) continue;
+                if (copySkinFromMesh(app, i, body)) added++;
+            }
+        if (added) app.message += "\n" + std::to_string(added) + " unskinned mesh(es) copied the body's weights.";
+    }
     if (g_rbCtrlStyle == 1 && owner == 0) {
         const std::string built = app.message;
         quickAutoRigOnBuilt(app);
@@ -2268,7 +2280,7 @@ void rigBuilderPanel(App& app) {
     // what the build does: sensible defaults, folded away
     if (subFold("Build options", false)) {
     if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);
-    if (fileMode) { lCheckbox("Rebind skin", &g_rbRebindFile); helpMarker("On: Rebuild rig binds the body to this skeleton with the heat map, then the clothes, hair and eyes copy the body.\nOff: the file's own skin is kept (and any weights you painted on it)."); }
+    if (fileMode) { lCheckbox("Rebind skin", &g_rbRebindFile); helpMarker("Off (default): the file's own skin is kept exactly as it is (and any weights you painted on it); only meshes with no skin yet copy the body's.\nOn: Build rig redoes the weights - the body bound with the heat map, the clothes, hair and eyes copying the body."); }
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Keep painted weights", &g_rbKeepWeights); helpMarker("Rebuild rig gives each mesh its painted weights back, joint by joint name. New joints (new correctives) keep the share the fresh bind gives them."); }
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Clothes copy the body", &g_rbClothCopy); helpMarker("The body (a mesh called Body, else the biggest) is bound with the heat map; clothes, hair and eyes then take the weights of the body under them, so they move exactly with the skin (Maya: Copy Skin Weights)."); }
     if (!fileMode) lCheckbox("Corrective joints", &g_rbCorrectives);
