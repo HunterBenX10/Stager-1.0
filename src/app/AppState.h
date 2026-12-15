@@ -26,6 +26,13 @@ struct ExportJob {
     int rtDone = 0, rtTarget = 0;
     bool rtFrame = false;                         // a frame is in progress (posed, simulated)
     int rtChunk = 1;                              // samples per app frame, adapted to keep ~20 fps
+    // the camera the render looks through, fixed when it starts (the viewport stays free meanwhile)
+    int camUser = -1, camFile = -1;               // a saved camera / a camera from the file (-1: neither)
+    bool camCuts = false;                         // follow the timeline's camera cuts
+    bool camOrbitKeyed = false;                   // the perspective camera is animated (its keys drive it)
+    OrbitCamera camOrbit;                         // the perspective view as it was
+    bool camOrtho = false;
+    double stillTime = 0;
     std::chrono::steady_clock::time_point rtLast;
     int total() const { return count * std::max(1, loops); }
 };
@@ -83,6 +90,7 @@ struct App {
     bool exportAsk = true;
     int videoQuality = 1;           // MP4 bitrate: 0 standard, 1 high, 2 maximum
     int exportLoops = 1;            // repeat the range in the video (a walk cycle x 4)
+    int renderCam = -1;             // Render camera: -1 the current view, 0.. a saved camera, 1000 + i a camera from the file
     ExportJob job;
 
     std::string message;            // shown in a popup

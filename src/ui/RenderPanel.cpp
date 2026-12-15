@@ -43,6 +43,24 @@ void renderPanel(App& app) {
     ImGui::Spacing();
 
     if (beginSection("Output")) {
+        {
+            // Render camera: what renders look through (fixed when the render starts - the viewport stays free)
+            std::string cur = "Current view";
+            if (app.renderCam >= 1000 && app.renderCam - 1000 < (int)app.scene.cameras.size()) cur = app.scene.cameras[app.renderCam - 1000].name;
+            else if (app.renderCam >= 0 && app.renderCam < (int)app.userCameras.size()) cur = app.userCameras[app.renderCam].name;
+            else app.renderCam = -1;
+            if (lBeginCombo("Camera", cur.c_str())) {
+                if (ImGui::Selectable("Current view", app.renderCam < 0)) app.renderCam = -1;
+                for (int i = 0; i < (int)app.userCameras.size(); i++)
+                    if (ImGui::Selectable((app.userCameras[i].name + "##rc" + std::to_string(i)).c_str(), app.renderCam == i)) app.renderCam = i;
+                for (int i = 0; i < (int)app.scene.cameras.size(); i++)
+                    if (ImGui::Selectable((app.scene.cameras[i].name + "  (from file)##rf" + std::to_string(i)).c_str(), app.renderCam == 1000 + i)) app.renderCam = 1000 + i;
+                ImGui::EndCombo();
+            }
+            helpMarker("The camera renders look through. Current view: whatever the viewport looks through when you press Render "
+                       "(camera cuts included). Either way it's locked for the whole render - orbit or switch cameras meanwhile, "
+                       "the render isn't affected.");
+        }
         lCombo("Format", &app.outputFormat, formats, 3);
         helpMarker("MP4 (H.264) is encoded by Windows itself while rendering - no ffmpeg needed.\nPNG frames are lossless images for editing in other apps.");
         struct Res { const char* name; int w, h; };

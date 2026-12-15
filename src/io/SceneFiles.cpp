@@ -303,7 +303,7 @@ static bool writeScene(App& app, const std::string& path, const std::string& pac
                 app.exportW, app.exportH, app.exportStart, app.exportEnd, (int)app.exportHQ, app.outputFormat);
         fprintf(f, "opt.export.turntable=%d\nopt.export.seamless=%d\nopt.export.ask=%d\nopt.export.quality=%d\nopt.export.loops=%d\n",
                 (int)app.exportTurntable, (int)app.exportSeamless, (int)app.exportAsk, app.videoQuality, app.exportLoops);
-        fprintf(f, "opt.export.folder=%s\nopt.export.name=%s\n", app.exportFolder, app.exportName);
+        fprintf(f, "opt.export.folder=%s\nopt.export.name=%s\nopt.export.camera=%d\n", app.exportFolder, app.exportName, app.renderCam);
         rbWriteOptions(f);
     }
     App::UndoEntry e;
@@ -604,6 +604,7 @@ bool openScene(App& app, const std::string& path) {
         else if (k == "opt.export.quality") app.videoQuality = std::clamp(i, 0, 2);
         else if (k == "opt.export.loops") app.exportLoops = std::max(1, i);
         else if (k == "opt.export.folder") snprintf(app.exportFolder, sizeof(app.exportFolder), "%s", v.c_str());
+        else if (k == "opt.export.camera") app.renderCam = i;
         else if (k == "opt.export.name") snprintf(app.exportName, sizeof(app.exportName), "%s", v.c_str());
         else rbReadOption(k, v);
     }

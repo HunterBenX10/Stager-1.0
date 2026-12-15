@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Renders look through their own camera, like Marmoset: Render > Output > Camera picks it (Current view, a saved camera or one from the file). It's locked when the render starts - orbit, switch cameras or look around in the viewport meanwhile and the render isn't affected (camera keys and cuts still play). Saved with the scene.
+- While a render runs, a bar at the top of the viewport shows its progress with Cancel (or Esc).
+
 - Ray tracing starts faster: getting the textures ready for it (resizing them into the ray tracer's texture array) now runs on every CPU core with a much quicker loop.
 
 - The camera you're looking through no longer takes your clicks: its icon (which sat at your own eye and could land anywhere on screen) and frustum aren't drawn, and its row shows the "Viewing" tag without looking selected.

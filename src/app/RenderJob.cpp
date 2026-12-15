@@ -76,8 +76,49 @@ void overwritePrompt(App& app) {
     }
 }
 
+// The camera a render looks through, chosen when it starts: Render camera (Render panel), or - for "Current
+// view" - whatever the viewport looks through right then. Switching cameras / orbiting during the render
+// changes the viewport only.
+static void lockRenderCamera(App& app) {
+    ExportJob& j = app.job;
+    j.camUser = j.camFile = -1; j.camCuts = false;
+    j.camOrbit = app.orbit; j.camOrtho = app.orthoView;
+    j.stillTime = app.time;
+    const int rc = app.renderCam;
+    if (rc >= 1000 && rc - 1000 < (int)app.scene.cameras.size()) j.camFile = rc - 1000;
+    else if (rc >= 0 && rc < (int)app.userCameras.size()) j.camUser = rc;
+    else {
+        j.camCuts = app.useCuts && !app.cuts.empty();
+        if (app.activeCamera >= 0) j.camFile = app.activeCamera;
+        else if (app.viewCam >= 0) j.camUser = app.viewCam;
+    }
+    if (j.camUser >= 0 || j.camFile >= 0) j.camOrtho = false;
+    j.camOrbitKeyed = false;
+    for (const auto& kv : app.curves) if (kv.first.rfind("cam.", 0) == 0 && !kv.second.keys.empty()) { j.camOrbitKeyed = true; break; }
+}
+
+// That camera at time t (its keys and the cuts applied), without touching the viewport's own camera
+static CameraView jobCamera(App& app, float aspect, double t) {
+    ExportJob& j = app.job;
+    int vc = j.camUser, fc = j.camFile;
+    if (j.camCuts && !app.cuts.empty()) {
+        const int c = cutCameraAt(app, t);
+        if (c >= 1000) { fc = c - 1000; vc = -1; } else { fc = -1; vc = c; }
+    }
+    const int keepA = app.activeCamera; const OrbitCamera keepO = app.orbit; const bool keepOrtho = app.orthoView;
+    app.activeCamera = (fc >= 0 && fc < (int)app.scene.cameras.size()) ? fc : -1;
+    if (app.activeCamera < 0) {
+        if (vc >= 0 && vc < (int)app.userCameras.size()) { app.orbit = app.userCameras[vc].orbit; app.orthoView = false; }
+        else { app.orbit = j.camOrbitKeyed ? app.perspOrbit : j.camOrbit; app.orthoView = j.camOrtho; }
+    }
+    CameraView cv = buildCamera(app, aspect);
+    app.activeCamera = keepA; app.orbit = keepO; app.orthoView = keepOrtho;
+    return cv;
+}
+
 static void beginExport(App& app, bool singleFrame, const std::string& folder, const std::string& base) {
     ExportJob& j = app.job;
+    lockRenderCamera(app);
     j.active = true;
     j.rtFrame = false; j.rtDone = 0; j.rtTarget = 0; j.rtChunk = 1;
     j.index = 0;
@@ -198,7 +239,8 @@ void stepExport(App& app) {
             simulate(app, 1.0 / app.scene.fps, fi == 0);
             updateBounds(app);
         }
-        CameraView cam = buildCamera(app, (float)app.exportW / app.exportH);
+        const double camT = j.count > 1 ? (j.startFrame + fi) / app.scene.fps : j.stillTime;
+        CameraView cam = jobCamera(app, (float)app.exportW / app.exportH, camT);
         if (rtJob) {
             // Ray traced: add samples in slices of ~30 ms, then hand the window back - the image builds up over
             // several app frames instead of freezing Stager (and tripping Windows' GPU timeout on long renders).

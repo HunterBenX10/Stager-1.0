@@ -837,6 +837,27 @@ void viewportWindow(App& app) {
             dl->AddText(p, IM_COL32(255, 210, 120, 235), status.c_str());
         }
     }
+    // a render in progress: its progress and a Cancel (Esc) where you're looking - the render's camera is locked,
+    // so the view can move freely meanwhile
+    if (app.job.active) {
+        ExportJob& j = app.job;
+        char b[160];
+        if (j.rtTarget > 0 && j.total() == 1) snprintf(b, sizeof(b), "Rendering  %d / %d samples", j.rtDone, j.rtTarget);
+        else if (j.rtTarget > 0) snprintf(b, sizeof(b), "Rendering  frame %d / %d  (%d / %d samples)", j.index + 1, j.total(), j.rtDone, j.rtTarget);
+        else snprintf(b, sizeof(b), "Rendering  frame %d / %d", std::min(j.index + 1, j.total()), j.total());
+        const float dpi = ImGui::GetStyle().FontScaleDpi;
+        ImVec2 ts = ImGui::CalcTextSize(b);
+        const float bw = ImGui::CalcTextSize("Cancel (Esc)").x + 16 * dpi;
+        const float w = ts.x + bw + 30 * dpi, hgt = ts.y + 14 * dpi;
+        ImVec2 p0(origin.x + app.viewportW * 0.5f - w * 0.5f, origin.y + 12 * dpi);
+        dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + hgt), IM_COL32(20, 20, 24, 225), 6);
+        dl->AddText(ImVec2(p0.x + 10 * dpi, p0.y + 7 * dpi), IM_COL32(255, 210, 120, 255), b);
+        ImGui::SetCursorScreenPos(ImVec2(p0.x + w - bw - 6 * dpi, p0.y + 3 * dpi));
+        if (ImGui::Button("Cancel (Esc)##rendercancel", ImVec2(bw, hgt - 6 * dpi)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            j.active = false;
+            showToast(app, "Render cancelled");
+        }
+    }
     (void)&emptyStage;   // the splash screen (MainWindow) took over from the empty-stage card
     // lights moving with the camera / model: say so where you're looking, with the way to stop it
     {

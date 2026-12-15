@@ -214,6 +214,7 @@ void rigRemoveOwner(App& app, int owner);
 void bakeClipToRig(App& app, int owner);
 void pushView(App& app);
 void pullView(App& app);
+int cutCameraAt(const App& app, double t);   // the camera a cut picks at t: user camera index, or 1000 + file camera
 void setViewCam(App& app, int i, bool byHand = true);
 void computePose(App& app, double time, float turntableDegrees);
 void updateBounds(App& app);

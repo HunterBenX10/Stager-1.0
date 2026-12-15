@@ -229,7 +229,7 @@ void setViewCam(App& app, int i, bool byHand) {
     pullView(app);
 }
 
-static int cutCameraAt(const App& app, double t) {
+int cutCameraAt(const App& app, double t) {
     const int f = (int)std::floor(t * std::max(1.0, app.scene.fps) + 1e-4);
     int best = -100000, cam = -2;
     for (const App::Cut& c : app.cuts) if (c.frame <= f && c.frame > best) { best = c.frame; cam = c.cam; }
