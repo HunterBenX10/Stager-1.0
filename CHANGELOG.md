@@ -2,6 +2,10 @@
 
 ## 1.1 - 2026-12-06
 
+- **Simulate tab**: physics, cloth and colliders now have their own step (Stage, Model, UV, Shade, Rig, Animate, Simulate, Render). The Physics panel lives there, and colliders show when you open it.
+- **Body colliders like Unreal's Physics Asset**: characters from Quick rig or Rig builder get one capsule per body part (hips, belly, mid, chest, neck, head, upper arm, forearm, hand, thigh, shin, foot); there are no clavicle, finger or twist capsules. That's 18 instead of about 40. Each capsule is fitted to the skin it carries and sits just inside it instead of puffing out like padding, so cloth rests on the character's real shape.
+- Colliders are drawn in a soft, desaturated blue you can see through, with a light outline on each capsule so overlapping ones stay readable.
+
 - Pivots for every character and group: Pivot > Edit (D / Insert) now works on added characters (not only the first) and on groups too; Reset puts it back (a character's feet, a group's middle). Saved with the scene.
 - Picking anything in the Scene list or viewport lets go of a picked rig control (like Maya), so the gizmo, pivot editing and the timeline's keys follow what you just picked.
 

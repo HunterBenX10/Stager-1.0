@@ -168,7 +168,8 @@ void setWorkspacePanels(App& app, int w) {
     app.showLook = w == 0 || w == 5 || w == 4;          // Lighting: stage, shade, render
     app.showCamera = w == 0 || w == 2 || w == 4;        // Camera: stage, animate, render
     app.showExport = w == 4;                            // Render: the render step
-    app.showPhysics = w == 2 || w == 6;
+    app.showPhysics = w == 6;                           // Simulate: physics, cloth and colliders have their own step
+    if (w == 6) app.physics.settings.showColliders = true;
     app.showVisuals = false;
     app.showSequencer = app.showGraph = w == 2;
     app.showModeling = w == 1;

@@ -357,17 +357,29 @@ bool physicsOverlay(App& app, ImDrawList* dl, ImVec2 origin, const CameraView& c
         for (int k = 0; k <= N; k++) { float a = phi - al + (2 * al) * k / N; pts.push_back(ImVec2(c2.x + r2 * std::cos(a), c2.y + r2 * std::sin(a))); }
         dl->AddConvexPolyFilled(pts.data(), (int)pts.size(), col);
     };
+    auto hullLine = [&](ImVec2 c1, float r1, ImVec2 c2, float r2, ImU32 col, float th) {
+        float dx = c2.x - c1.x, dy = c2.y - c1.y, L = std::hypot(dx, dy);
+        if (L <= std::fabs(r1 - r2) + 0.5f) { dl->AddCircle(r1 >= r2 ? c1 : c2, std::max(r1, r2), col, 32, th); return; }
+        float phi = std::atan2(dy, dx), al = std::acos(std::clamp((r1 - r2) / L, -1.0f, 1.0f));
+        std::vector<ImVec2> pts;
+        const int N = 18;
+        for (int k = 0; k <= N; k++) { float a = phi + al + (2 * 3.14159265f - 2 * al) * k / N; pts.push_back(ImVec2(c1.x + r1 * std::cos(a), c1.y + r1 * std::sin(a))); }
+        for (int k = 0; k <= N; k++) { float a = phi - al + (2 * al) * k / N; pts.push_back(ImVec2(c2.x + r2 * std::cos(a), c2.y + r2 * std::sin(a))); }
+        dl->AddPolyline(pts.data(), (int)pts.size(), col, ImDrawFlags_Closed, th);
+    };
     for (int i : order) {
         const ViewCap& c = caps[i];
         bool sel = (c.kind == 0 && g_pe.body == c.index) || (c.kind == 1 && app.selKind == App::SelCollider && app.selIndex == c.index);
         if (c.off && !sel && !g_pe.editMode) continue;
-        ImVec4 col = c.kind == 0 ? ImVec4(0.35f, 0.65f, 1.0f, 1) : ImVec4(1.0f, 0.6f, 0.25f, 1);
+        // like Unreal's Physics Asset: a soft, desaturated fill you see the body through, and a clear light
+        // outline so each capsule reads on its own where they overlap
+        ImVec4 col = c.kind == 0 ? ImVec4(0.55f, 0.62f, 0.86f, 1) : ImVec4(0.95f, 0.66f, 0.40f, 1);
         if (c.off) col = ImVec4(0.5f, 0.5f, 0.55f, 1);
-        if (sel) col = ImVec4(1.0f, 0.9f, 0.3f, 1);
-        float a = (i == hover ? 0.42f : 0.22f) * (c.off ? 0.6f : 1.0f);
-        // two layers: the body, and a brighter core (reads as a rounded volume, no outline)
+        if (sel) col = ImVec4(1.0f, 0.88f, 0.45f, 1);
+        const float a = (i == hover || sel ? 0.42f : 0.26f) * (c.off ? 0.5f : 1.0f);
         hull(scr[i].a, scr[i].ra, scr[i].b, scr[i].rb, ImGui::ColorConvertFloat4ToU32(ImVec4(col.x, col.y, col.z, a)));
-        hull(scr[i].a, scr[i].ra * 0.55f, scr[i].b, scr[i].rb * 0.55f, ImGui::ColorConvertFloat4ToU32(ImVec4(std::min(1.0f, col.x + 0.25f), std::min(1.0f, col.y + 0.25f), std::min(1.0f, col.z + 0.25f), a * 0.6f)));
+        hullLine(scr[i].a, scr[i].ra, scr[i].b, scr[i].rb, ImGui::ColorConvertFloat4ToU32(ImVec4(std::min(1.0f, col.x + 0.3f), std::min(1.0f, col.y + 0.3f), std::min(1.0f, col.z + 0.25f), c.off ? 0.35f : 0.85f)),
+                 (i == hover || sel ? 2.0f : 1.2f) * ImGui::GetStyle().FontScaleDpi);
     }
     bool used = false;
     // live ragdoll: Ctrl + drag grabs the nearest body point and pulls it

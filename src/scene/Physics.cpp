@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstring>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -237,6 +238,123 @@ static bool helperJoint(const std::string& name) {
     return false;
 }
 
+// Fitted bodies, like Unreal's Physics Asset: one capsule per main body part - hips, up to three spine
+// pieces (belly, mid, chest) and the neck lying across the body, the head, and upper arm, forearm, hand,
+// thigh, shin and foot on each side. Each is fitted to the skin it carries: centred on it, as long as it runs
+// along the part (8th to 92nd percentile) and as thick as the median distance of the skin from its axis.
+// Its ends ride on the part's joint, so it follows the animation. Returns false when there's no hips / spine.
+float g_bodyFit = 0.25f;   // how thick a fitted body is: this share of its skin lies within it (lower: inside the skin)
+static bool buildSimpleBodies(const Scene& scene, const std::vector<Mat4>& pose, const std::vector<int>& springOf,
+                              const std::vector<char>& clothMesh, std::vector<Capsule>& out) {
+    const int J = (int)scene.joints.size();
+    std::vector<std::string> role(J);
+    for (int j = 0; j < J; j++) role[j] = scene.joints[j].owner < 0 ? std::string() : canonicalJointName(scene.joints[j].name);
+    auto P = [&](int j) { return pose[scene.joints[j].node].translation(); };
+    auto depth = [&](int j) { int d = 0; for (int k = scene.joints[j].parent; k >= 0 && d < 512; k = scene.joints[k].parent) d++; return d; };
+    std::set<int> owners;
+    for (int j = 0; j < J; j++) if (!role[j].empty()) owners.insert(scene.joints[j].owner);
+    bool any = false;
+    for (int owner : owners) {
+        auto find = [&](const std::string& r) { int best = -1; for (int j = 0; j < J; j++) if (scene.joints[j].owner == owner && role[j] == r && (best < 0 || depth(j) < depth(best))) best = j; return best; };
+        const int hips = find("hips");
+        std::vector<int> spine;
+        for (int j = 0; j < J; j++) if (scene.joints[j].owner == owner && role[j] == "spine") spine.push_back(j);
+        if (hips < 0 || spine.empty()) continue;
+        std::sort(spine.begin(), spine.end(), [&](int a, int b) { return depth(a) < depth(b); });
+        const int neck = find("neck"), head = find("head");
+        struct Body { int frame; Vec3 axis; std::vector<Vec3> pts; std::string role; };
+        std::vector<Body> bodies;
+        std::map<int, int> bodyOf;   // joint -> body
+        // across the body: left minus right (thighs, else upper arms), else the hips' own X
+        Vec3 across(1, 0, 0);
+        { const int tl = find("thigh_l"), tr = find("thigh_r"), ul = find("upperarm_l"), ur = find("upperarm_r");
+          if (tl >= 0 && tr >= 0 && length(P(tl) - P(tr)) > 1e-4f) across = normalize(P(tl) - P(tr));
+          else if (ul >= 0 && ur >= 0 && length(P(ul) - P(ur)) > 1e-4f) across = normalize(P(ul) - P(ur)); }
+        auto add = [&](int frame, const Vec3& axis, const char* r) { bodies.push_back({ frame, axis, {}, r }); return (int)bodies.size() - 1; };
+        bodyOf[hips] = add(hips, across, "hips");
+        // the spine in at most three pieces: each piece takes the joints nearest it
+        const int nS = (int)spine.size(), pieces = std::min(3, nS);
+        std::vector<int> pieceBody(pieces);
+        for (int k = 0; k < pieces; k++) pieceBody[k] = add(spine[std::min(nS - 1, (k * nS) / pieces)], across, "spine");
+        for (int k = 0; k < nS; k++) bodyOf[spine[k]] = pieceBody[std::min(pieces - 1, (k * pieces) / nS)];
+        auto axisTo = [&](int a, int b) { Vec3 d = b >= 0 ? P(b) - P(a) : Vec3(0, 1, 0); return length(d) > 1e-5f ? normalize(d) : Vec3(0, 1, 0); };
+        if (neck >= 0) bodyOf[neck] = add(neck, axisTo(neck, head), "neck");
+        if (head >= 0) bodyOf[head] = add(head, neck >= 0 ? axisTo(neck, head) : Vec3(0, 1, 0), "head");
+        for (const char* sd : { "l", "r" }) {
+            const std::string S = sd;
+            const int ua = find("upperarm_" + S), fa = find("forearm_" + S), ha = find("hand_" + S);
+            const int th = find("thigh_" + S), ca = find("calf_" + S), ft = find("foot_" + S), to = find("toe_" + S);
+            int fin = find("middle1_" + S); if (fin < 0) fin = find("index1_" + S);
+            if (ua >= 0) bodyOf[ua] = add(ua, axisTo(ua, fa), "arm");
+            if (fa >= 0) bodyOf[fa] = add(fa, axisTo(fa, ha), "arm");
+            if (ha >= 0) bodyOf[ha] = add(ha, axisTo(ha, fin), "hand");
+            if (th >= 0) bodyOf[th] = add(th, axisTo(th, ca), "leg");
+            if (ca >= 0) bodyOf[ca] = add(ca, axisTo(ca, ft), "leg");
+            if (ft >= 0) bodyOf[ft] = add(ft, axisTo(ft, to), "foot");
+        }
+        // which body a joint's skin belongs to: its own, else the nearest joint above it that has one
+        // (twists, correctives, fingers and toes go to their part; clavicles' skin to none - like Unreal)
+        std::vector<int> jb(J, -1);
+        for (int j = 0; j < J; j++) {
+            if (scene.joints[j].owner != owner) continue;
+            if (role[j].rfind("clavicle", 0) == 0) continue;
+            for (int k = j; k >= 0; k = scene.joints[k].parent) {
+                auto it = bodyOf.find(k);
+                if (it != bodyOf.end()) { jb[j] = it->second; break; }
+                if (role[k].rfind("clavicle", 0) == 0) break;
+            }
+        }
+        std::unordered_map<int, int> jointOfNode;
+        for (int j = 0; j < J; j++) jointOfNode[scene.joints[j].node] = j;
+        std::vector<Mat4> pal;
+        size_t total = 0;
+        for (size_t mi = 0; mi < scene.meshes.size(); mi++) if (scene.meshes[mi].skinned) total += scene.meshes[mi].vertices.size();
+        const size_t stride = std::max<size_t>(1, total / 40000);
+        for (size_t mi = 0; mi < scene.meshes.size(); mi++) {
+            const Mesh& mesh = scene.meshes[mi];
+            if (!mesh.skinned || !mesh.visible || mesh.deleted || (mi < clothMesh.size() && clothMesh[mi])) continue;
+            meshPalette(mesh, pose, pal);
+            for (size_t v = 0; v < mesh.vertices.size(); v += stride) {
+                const Vertex& vx = mesh.vertices[v];
+                int best = 0;
+                for (int k = 1; k < 4; k++) if (vx.weights[k] > vx.weights[best]) best = k;
+                if (vx.bones[best] >= mesh.boneNodes.size()) continue;
+                auto it = jointOfNode.find(mesh.boneNodes[vx.bones[best]]);
+                if (it == jointOfNode.end() || scene.joints[it->second].owner != owner) continue;
+                const int b = jb[it->second];
+                if (b < 0 || (it->second < (int)springOf.size() && springOf[it->second] >= 0)) continue;
+                bodies[b].pts.push_back(skinPoint(vx, pal));
+            }
+        }
+        auto pct = [](std::vector<float> v, float q) { if (v.empty()) return 0.0f; size_t k = std::min(v.size() - 1, (size_t)(q * v.size())); std::nth_element(v.begin(), v.begin() + k, v.end()); return v[k]; };
+        for (Body& bd : bodies) {
+            if (bd.pts.size() < 12) continue;
+            Vec3 c(0, 0, 0);
+            for (const Vec3& p : bd.pts) c += p;
+            c = c * (1.0f / bd.pts.size());
+            const Vec3 d = bd.axis;
+            std::vector<float> t, q;
+            t.reserve(bd.pts.size()); q.reserve(bd.pts.size());
+            for (const Vec3& p : bd.pts) { const float tt = dot(p - c, d); t.push_back(tt); q.push_back(length(p - c - d * tt)); }
+            // the hand and foot are flatter than round: a slimmer fit keeps them inside the fingers / sole
+            const float r = pct(q, (bd.role == "hand" || bd.role == "foot" ? 0.8f : 1.0f) * g_bodyFit);
+            if (r < 1e-4f) continue;
+            float lo = pct(t, 0.08f) + r, hi = pct(t, 0.92f) - r;
+            if (lo > hi) lo = hi = (lo + hi) * 0.5f;
+            const Vec3 A = c + d * lo, B = c + d * hi;
+            const Mat4 inv = inverse(pose[scene.joints[bd.frame].node]);
+            Capsule cap;
+            cap.jointA = bd.frame; cap.jointB = -1; cap.frame = bd.frame;
+            cap.la = inv.transformPoint(A); cap.lb = inv.transformPoint(B);
+            cap.radius = r;
+            cap.a = A; cap.b = B;
+            out.push_back(cap);
+            any = true;
+        }
+    }
+    return any;
+}
+
 void Physics::buildColliders(const Scene& scene, const std::vector<Mat4>& pose) {
     m_capsules.clear();
     for (const Scene::Sphere& s : scene.demoColliders) {
@@ -247,6 +365,12 @@ void Physics::buildColliders(const Scene& scene, const std::vector<Mat4>& pose) 
     }
     const size_t J = scene.joints.size();
     if (!settings.bodyColliders || J == 0 || scene.meshes.empty()) return;
+    {
+        std::vector<char> cm(scene.meshes.size(), 0);
+        for (size_t mi = 0; mi < scene.meshes.size() && mi < clothMeshes.size(); mi++) cm[mi] = clothMeshes[mi].enabled ? 1 : 0;
+        if (buildSimpleBodies(scene, pose, m_springOfJoint, cm, m_capsules)) { applyBodyEdits(); return; }
+    }
+    // no hips / spine found by name: one capsule per main bone (the older, finer set)
 
     // Main joints only: a helper's skin goes to the nearest main joint above it
     // fingers count as helpers too: their skin goes to the hand (they barely move the cloth)
@@ -511,8 +635,13 @@ void Physics::updateTargets(const Scene& scene, const std::vector<Mat4>& pose) {
     for (size_t j = 0; j < scene.joints.size(); j++) m_animCur[j] = pose[scene.joints[j].node].translation();
     for (Capsule& c : m_capsules) {
         if (c.jointA < 0) continue;
-        c.a = m_animCur[c.jointA];
-        c.b = c.jointB >= 0 ? m_animCur[c.jointB] : c.a;
+        if (c.frame >= 0 && c.frame < (int)scene.joints.size()) {
+            const Mat4& F = pose[scene.joints[c.frame].node];
+            c.a = F.transformPoint(c.la); c.b = F.transformPoint(c.lb);
+        } else {
+            c.a = m_animCur[c.jointA];
+            c.b = c.jointB >= 0 ? m_animCur[c.jointB] : c.a;
+        }
         if (c.extA != 0 || c.extB != 0) {
             Vec3 ax = c.b - c.a; float l = length(ax);
             Vec3 d = l > 1e-6f ? ax * (1.0f / l) : Vec3(0, 1, 0);

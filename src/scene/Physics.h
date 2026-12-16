@@ -65,6 +65,8 @@ struct PhysicsSettings {
 
 struct Capsule {
     int jointA = -1, jointB = -1;   // joint indices (B = -1: a sphere at A)
+    int frame = -1;                 // >= 0: a fitted body - its ends la / lb ride on this joint (see buildSimpleBodies)
+    Vec3 la, lb;
     float radius = 0.05f;
     float scale = 1.0f, extA = 0.0f, extB = 0.0f;   // edits (Physics edit mode): radius x, ends pushed out (m)
     bool off = false;
