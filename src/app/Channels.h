@@ -20,6 +20,7 @@ std::string selChanObject(const App& app);
 std::vector<ChanInfo> objectChannels(const std::string& obj);
 std::string chanLabel(const std::string& id);
 float unwrapNear(float v, float ref);
+void eulerFilter(float rot[3], const float ref[3], int order);   // Maya's Euler filter: the solution nearest ref
 double keyFrameTime(const App& app, double t);
 void updateKeyRange(App& app);
 void setKey(App& app, const std::string& id, double t);

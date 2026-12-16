@@ -9,7 +9,8 @@
 
 static void rigControlsPanel(App& app);
 struct RigSpineIK;
-static void spineSwitch(App& app, const RigSpineIK& sp, bool toFK);
+static void spineSwitch(App& app, const RigSpineIK& sp, bool toFK, bool match);
+static void spineMatch(App& app, const RigSpineIK& sp, bool fkSet);
 static void correctivesPanel(App& app, int pickedNode);
 static void addControlPanel(App& app);
 static void quickAutoRigPanel(App& app);
@@ -27,6 +28,8 @@ static int continuingChild(const Scene& sc, const std::vector<Mat4>& W, int node
 static int g_bindSmooth = 8;      // passes of smoothing over the surface
 static bool g_bindHeat = true;    // heat map (Blender's automatic weights / bone heat): weights spread over the surface
 static int g_bindOneJoint = -1;
+static bool g_matchOnSwitch = false;   // IK / FK switches snap the set switched to onto the pose (else each set keeps its own)
+static float g_pelvisFade = 0.6f, g_pelvisTo2 = 1.0f;   // where the pelvis weight starts fading out above the hips (x the first spine joint's height)
 static float g_corRadius = 2.6f, g_corShare = 0.55f;
 static bool g_twistKeepsEnd = true;
 static bool g_chestNoClav = false;
@@ -450,6 +453,36 @@ bool bindSkin(App& app, int mi) {
                 nx[v] = std::move(w);
             }
             Wd.swap(nx);
+        }
+    }
+    // the pelvis stops at the waist: above the first spine joint its weight fades out (to that spine joint) by the
+    // second, so moving the hips doesn't drag the belly and lower back with them
+    if (g_pelvisFade > 0) {
+        auto lname = [&](int node) { std::string l = sc.nodeNames[node]; for (char& ch : l) ch = (char)std::tolower((unsigned char)ch); return l; };
+        int pj = -1;
+        for (int j : js) { const std::string l = lname(sc.joints[j].node); if ((l.find("pelvis") != std::string::npos || l.find("hips") != std::string::npos) && l.find("twist") == std::string::npos && l.find("_cor") == std::string::npos) { pj = j; break; } }
+        int s1 = -1, s2 = -1;
+        if (pj >= 0) for (int j : js) if (sc.joints[j].parent == pj && lname(sc.joints[j].node).find("spine") != std::string::npos) s1 = j;
+        if (s1 >= 0) for (int j : js) if (sc.joints[j].parent == s1 && lname(sc.joints[j].node).find("spine") != std::string::npos) s2 = j;
+        if (s1 >= 0) {
+            const Vec3 pp = jointWorld(app, sc.joints[pj].node), p1 = jointWorld(app, sc.joints[s1].node);
+            const Vec3 p2 = s2 >= 0 ? jointWorld(app, sc.joints[s2].node) : p1 + (p1 - pp);
+            const Vec3 up = normalize(p1 - pp);
+            const float h0 = dot(p1 - pp, up) * g_pelvisFade, h1 = std::max(h0 + 1e-4f, dot(p2 - pp, up));
+            for (int v = 0; v < nW; v++) {
+                const float t = dot(wp[firstV[v]] - pp, up);
+                if (t <= h0) continue;
+                const float u = std::clamp((t - h0) / (h1 - h0), 0.0f, 1.0f);
+                const float keep = 1 - u * u * (3 - 2 * u);
+                float moved = 0;
+                for (auto& q : Wd[v]) if (q.first == pj) { moved = q.second * (1 - keep); q.second *= keep; break; }
+                if (moved <= 0) continue;
+                // to the spine joints around that height: the first near the waist, the second higher up
+                const float to2 = s2 >= 0 ? u * g_pelvisTo2 : 0.0f;
+                auto give = [&](int jj, float w) { if (jj < 0 || w <= 0) return; for (auto& r2 : Wd[v]) if (r2.first == jj) { r2.second += w; return; } Wd[v].push_back({ jj, w }); };
+                give(s1, moved * (1 - to2));
+                give(s2, moved * to2);
+            }
         }
     }
     // 3. correctives: a share around each _cor joint, taken from what's there
@@ -3523,6 +3556,27 @@ void rigControlProperties(App& app) {
             }
         } } lookSync{ app, i, c, lk, cBefore, lkBefore };
     if (!attrOthers(i).empty()) ImGui::TextDisabled("%d controls picked: changes apply to all of them", (int)attrOthers(i).size() + 1);
+    // Transform, like Maya's Channel Box: the control's own move / turn / scale (0 at the bind pose, thanks to its
+    // offset group), in its rotate order. Typing or dragging poses it; Auto key keys what changed.
+    {
+        const std::string obj = "ctrl:" + std::to_string(i);
+        const int ro = chanRotOrder(obj);
+        float trs[9]; matrixTRS(c.local, trs, ro);
+        static const float z3[3] = { 0, 0, 0 }, o3[3] = { 1, 1, 1 };
+        int which = -1;
+        if (lDragFloat3R("Translate", trs, z3, 0.002f, -1000.0f, 1000.0f, "%.3f")) which = 0;
+        if (lDragFloat3R("Rotate", trs + 3, z3, 0.5f, -36000.0f, 36000.0f, "%.1f")) which = 1;
+        if (lDragFloat3R("Scale", trs + 6, o3, 0.01f, 0.001f, 100.0f, "%.3f")) which = 2;
+        if (which >= 0) {
+            c.local = trsMatrix(trs, ro);
+            rigControlWorlds();
+            app.timeJumped = true;
+            if (app.autoKey) {
+                static const char* nm[9] = { "tx", "ty", "tz", "rx", "ry", "rz", "sx", "sy", "sz" };
+                for (int q = 0; q < 3; q++) setKey(app, obj + "." + nm[which * 3 + q], app.time);
+            }
+        }
+    }
     // the look (shape, size, colour...) folded: the attributes you animate come first
     if (subFold("Look", false)) {
     const char* shapes[] = { "Circle", "Square", "Box", "Sphere", "Arrows", "Diamond", "Cross", "Target", "Dashed circle", "Curve (drawn)", "Arrow", "Custom (CVs)" };
@@ -3552,7 +3606,7 @@ void rigControlProperties(App& app) {
         if (g_editShape) ImGui::PopStyleColor();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Move / rotate / scale the control's drawing with the gizmo (W E R).\nIts pivot, orientation and the joint don't move.");
     }
-    if (ImGui::TreeNodeEx("Shape transform", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+    if (ImGui::TreeNodeEx("Shape transform (move / turn / size the drawing)", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen)) {
         static const float z3[3] = { 0, 0, 0 }, o3[3] = { 1, 1, 1 };
         lDragFloat3R("Shape turn", lk.rot, z3, 0.5f, -360.0f, 360.0f, "%.0f");
         lDragFloat3R("Shape scale", lk.scl, o3, 0.01f, 0.05f, 20.0f, "%.2f");
@@ -3626,20 +3680,43 @@ void rigControlProperties(App& app) {
             if (on) ImGui::PopStyleColor();
             return hit;
         };
-        // the set not in use hides, so the selection moves to the matching control of the other set
+        // the set not in use hides, so the selection moves to the matching control of the other set. Like a Maya
+        // rig, each set keeps its own pose and keys: switching only changes which one drives (Match, below, or
+        // "Match when switching" snaps the other set onto the pose)
+        auto setMode = [&](int k, float v) {
+            const bool keyed = app.autoKey || objectHasKeys(app, "ctrl:" + std::to_string(k));
+            rx(k).ikfk = v; if (keyed) setKey(app, "ctrl:" + std::to_string(k) + ".ikfk", app.time);
+        };
         if (modeBtn("FK", !isIK) && isIK) {
-            rbMatchFKtoIK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time);
-            for (int o : ikOthers) if (rx(o).ikfk >= 0.5f) { rbMatchFKtoIK(app, o); keyIK(o, "ikfk"); }
+            if (g_matchOnSwitch) { rbMatchFKtoIK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); }
+            else setMode(ik, 0.0f);
+            for (int o : ikOthers) if (rx(o).ikfk >= 0.5f) { if (g_matchOnSwitch) { rbMatchFKtoIK(app, o); keyIK(o, "ikfk"); } else setMode(o, 0.0f); }
             if ((i == ik || i == g_rig.controls[ik].pole) && kx.fk[2] >= 0) g_rig.sel = kx.fk[2];
+            app.timeJumped = true;
         }
         ImGui::SameLine();
         if (modeBtn("IK", isIK) && !isIK) {
-            rbMatchIKtoFK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time);
-            for (int o : ikOthers) if (rx(o).ikfk < 0.5f) { rbMatchIKtoFK(app, o); keyIK(o, "ikfk"); }
+            if (g_matchOnSwitch) { rbMatchIKtoFK(app, ik); if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); }
+            else setMode(ik, 1.0f);
+            for (int o : ikOthers) if (rx(o).ikfk < 0.5f) { if (g_matchOnSwitch) { rbMatchIKtoFK(app, o); keyIK(o, "ikfk"); } else setMode(o, 1.0f); }
             if (i != ik && x.kind != 9) g_rig.sel = ik;
+            app.timeJumped = true;
         }
         g_labelPending = false;
-        helpMarker("Switching keeps the pose; the other set's controls hide.");
+        helpMarker("Each set keeps its own pose and keys, like a Maya rig - switching only changes which one drives.\nMatch snaps the hidden set onto the pose you see (keyed when animated or Auto key is on).");
+        // Match: the hidden set takes the pose you see, the mode stays as it is
+        if (ImGui::Button(isIK ? "Match FK to this pose" : "Match IK to this pose", ImVec2(-FLT_MIN, 0))) {
+            auto matchOnly = [&](int k) {
+                const float keep = rx(k).ikfk;
+                if (keep >= 0.5f) rbMatchFKtoIK(app, k); else rbMatchIKtoFK(app, k);
+                rx(k).ikfk = keep;
+                if (app.autoKey || objectHasKeys(app, "ctrl:" + std::to_string(k))) setKey(app, "ctrl:" + std::to_string(k) + ".ikfk", app.time);
+            };
+            matchOnly(ik);
+            for (int o : ikOthers) matchOnly(o);
+            app.timeJumped = true;
+        }
+        lCheckbox("Match when switching", &g_matchOnSwitch);
         if (lSliderFloat("IK / FK blend", &kx.ikfk, 0.0f, 1.0f, kx.ikfk >= 0.999f ? "IK" : kx.ikfk <= 0.001f ? "FK" : "%.2f")) { app.timeJumped = true; if (app.autoKey) setKey(app, "ctrl:" + std::to_string(ik) + ".ikfk", app.time); for (int o : ikOthers) { rx(o).ikfk = kx.ikfk; keyIK(o, "ikfk"); } }
         {
             RigLook& il = rigLook(ik);
@@ -3682,11 +3759,13 @@ void rigControlProperties(App& app) {
                 if (b) ImGui::SameLine();
                 const bool on = mode == b;
                 if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_SliderGrab]);
-                if (ImGui::Button(b == 0 ? "IK##spine" : "FK##spine", ImVec2(bw, 0)) && !on) spineSwitch(app, sp, b == 1);
+                if (ImGui::Button(b == 0 ? "IK##spine" : "FK##spine", ImVec2(bw, 0)) && !on) spineSwitch(app, sp, b == 1, g_matchOnSwitch);
                 if (on) ImGui::PopStyleColor();
             }
             g_labelPending = false;
-            helpMarker("IK: hips, mid and chest bend the spine as a curve. FK: a circle per spine joint turns it joint by joint.\nOnly the set in use shows; switching matches the other set to the pose (and keys it when the spine's animated or Auto key is on).");
+            helpMarker("IK: hips, mid and chest bend the spine as a curve. FK: a circle per spine joint turns it joint by joint.\nEach set keeps its own pose and keys - switching only changes which drives. Match snaps the hidden set onto the pose you see.");
+            if (ImGui::Button(mode == 0 ? "Match FK to this pose##spm" : "Match IK to this pose##spm", ImVec2(-FLT_MIN, 0))) spineMatch(app, sp, mode == 0);
+            lCheckbox("Match when switching##sp", &g_matchOnSwitch);
         } else { leftLabel("Spine"); ImGui::TextDisabled("IK (Rebuild with Spine controls: IK / FK switch)"); g_labelPending = false; }
         bool st = sl.spare2[1] < 0.5f;
         if (mode == 0 && lCheckbox("Spine stretch", &st)) { sl.spare2[1] = st ? 0.0f : 1.0f; app.timeJumped = true; }
@@ -4122,21 +4201,23 @@ static void mirrorCVs(int i) {
 // The spine's IK / FK switch (on the COG), matched like the arms': to FK, each FK circle takes the turn its joint
 // has now; to IK, the chest goes where the top spine joint is and the mid back to the middle. Keyed when the
 // spine is animated or Auto key is on.
-static void spineSwitch(App& app, const RigSpineIK& sp, bool toFK) {
+// Snap one of the spine's sets onto the pose as it is now. fkSet: the FK circles take each joint's turn and place;
+// else the IK chest goes to the top joint and the mid back is solved (a few passes) so the curve meets the joints.
+static void spineMatch(App& app, const RigSpineIK& sp, bool fkSet) {
     const int cog = spineCog(sp);
     if (cog < 0) return;
     const Scene& sc = app.scene;
-    const std::vector<Mat4> W = app.nodeWorld;   // the pose as it is (before the switch)
+    const std::vector<Mat4> W = app.nodeWorld;   // the pose as it is
     const int nC = (int)g_rig.controls.size();
     std::vector<int> touched;
     rigControlWorlds();
-    if (toFK) {
+    if (fkSet) {
         for (int j : sp.joints) {
             if (j < 0 || j >= (int)W.size()) continue;
             for (int f = 0; f < nC && f < (int)g_rigX.size(); f++) {
                 if (g_rigX[f].sub != 3 || g_rigX[f].kind != 0 || g_rigX[f].joint2 != j) continue;
                 Mat4 want = rotOnly(W[j]) * inverse(rotOnly(sc.restWorld(j))) * rotOnly(g_rigX[f].rest);
-                const Vec3 p = g_ctrlWorld[f].translation();
+                const Vec3 p = W[j].translation();   // where the joint is (the IK curve may have stretched it)
                 want.m[0][3] = p.x; want.m[1][3] = p.y; want.m[2][3] = p.z;
                 g_rig.controls[f].local = inverse(ctrlParentWorld(f)) * want;
                 rigControlWorlds();
@@ -4144,7 +4225,8 @@ static void spineSwitch(App& app, const RigSpineIK& sp, bool toFK) {
             }
         }
     } else if (!sp.joints.empty()) {
-        if (sp.mid >= 0 && sp.mid < nC) { g_rig.controls[sp.mid].local = g_rig.controls[sp.mid].bindLocal; rigControlWorlds(); touched.push_back(sp.mid); }
+        const float keepMode = rigLook(cog).spare2[0];
+        rigLook(cog).spare2[0] = 0.0f;   // evaluate as IK while solving
         const int top = sp.joints.back();
         if (sp.chest >= 0 && sp.chest < nC && top >= 0 && top < (int)W.size()) {
             const Mat4 want = W[top] * inverse(g_rig.controls[sp.chest].offset);
@@ -4152,15 +4234,40 @@ static void spineSwitch(App& app, const RigSpineIK& sp, bool toFK) {
             rigControlWorlds();
             touched.push_back(sp.chest);
         }
+        const int mj = sp.joints[sp.joints.size() / 2];
+        if (sp.mid >= 0 && sp.mid < nC && mj >= 0 && mj < (int)W.size()) {
+            for (int it = 0; it < 12; it++) {
+                std::vector<Mat4> W2 = app.nodeWorld;
+                rigApply(app, W2);
+                const Vec3 err = W[mj].translation() - W2[mj].translation();
+                const Mat4 dr = rotOnly(W[mj]) * inverse(rotOnly(W2[mj]));
+                Mat4 mw = g_ctrlWorld[sp.mid];
+                const Vec3 p = mw.translation() + err;
+                mw = dr * rotOnly(mw);
+                mw.m[0][3] = p.x; mw.m[1][3] = p.y; mw.m[2][3] = p.z;
+                g_rig.controls[sp.mid].local = inverse(ctrlParentWorld(sp.mid)) * mw;
+                rigControlWorlds();
+                if (length(err) < 1e-5f) break;
+            }
+            touched.push_back(sp.mid);
+        }
+        rigLook(cog).spare2[0] = keepMode;
     }
-    rigLook(cog).spare2[0] = toFK ? 1.0f : 0.0f;
-    // keyed like the arms' switch: when the spine is animated, or Auto key is on
     bool animated = app.autoKey || objectHasKeys(app, "ctrl:" + std::to_string(cog));
     for (int c : touched) if (objectHasKeys(app, "ctrl:" + std::to_string(c))) animated = true;
-    if (animated) {
-        setKey(app, "ctrl:" + std::to_string(cog) + ".spineFK", app.time);
+    if (animated)
         for (int c : touched)
             for (const ChanInfo& ch : objectChannels("ctrl:" + std::to_string(c))) { std::string o, a; splitChan(ch.id, o, a); if (trsIndex(a) >= 0) setKey(app, ch.id, app.time); }
-    }
+    app.timeJumped = true;
+}
+
+// The spine's IK / FK switch (on the COG). Like a Maya rig each set keeps its own pose and keys: switching only
+// changes which one drives, unless match is on (then the set switched to takes the pose first).
+static void spineSwitch(App& app, const RigSpineIK& sp, bool toFK, bool match) {
+    const int cog = spineCog(sp);
+    if (cog < 0) return;
+    if (match) spineMatch(app, sp, toFK);
+    rigLook(cog).spare2[0] = toFK ? 1.0f : 0.0f;
+    if (app.autoKey || objectHasKeys(app, "ctrl:" + std::to_string(cog))) setKey(app, "ctrl:" + std::to_string(cog) + ".spineFK", app.time);
     app.timeJumped = true;
 }

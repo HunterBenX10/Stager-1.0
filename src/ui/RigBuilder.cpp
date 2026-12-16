@@ -5,12 +5,13 @@
 static const char* kRBModNames[RBModCount] = { "Spine", "Neck / head", "Arm", "Hand", "Leg", "Face", "Chain" };
 
 static RigBuilder g_rb;
-static bool g_rbCorrectives = true;
-static bool g_rbKeepWeights = true;
-static int g_rbCtrlStyle = 0;
-static bool g_rbClothCopy = true;
-static bool g_rbRebindFile = false;   // its own skeleton: Rebuild rig rebinds the skin (heat map, clothes copy the body)   // clothes / hair / eyes copy the body's weights   // controls: 0 the Rig builder's, 1 Quick auto-rig's (on the joints built from the guides)   // Rebuild rig keeps painted weights (by joint name)
-static bool g_rbShowNames = false;   // every guide's name beside it in the viewport   // add _cor joints (elbows, knees, chest, back) to a new skeleton
+static bool g_rbCorrectives = true;    // add _cor joints (elbows, knees, chest, back) to a new skeleton
+static bool g_rbKeepWeights = true;    // Rebuild rig keeps painted weights (by joint name)
+static int g_rbCtrlStyle = 0;          // controls: 0 the Rig builder's, 1 Quick auto-rig's
+static bool g_rbClothCopy = true;      // clothes / hair / eyes copy the body's weights
+static bool g_rbRebindFile = false;    // its own skeleton: Rebuild rig rebinds the skin (heat map, clothes copy the body)
+static bool g_rbRebindSet = false;     // Rebind skin was set by hand (else: on for a character with no skin yet, off for one that has its own)
+static bool g_rbShowNames = false;     // every guide's name beside it in the viewport
 
 // Each character keeps its own guides and modules; the one being worked on lives in g_rb.
 static int g_rbOwner = 0;
@@ -1872,6 +1873,9 @@ static void rbBuild(App& app) {
              fileSkel ? (g_rbRebindFile ? " on the file's own skeleton, skin rebound (heat map, clothes copy the body)" : " on the file's own skeleton and skin") : g_rb.bindSkin ? ", skin bound by distance (paint weights to fix)" : "");
     app.message = b;
     if (!fileSkel) rbApplyTemplate(app, owner);
+    // Rebind skin, unless set by hand: on when the character has no skin yet, off when it came skinned (a rig from
+    // Maya, Unreal, Mixamo keeps its own weights)
+    if (fileSkel && !g_rbRebindSet) { const int b0 = characterBodyMesh(app, owner); g_rbRebindFile = !(b0 >= 0 && sc.meshes[b0].skinned); }
     if (fileSkel && g_rbRebindFile) rebindCharacter(app, owner);
     else if (fileSkel) {
         // the file's skin stays exactly as it is; only meshes that have none yet (clothes added later) copy the body's
@@ -2280,7 +2284,11 @@ void rigBuilderPanel(App& app) {
     // what the build does: sensible defaults, folded away
     if (subFold("Build options", false)) {
     if (!fileMode) lCheckbox("Bind skin", &g_rb.bindSkin);
-    if (fileMode) { lCheckbox("Rebind skin", &g_rbRebindFile); helpMarker("Off (default): the file's own skin is kept exactly as it is (and any weights you painted on it); only meshes with no skin yet copy the body's.\nOn: Build rig redoes the weights - the body bound with the heat map, the clothes, hair and eyes copying the body."); }
+    if (fileMode) {
+        if (!g_rbRebindSet) { const int b0 = characterBodyMesh(app, g_rbOwner); g_rbRebindFile = !(b0 >= 0 && app.scene.meshes[b0].skinned); }
+        if (lCheckbox("Rebind skin", &g_rbRebindFile)) g_rbRebindSet = true;
+        helpMarker("On its own, this follows the character: on when it has no skin yet, off when it came skinned (a rig from Maya, Unreal, Mixamo keeps its weights).\nOn: Build rig redoes the weights - the body bound with the heat map, the clothes, hair and eyes copying the body.\nOff: the skin is kept exactly as it is (and any weights you painted); only meshes with no skin yet copy the body's.");
+    }
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Keep painted weights", &g_rbKeepWeights); helpMarker("Rebuild rig gives each mesh its painted weights back, joint by joint name. New joints (new correctives) keep the share the fresh bind gives them."); }
     if (!fileMode && g_rb.bindSkin) { lCheckbox("Clothes copy the body", &g_rbClothCopy); helpMarker("The body (a mesh called Body, else the biggest) is bound with the heat map; clothes, hair and eyes then take the weights of the body under them, so they move exactly with the skin (Maya: Copy Skin Weights)."); }
     if (!fileMode) lCheckbox("Corrective joints", &g_rbCorrectives);
@@ -2700,6 +2708,7 @@ void socketsPanel(App& app) {
 void rbWriteOptions(FILE* f) {
     fprintf(f, "opt.rb.correctives=%d\nopt.rb.keepWeights=%d\nopt.rb.ctrlStyle=%d\nopt.rb.clothCopy=%d\nopt.rb.rebindFile=%d\nopt.rb.showNames=%d\n",
             (int)g_rbCorrectives, (int)g_rbKeepWeights, g_rbCtrlStyle, (int)g_rbClothCopy, (int)g_rbRebindFile, (int)g_rbShowNames);
+    fprintf(f, "opt.rb.rebindSet=%d\n", (int)g_rbRebindSet);
     fprintf(f, "opt.rb.symmetry=%d\nopt.rb.guideSize=%g\nopt.rb.bindSkin=%d\nopt.rb.fileSkeleton=%d\nopt.rb.show=%d\n",
             (int)g_rb.symmetry, g_rb.guideSize, (int)g_rb.bindSkin, (int)g_rb.useFileSkeleton, (int)g_rb.show);
 }
@@ -2710,7 +2719,8 @@ bool rbReadOption(const std::string& k, const std::string& v) {
     else if (k == "opt.rb.keepWeights") g_rbKeepWeights = i != 0;
     else if (k == "opt.rb.ctrlStyle") g_rbCtrlStyle = i;
     else if (k == "opt.rb.clothCopy") g_rbClothCopy = i != 0;
-    else if (k == "opt.rb.rebindFile") g_rbRebindFile = i != 0;
+    else if (k == "opt.rb.rebindFile") { g_rbRebindFile = i != 0; }
+    else if (k == "opt.rb.rebindSet") g_rbRebindSet = i != 0;
     else if (k == "opt.rb.showNames") g_rbShowNames = i != 0;
     else if (k == "opt.rb.symmetry") g_rb.symmetry = i != 0;
     else if (k == "opt.rb.guideSize") g_rb.guideSize = (float)std::atof(v.c_str());

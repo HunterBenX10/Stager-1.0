@@ -2,6 +2,12 @@
 
 ## 1.1 - 2026-12-06
 
+- IK / FK like a Maya rig: arms, legs and the spine keep each set's own pose and keys - switching only changes which set drives. **Match … to this pose** snaps the hidden set onto what you see (keyed when animated or Auto key is on); *Match when switching* brings back snapping on every switch. The spine's match is exact now (FK takes the joints' places too; IK solves the mid back instead of resetting it).
+- Euler filter (Maya's) on every rotation key: of a turn's two sets of angles, the one nearest the neighbouring keys is kept, so keys never jump to the other solution and the frames between never spin.
+- Rig controls show **Translate / Rotate / Scale** (0 at the bind pose, in the control's rotate order) at the top of their Properties - type or drag to pose, Auto key keys them. The drawing's own transform is open under Look > Shape transform.
+- Skinning: the pelvis fades out above the waist into the first two spine joints, so the hips control no longer drags the belly and lower back (checked against Jigsaw's hand-made skin: pelvis, spine_01 and spine_02 now own almost exactly what they do there).
+- Rebind skin follows the character until you set it: on for a character with no skin yet, off for one that came skinned (a rig from Maya, Unreal, Mixamo keeps its weights).
+
 - Depth of field in ray traced renders: a real lens - rays start across the aperture (from the f-stop and focal length, in real metres) and meet on the focus plane, so out-of-focus areas blur like a camera, with the bokeh in the chosen blade shape. Same Camera > Depth of field settings as real time (focus on the model, a distance, or a picked point).
 
 - Rigging: rotating several picked controls turns every one of them, parents first, so a picked finger (or several fingers) curls joint by joint like in Maya. Moving still leaves children to their picked parent.

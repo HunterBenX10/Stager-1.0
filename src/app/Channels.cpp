@@ -90,6 +90,19 @@ Mat4 trsMatrix(const float trs[9], int order) {
     return m;
 }
 
+// Euler filter (Maya's): a turn has two sets of angles - (a, b, c) and (a+180, 180-b, c+180) on the rotate order's
+// first, middle and last axes. Of the two, each wrapped to its nearest 360 turn, keep the one closest to ref (the
+// neighbouring key), so a key never jumps to the other solution and the frames between it never spin.
+void eulerFilter(float rot[3], const float ref[3], int order) {
+    const int* ax = kRotAxes[std::clamp(order, 0, 5)];
+    float a[3] = { rot[0], rot[1], rot[2] }, b[3];
+    b[ax[0]] = rot[ax[0]] + 180.0f; b[ax[1]] = 180.0f - rot[ax[1]]; b[ax[2]] = rot[ax[2]] + 180.0f;
+    float da = 0, db = 0;
+    for (int k = 0; k < 3; k++) { a[k] = unwrapNear(a[k], ref[k]); b[k] = unwrapNear(b[k], ref[k]); da += std::fabs(a[k] - ref[k]); db += std::fabs(b[k] - ref[k]); }
+    const float* w = db < da - 1e-3f ? b : a;
+    rot[0] = w[0]; rot[1] = w[1]; rot[2] = w[2];
+}
+
 // A keyable object's rotate order (rig controls have one; everything else is xyz)
 int chanRotOrder(const std::string& obj) {
     if (obj.rfind("ctrl:", 0) != 0) return 0;
@@ -231,10 +244,18 @@ void setKey(App& app, const std::string& id, double t) {
     Curve& c = app.curves[id];
     int k = trsIndex(a);
     if (k >= 3 && k < 6 && chanMatrix(app, obj)) {
-        float ref = c.keys.empty() ? v : c.eval(t);
-        auto it = g_keyApplied.find(id);
-        if (it != g_keyApplied.end()) ref = it->second;
-        v = unwrapNear(v, ref);
+        // all three angles together, filtered against the curves there (or the angles last applied)
+        float trs[9]; matrixTRS(*chanMatrix(app, obj), trs, chanRotOrder(obj));
+        float ref[3];
+        for (int q = 0; q < 3; q++) {
+            const std::string rid = obj + "." + std::string("rx\0ry\0rz" + q * 3);
+            auto it = app.curves.find(rid);
+            ref[q] = it != app.curves.end() && !it->second.keys.empty() ? it->second.eval(t) : trs[3 + q];
+            auto ap = g_keyApplied.find(rid);
+            if (ap != g_keyApplied.end()) ref[q] = ap->second;
+        }
+        eulerFilter(trs + 3, ref, chanRotOrder(obj));
+        v = trs[k];
     }
     const int ki = c.setKey(keyFrameTime(app, t), v);
     if (ki >= 0) c.keys[ki].pad[0] = 0;   // a key you set is a pose (not an inbetween to make again)
@@ -298,10 +319,15 @@ void evalKeys(App& app, double t) {
         if (sameTime) {
             if (app.autoKey && ap != g_keyAppliedM.end() && std::memcmp(&ap->second, m, sizeof(Mat4)) != 0) {
                 float trs[9]; matrixTRS(*m, trs, ro);
+                {
+                    float ref[3]; float old[9]; matrixTRS(ap->second, old, ro);
+                    for (int q = 0; q < 3; q++) ref[q] = old[3 + q];
+                    for (auto& kc : mo.second) if (kc.first >= 3 && kc.first < 6) ref[kc.first - 3] = kc.second->eval(t);
+                    eulerFilter(trs + 3, ref, ro);
+                }
                 for (auto& kc : mo.second) {
                     std::string id = mo.first + "." + std::string("tx\0ty\0tz\0rx\0ry\0rz\0sx\0sy\0sz" + kc.first * 3);
                     float v = trs[kc.first];
-                    if (kc.first >= 3 && kc.first < 6) v = unwrapNear(v, kc.second->eval(t));
                     const_cast<Curve*>(kc.second)->setKey(keyFrameTime(app, t), v);
                 }
                 ap->second = *m;
@@ -312,7 +338,7 @@ void evalKeys(App& app, double t) {
         float trs[9]; matrixTRS(*m, trs, ro);
         if (ap != g_keyAppliedM.end()) {
             float old[9]; matrixTRS(ap->second, old, ro);
-            for (int k = 3; k < 6; k++) trs[k] = unwrapNear(trs[k], old[k]);
+            eulerFilter(trs + 3, old + 3, ro);
         }
         for (auto& kc : mo.second) trs[kc.first] = kc.second->eval(t);
         *m = trsMatrix(trs, ro);
