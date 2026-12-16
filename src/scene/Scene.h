@@ -365,6 +365,8 @@ public:
         int nodeOffset = 0, nodeCount = 0, jointOffset = 0, jointCount = 0;
         Mat4 xform = Mat4::identity();   // moved / turned with the gizmo
         bool removed = false;
+        bool pivotSet = false;           // a pivot you placed (D / Insert), in the character's own space
+        Vec3 pivot = Vec3(0, 0, 0);
     };
     std::vector<ExtraChar> extras;
     int appendCharacter(const std::string& path, std::string& error);   // 1 = added

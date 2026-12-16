@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Pivots for every character and group: Pivot > Edit (D / Insert) now works on added characters (not only the first) and on groups too; Reset puts it back (a character's feet, a group's middle). Saved with the scene.
+- Picking anything in the Scene list or viewport lets go of a picked rig control (like Maya), so the gizmo, pivot editing and the timeline's keys follow what you just picked.
+
 - Cameras in the Scene list: clicking one picks it (it highlights) and lets go of any picked rig control, so the timeline and Graph editor show the camera's keys (shake included) instead of the control's.
 - A locked camera says so when you try to orbit, pan or zoom it, and where to unlock it.
 

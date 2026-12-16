@@ -303,6 +303,25 @@ static void visitState(App& app, Archive& ar) {
         } else if (ar.load) ar.pos -= sizeof(tag);
     }
     {
+        uint32_t tag = ar.load ? 0u : 0x544F5650u;   // pivots of added characters and groups (1.1)
+        ar.pod(tag);
+        if (!ar.load || tag == 0x544F5650u) {
+            uint32_t n = (uint32_t)app.scene.extras.size(); ar.pod(n);
+            for (uint32_t i = 0; i < n; i++) {
+                bool set = i < app.scene.extras.size() ? app.scene.extras[i].pivotSet : false;
+                Vec3 pv = i < app.scene.extras.size() ? app.scene.extras[i].pivot : Vec3(0, 0, 0);
+                ar.pod(set); ar.pod(pv);
+                if (ar.load && i < app.scene.extras.size()) { app.scene.extras[i].pivotSet = set; app.scene.extras[i].pivot = pv; }
+            }
+            uint32_t g = (uint32_t)app.groups.size(); ar.pod(g);
+            for (uint32_t i = 0; i < g; i++) {
+                Vec3 off = i < app.groups.size() ? app.groups[i].pivotOffset : Vec3(0, 0, 0);
+                ar.pod(off);
+                if (ar.load && i < app.groups.size()) app.groups[i].pivotOffset = off;
+            }
+        } else if (ar.load) ar.pos -= sizeof(tag);
+    }
+    {
         uint32_t tag = ar.load ? 0u : 0x4E594B53u;   // sky name (1.1)
         ar.pod(tag);
         if (!ar.load || tag == 0x4E594B53u) ar.str(app.skyName);

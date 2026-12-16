@@ -472,7 +472,8 @@ void viewportWindow(App& app) {
     // Maya: Insert toggles pivot editing (holding D still works while held)
     if (!typing && ImGui::IsKeyPressed(ImGuiKey_Insert, false)) app.pivotMode = !app.pivotMode;
     const bool pivotEdit = (app.pivotMode || (!typing && ImGui::IsKeyDown(ImGuiKey_D) && !ImGui::GetIO().KeyCtrl)) &&
-                           (app.selKind == App::SelMesh || app.selKind == App::SelCharacter || app.selKind == App::SelSnapshot);
+                           (app.selKind == App::SelMesh || app.selKind == App::SelCharacter || app.selKind == App::SelSnapshot ||
+                            app.selKind == App::SelExtra || app.selKind == App::SelGroup);
     const bool snapG = app.snapGrid || (!typing && ImGui::IsKeyDown(ImGuiKey_X));
     const bool snapV = app.snapVertex || (!typing && ImGui::IsKeyDown(ImGuiKey_V));
     ImGuizmo::SetGizmoSizeClipSpace(app.gizmoSize);
@@ -515,6 +516,8 @@ void viewportWindow(App& app) {
                 if (app.selKind == App::SelMesh) app.scene.meshes[app.selIndex].pivotOffset += local - old;
                 else if (app.selKind == App::SelCharacter) app.turntablePivot = local;
                 else if (app.selKind == App::SelSnapshot) app.snapshots[app.selIndex].center = local;
+                else if (app.selKind == App::SelExtra) { auto& e = app.scene.extras[app.selIndex]; e.pivot = local; e.pivotSet = true; }
+                else if (app.selKind == App::SelGroup) app.groups[app.selIndex].pivotOffset += nm.translation() - xform->transformPoint(old);
             } else {
                 Mat4 before = *xform;
                 *xform = nm * inverse(anchor);

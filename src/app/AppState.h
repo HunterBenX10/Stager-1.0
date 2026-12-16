@@ -157,7 +157,7 @@ struct App {
     enum SelKind { SelNone, SelCharacter, SelMesh, SelSnapshot, SelCollider, SelLight, SelStudioLight, SelCamera, SelClip, SelGroup, SelExtra };
     // Outliner groups (folders): items of one kind, moved and edited together.
     enum GroupKind { GroupMeshes, GroupLights, GroupColliders, GroupSnapshots, GroupCameras };
-    struct Group { std::string name; int kind = GroupMeshes; std::vector<int> members; bool open = true; };
+    struct Group { std::string name; int kind = GroupMeshes; std::vector<int> members; bool open = true; Vec3 pivotOffset = Vec3(0, 0, 0); };   // pivot: from the members' middle
     std::vector<Group> groups;
     Mat4 groupXform = Mat4::identity();   // gizmo proxy for the selected group
     std::vector<int> multi;               // Ctrl+click selection (same kind) for grouping

@@ -118,6 +118,8 @@ const char* selectionName(const App& app) {
 
 void selectItem(App& app, App::SelKind k, int i) {
     if (k != App::SelNone && (k != app.selKind || i != app.selIndex)) app.flashTime = ImGui::GetTime();
+    // picking something else lets go of a picked rig control (like Maya) - else its gizmo and keys stay in charge
+    if (k != App::SelNone) { g_rig.sel = -1; g_rigMulti.clear(); }
     app.selKind = k; app.selIndex = i;
     if (k == App::SelMesh && i >= 0 && i < (int)app.scene.meshes.size() && !app.scene.meshes[i].parts.empty())
         app.selMaterial = app.scene.meshes[i].parts[0].material;
@@ -460,7 +462,8 @@ static void normalsButtons(App& app, const std::vector<int>& ms) {
 }
 
 static void pivotFields(App& app) {
-    if (app.selKind != App::SelMesh && app.selKind != App::SelCharacter && app.selKind != App::SelSnapshot) return;
+    if (app.selKind != App::SelMesh && app.selKind != App::SelCharacter && app.selKind != App::SelSnapshot &&
+        app.selKind != App::SelExtra && app.selKind != App::SelGroup) return;
     leftLabel("Pivot");
     if (ImGui::Checkbox("Edit (D / Insert)", &app.pivotMode)) {}
     ImGui::SameLine();
@@ -480,13 +483,17 @@ static void pivotFields(App& app) {
             app.scene.computeBounds(app.nodeWorld, bmin, bmax);
             Vec3 c = inverse(app.modelXform).transformPoint((bmin + bmax) * 0.5f);
             app.turntablePivot = Vec3(c.x, app.scene.groundHeight, c.z);
+        } else if (app.selKind == App::SelExtra) {
+            app.scene.extras[app.selIndex].pivotSet = false;   // back to its feet
+        } else if (app.selKind == App::SelGroup) {
+            app.groups[app.selIndex].pivotOffset = Vec3(0, 0, 0);   // back to the members' middle
         } else {
             App::Snapshot& sn = app.snapshots[app.selIndex];
             sn.center = (sn.bmin + sn.bmax) * 0.5f; sn.center.y = sn.bmin.y;
         }
     }
     helpMarker("Like Maya's D key: while editing, the gizmo moves the pivot (where the object rotates and scales from) instead of the object.\n"
-               "Reset puts it back in the centre (the character's goes to its feet).");
+               "Works on meshes, characters, groups and snapshots. Reset puts it back: a mesh's or group's middle, a character's feet.");
 }
 
 static bool multiLightDetails(App& app);

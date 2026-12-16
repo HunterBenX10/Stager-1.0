@@ -378,7 +378,7 @@ bool selectionMatrices(App& app, Mat4*& xform, Mat4& anchor) {
         Vec3 mn(1e30f, 1e30f, 1e30f), mx(-1e30f, -1e30f, -1e30f);
         Mat4 inv = inverse(e.xform);
         for (int i = 0; i < e.nodeCount; i++) { Vec3 q = inv.transformPoint(app.nodeWorld[e.nodeOffset + i].translation()); mn = vmin(mn, q); mx = vmax(mx, q); }
-        anchor = translation(e.nodeCount > 0 ? Vec3((mn.x + mx.x) * 0.5f, mn.y, (mn.z + mx.z) * 0.5f) : Vec3(0, 0, 0));
+        anchor = translation(e.pivotSet ? e.pivot : e.nodeCount > 0 ? Vec3((mn.x + mx.x) * 0.5f, mn.y, (mn.z + mx.z) * 0.5f) : Vec3(0, 0, 0));
         return true;
     }
     case App::SelSnapshot:
@@ -406,7 +406,7 @@ bool selectionMatrices(App& app, Mat4*& xform, Mat4& anchor) {
             if (ok) { c += (*x * a).translation(); n++; }
         }
         if (n == 0) return false;
-        app.groupXform = translation(c * (1.0f / n));
+        app.groupXform = translation(c * (1.0f / n) + g.pivotOffset);
         xform = &app.groupXform; anchor = Mat4::identity(); return true;
     }
     case App::SelLight: {
