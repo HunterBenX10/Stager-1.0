@@ -754,6 +754,16 @@ void viewportWindow(App& app) {
         addMenuItems(app);
         ImGui::EndPopup();
     }
+    // a locked camera says so when you try to move it (instead of just not moving)
+    {
+        static bool told = false;
+        const bool tryNav = cameraDrag && !boxSel && active && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) && (io.KeyAlt || ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right));
+        if (app.cameraLocked && (tryNav || (hovered && io.MouseWheel != 0))) {
+            if (!told) showToast(app, "The camera is locked - click the lock on its row in the Scene list (Cameras) to move it again");
+            told = true;
+        }
+        if (!cameraDrag && io.MouseWheel == 0) told = false;
+    }
     if (cameraDrag && !boxSel && active && !app.cameraLocked && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
         const bool lmb = ImGui::IsMouseDown(ImGuiMouseButton_Left), mmb = ImGui::IsMouseDown(ImGuiMouseButton_Middle), rmb = ImGui::IsMouseDown(ImGuiMouseButton_Right);
         if (lmb && io.KeyShift && !io.KeyAlt) {

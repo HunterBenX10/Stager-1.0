@@ -2,6 +2,9 @@
 
 ## 1.1 - 2026-12-06
 
+- Cameras in the Scene list: clicking one picks it (it highlights) and lets go of any picked rig control, so the timeline and Graph editor show the camera's keys (shake included) instead of the control's.
+- A locked camera says so when you try to orbit, pan or zoom it, and where to unlock it.
+
 - IK / FK like a Maya rig: arms, legs and the spine keep each set's own pose and keys - switching only changes which set drives. **Match … to this pose** snaps the hidden set onto what you see (keyed when animated or Auto key is on); *Match when switching* brings back snapping on every switch. The spine's match is exact now (FK takes the joints' places too; IK solves the mid back instead of resetting it).
 - Euler filter (Maya's) on every rotation key: of a turn's two sets of angles, the one nearest the neighbouring keys is kept, so keys never jump to the other solution and the frames between never spin.
 - Rig controls show **Translate / Rotate / Scale** (0 at the bind pose, in the control's rotate order) at the top of their Properties - type or drag to pose, Auto key keys them. The drawing's own transform is open under Look > Shape transform.

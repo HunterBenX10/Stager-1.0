@@ -95,6 +95,7 @@ static void attachPanel(App& app, int mi) {
 }
 
 static bool g_skyPicked = false;   // the Sky row is picked (Properties shows the sky light)
+static bool g_perspPicked = false;   // the Perspective camera row is picked (the timeline shows its keys)
 const char* selectionName(const App& app) {
     static std::string n;
     if (app.selKind == App::SelNone && g_skyPicked) return "Sky light";
@@ -1426,12 +1427,17 @@ void outlinerWindow(App& app) {
         // the camera you're looking through has a lock: locked, the view can't be orbited, panned, zoomed or framed
         const bool perspOn = app.activeCamera < 0 && app.viewCam < 0;
         g_rowTag = perspOn ? "Viewing" : nullptr;
-        if (outlinerRow("orbit", Icon_camera, "Perspective camera", false, 0, nullptr, perspOn ? &app.cameraLocked : nullptr, "Click to look through it. The lock keeps the view from moving.")) { setActiveOrbit(app); app.selKind = App::SelNone; app.selIndex = -1; }
+        // picked (the timeline and Graph editor show its keys): a rig control picked before lets go, else its keys win
+        if (app.selKind != App::SelNone || g_rig.sel >= 0 || g_skyPicked) g_perspPicked = false;
+        if (outlinerRow("orbit", Icon_camera, "Perspective camera", g_perspPicked, 0, nullptr, perspOn ? &app.cameraLocked : nullptr, "Click to look through it and pick it (its keys show on the timeline). The lock keeps the view from moving.")) {
+            setActiveOrbit(app); app.multi.clear(); g_rig.sel = -1; g_rigMulti.clear(); g_skyPicked = false;
+            selectItem(app, App::SelNone, -1); g_perspPicked = true;
+        }
         for (int i = 0; i < (int)sc.cameras.size(); i++) {
             char id[32];
             snprintf(id, sizeof(id), "fc%d", i);
             g_rowTag = app.activeCamera == i ? "Viewing" : "From file";
-            if (outlinerRow(id, Icon_camera, sc.cameras[i].name.c_str(), false, 0, nullptr, app.activeCamera == i ? &app.cameraLocked : nullptr, "Click to look through it")) pickFileCamera(app, i);
+            if (outlinerRow(id, Icon_camera, sc.cameras[i].name.c_str(), false, 0, nullptr, app.activeCamera == i ? &app.cameraLocked : nullptr, "Click to look through it")) { g_rig.sel = -1; g_rigMulti.clear(); pickFileCamera(app, i); }
         }
         kindList(app, App::GroupCameras, (int)app.userCameras.size(), [&](int i, float indent) {
             char id[32];
@@ -1441,6 +1447,7 @@ void outlinerWindow(App& app) {
             const bool viewing = app.viewCam == i && app.activeCamera < 0;
             g_rowTag = viewing ? "Viewing" : nullptr;
             if (outlinerRow(id, Icon_camera, app.userCameras[i].name.c_str(), sel, indent, nullptr, viewing ? &app.cameraLocked : nullptr, "Click to look through this saved view. The lock keeps the view from moving.", &rc)) {
+                g_rig.sel = -1; g_rigMulti.clear();   // else a picked rig control's keys would stay on the timeline
                 itemClicked(app, App::GroupCameras, App::SelCamera, i);
                 setViewCam(app, i);
             }
@@ -1507,7 +1514,7 @@ void outlinerWindow(App& app) {
         bool skyRc = false;
         if (renameRow("sky", 0, [&](const std::string& nm) { app.skyName = nm; })) {}
         else if (outlinerRow("sky", Icon_sky, sky.c_str(), g_skyPicked && app.selKind == App::SelNone, 0, &app.settings.skyLighting, nullptr, skyTip.c_str(), &skyRc)) {
-            selectItem(app, App::SelNone, -1); app.multi.clear(); g_skyPicked = true;
+            selectItem(app, App::SelNone, -1); app.multi.clear(); g_skyPicked = true; g_perspPicked = false;
             if (ImGui::IsMouseDoubleClicked(0)) startRename("sky", sky);
         }
         if (skyRc) ImGui::OpenPopup("##skyctx");
